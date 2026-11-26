@@ -6,7 +6,7 @@ import { isBotUserAgent, PAGE_VIEW_KINDS, parseSourceParams, type PageViewKind }
 import { campaignFromParams, foundingCookieWrites, sourceFromParams } from "@/lib/founding/sources";
 import { isShareSource, SHARE_PREPARED_ACTIONS, type SharePreparedAction } from "@/lib/share-profile";
 import { recordSharePrepared } from "@/lib/share-funnel";
-import { CLIENT_FUNNEL_EVENTS, foundingSourceFromCookie, funnelDetail, isFunnelEvent, recordFunnelEvent } from "@/lib/funnel-events";
+import { CLIENT_FUNNEL_EVENTS, foundingCampaignFromCookie, foundingSourceFromCookie, funnelDetail, isFunnelEvent, recordFunnelEvent } from "@/lib/funnel-events";
 import { CLIENT_PLANNER_EVENTS, GUEST_PLANNER_EVENTS, isPlannerEvent, plannerDetail, recordPlannerEvent } from "@/lib/planner/analytics";
 
 // Anonymous page-view counts for the admin funnel (see <PageViewTracker>).
@@ -88,18 +88,28 @@ export async function POST(request: NextRequest) {
     // be missing by the time the visitor taps Claim.
     const params = parseSourceParams(body.params);
     const source = params ? sourceFromParams(params) : null;
-    if (!source) {
+    // The campaign tag is kept even when ?src= isn't a source we know
+    // (?src=facebook_group&utm_content=grp1126_lucy): dropping it here lost
+    // Little Moments Photography's attribution on 26 Nov 2026.
+    const campaign = params ? campaignFromParams(params) : null;
+    if (!source && !campaign) {
       await recordFunnelEvent(body.event, { visitorId, detail });
       return done;
     }
-    const campaign = campaignFromParams(params!);
-    await recordFunnelEvent(body.event, { visitorId, source, campaign, detail });
-    // Save them now if this browser has no source yet, so the later
-    // server-side steps (account created, email confirmed) are credited too.
+    await recordFunnelEvent(body.event, {
+      visitorId,
+      detail,
+      // Unknown source: fall back to the cookie's, as before.
+      ...(source ? { source } : {}),
+      ...(campaign ? { campaign } : {}),
+    });
+    // Save them now if this browser has none yet, so the later server-side
+    // steps (draft saved, account created, email confirmed) are credited too.
     // Same first-party cookies <SourceCookie> writes; nothing ad-related.
-    if (!(await foundingSourceFromCookie())) {
-      for (const c of foundingCookieWrites({ source, campaign }, request.nextUrl.protocol === "https:")) done.headers.append("Set-Cookie", c);
-    }
+    const writes = source
+      ? !(await foundingSourceFromCookie()) && foundingCookieWrites({ source, campaign }, request.nextUrl.protocol === "https:")
+      : !(await foundingCampaignFromCookie()) && foundingCookieWrites({ source: null, campaign }, request.nextUrl.protocol === "https:");
+    for (const c of writes || []) done.headers.append("Set-Cookie", c);
     return done;
   }
   const kind = body.kind as PageViewKind;

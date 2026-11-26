@@ -45,6 +45,13 @@ vi.mock("@/lib/funnel-events", () => ({
     funnel.push({ event, detail: opts.detail });
   }),
 }));
+const linkedDrafts: string[] = [];
+vi.mock("@/lib/vendor-journey/server", () => ({
+  linkDraftToSignupEmail: vi.fn(async (email: string) => {
+    linkedDrafts.push(email);
+    return true;
+  }),
+}));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: vi.fn(async () => true),
   clientIp: vi.fn(async () => "1.2.3.4"),
@@ -74,6 +81,7 @@ beforeEach(() => {
   exchangeError = null;
   signupFailure = null;
   funnel.length = 0;
+  linkedDrafts.length = 0;
   newUserIdentities = [{ id: "i1", provider: "email" }];
 });
 
@@ -142,6 +150,17 @@ describe("sign-up confirmation link", () => {
   it("sends vendors on to the listing setup", async () => {
     await signup(null, form("vendor"));
     expect(redirectTo().searchParams.get("next")).toBe("/vendor-signup");
+  });
+
+  it("links a vendor's pre-sign-up draft to their email, so another browser can find it", async () => {
+    await signup(null, form("vendor"));
+    expect(linkedDrafts).toEqual(["new@example.invalid"]);
+    await signup(null, form("customer"));
+    expect(linkedDrafts).toHaveLength(1);
+    // An already-registered email gets no draft linked.
+    newUserIdentities = [];
+    await signup(null, form("vendor"));
+    expect(linkedDrafts).toHaveLength(1);
   });
 
   it("brings customers back to where they started (vendor page or plan)", async () => {

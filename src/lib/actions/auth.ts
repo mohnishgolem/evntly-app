@@ -16,6 +16,7 @@ import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { isFoundingPath } from "@/lib/founding/sources";
 import { recordSignupConsents } from "@/lib/actions/legal";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
+import { linkDraftToSignupEmail } from "@/lib/vendor-journey/server";
 
 // Origin for links Supabase emails or redirects to (OAuth callback, password
 // reset). Taken from the request only when it's one of ours — never echo an
@@ -139,6 +140,13 @@ export async function signup(
   if (data.user) await recordSignupConsents(data.user.id, role, marketing);
   if (role === "vendor" && data.user) {
     await recordFunnelEvent("account_created", { detail: "email" });
+    // A listing started before signing up (/become-a-vendor) must still be
+    // found if the confirmation link opens in another browser.
+    try {
+      await linkDraftToSignupEmail(email);
+    } catch (e) {
+      console.error("[signup] draft link failed:", e instanceof Error ? e.message : e);
+    }
   }
   // A customer signing up to request a quote from a shared vendor profile.
   if (role === "customer" && data.user) await recordShareAccount(data.user.id, next, "email");

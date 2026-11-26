@@ -111,6 +111,33 @@ export async function pendingDraftFor(user: { email?: string | null; emailVerifi
   return row ? { row, draft: parseDraft(row.data) } : null;
 }
 
+/**
+ * At vendor sign-up, in the browser that holds the draft: note the new
+ * account's email on this browser's own draft. The confirmation link often
+ * opens in a different browser (Mail/Safari instead of Instagram's in-app
+ * browser), which has no draft cookie; without an email on the draft,
+ * pendingDraftFor found nothing there and the vendor landed on the blank
+ * listing form (Blossom Hair & Makeup, 25 Nov 2026). Only an open self draft
+ * with no email yet is touched, and the email gives no access by itself:
+ * pendingDraftFor still requires that email to be VERIFIED.
+ */
+export async function linkDraftToSignupEmail(email: string): Promise<boolean> {
+  const address = email.trim().toLowerCase();
+  if (!address) return false;
+  const own = await draftFromCookie();
+  if (!own || own.row.origin !== "self" || own.row.email) return false;
+  const db = draftsDb();
+  if (!db) return false;
+  const { error } = await db
+    .from("vendor_listing_drafts")
+    .update({ email: address })
+    .eq("id", own.row.id)
+    .is("claimed_at", null)
+    .is("email", null);
+  if (error) console.error("[vendor-journey] could not link draft to sign-up email:", error.message);
+  return !error;
+}
+
 export function resumePath(token: string) {
   return `/become-a-vendor/resume/${token}`;
 }
