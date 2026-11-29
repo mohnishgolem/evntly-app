@@ -14,6 +14,12 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored, minified third-party build (the MapLibre web worker).
     "public/maplibre/**",
+    // Standalone Remotion ad projects with their own package.json/tsconfig.
+    "marketing/**",
+    // Local-only: agent worktrees (with their own .next builds) and Python venvs.
+    ".claude/**",
+    "**/.next/**",
+    "**/.venv/**",
   ]),
 ]);
 

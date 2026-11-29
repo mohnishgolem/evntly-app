@@ -27,6 +27,9 @@ const IGNORED = [
   /\bsendDataToNative(@| \()/,
   /\biabjs:\/\//,
   /^(Error: )?Error invoking postMessage: Java object is gone$/,
+  // Brave on iOS injects a crypto-wallet script that sets window.ethereum
+  // (logged 29 Nov on /vendor-signup and /auth/confirm). Evntly never uses it.
+  /evaluating 'window\.ethereum\./,
 ];
 
 /**

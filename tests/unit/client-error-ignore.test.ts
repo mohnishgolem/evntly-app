@@ -23,6 +23,23 @@ function errorWith(message: string, stack: string) {
 }
 
 describe("reportClientError ignore list", () => {
+  it("drops Brave iOS's injected wallet script error (logged 29 Nov on /auth/confirm)", async () => {
+    const report = await load();
+    report(
+      errorWith(
+        "undefined is not an object (evaluating 'window.ethereum.selectedAddress = undefined')",
+        "global code@https://evntlyapp.com/auth/confirm:1:16",
+      ),
+    );
+    expect(beacon).not.toHaveBeenCalled();
+  });
+
+  it("still reports an app error that only mentions ethereum", async () => {
+    const report = await load();
+    report(errorWith("ethereum address rejected by payment guard", "at guard (app.js:1:1)"));
+    expect(beacon).toHaveBeenCalledTimes(1);
+  });
+
   it("drops the Instagram in-app browser bridge error (logged 15 Nov on /founding-vendors)", async () => {
     const report = await load();
     report(
