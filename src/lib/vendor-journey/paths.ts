@@ -62,3 +62,21 @@ export function tagsFromNext(next: string | null | undefined): URLSearchParams |
     return null;
   }
 }
+
+/**
+ * Save the listing before asking for the ABN (it moves to the finish page).
+ * OFF unless CLAIM_SAVE_BEFORE_ABN=on: switch it on only after migration
+ * 20261203090000 (ABN + agreement gate on submit and approval) is applied,
+ * otherwise a listing without an ABN could reach review.
+ */
+export function claimSaveBeforeAbn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CLAIM_SAVE_BEFORE_ABN === "on";
+}
+
+/** "jo@studio.com.au" → "j•••@studio.com.au": a hint, never the address. */
+export function maskEmail(email: string | null | undefined): string | null {
+  const e = (email ?? "").trim();
+  const at = e.lastIndexOf("@");
+  if (at < 1 || at === e.length - 1) return null;
+  return `${e[0]}•••@${e.slice(at + 1)}`;
+}

@@ -12,7 +12,9 @@ import { pricingColumns, type PricingDraft } from "@/lib/pricing-model";
 // always had stays here, in one place:
 //   * signed in;
 //   * a launch category;
-//   * a valid ABN (Vendor Service Agreement s3);
+//   * a valid ABN (Vendor Service Agreement s3), unless the caller defers
+//     it (claim flow, CLAIM_SAVE_BEFORE_ABN): the database then refuses to
+//     submit or approve the listing until it has one (20261203090000);
 //   * the Vendor Service Agreement accepted, recorded before the listing
 //     exists (the database refuses new listings without it);
 //   * one listing per account;
@@ -54,12 +56,13 @@ export async function createVendorListing(
   supabase: Supabase,
   user: { id: string; email?: string | null },
   draft: NewListing,
-  agreement: { acceptedVendorAgreement: boolean }
+  agreement: { acceptedVendorAgreement: boolean; deferAbn?: boolean }
 ): Promise<CreateListingResult> {
   if (!user.email) return { error: "You need to be logged in to list a business." };
   if (!isLaunchCategory(draft.serviceType)) return { error: "Pick one of the listed categories." };
   const abn = normalizeAbn(draft.abn);
-  if (!abn || !isValidAbn(abn)) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
+  const abnMissingOk = agreement.deferAbn === true && !abn;
+  if (!abnMissingOk && (!abn || !isValidAbn(abn))) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
   if (agreement.acceptedVendorAgreement !== true) {
     return { error: "Please agree to the Vendor Service Agreement to submit your listing." };
   }
@@ -87,8 +90,8 @@ export async function createVendorListing(
     locations_serviced: draft.locationsServiced,
     event_types: draft.eventTypes,
     phone: draft.phone || null,
-    abn,
-    gst_registered: !!draft.gstRegistered,
+    abn: abn || null,
+    gst_registered: !!abn && !!draft.gstRegistered,
     ...(draft.socialLink ? { social_link: draft.socialLink } : {}),
     // Forced to "draft" by the database for vendors; set here to match.
     status: "draft",
