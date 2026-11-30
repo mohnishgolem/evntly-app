@@ -57,10 +57,11 @@ Apply in version order, **each migration before the app version that needs it**:
 | 4 | `20261204090000_vendor_discovery` | C | the admin workspace only | `select to_regclass('public.vendor_research_previews')` |
 | 5 | `20261205090000_business_email_verification` | #109 | only with `CLAIM_BUSINESS_EMAIL_VERIFY=on` | `select to_regproc('public.business_email_trust')` |
 | 6 | `20261206090000_quote_profile` | quote | **Yes**: public listing queries select its 4 price columns | `select to_regproc('public.quote_profile_complete')` |
+| 7 | `20261207090000_category_photo_minimum` | quote | no flag: **the rule is live once applied** (DJ/MC/celebrant/planner: 1 photo + 150-character description; others 3 photos) | `select public.min_photos_for('dj')` returns 1 |
 
 - **Version clash fixed:** #109's migration was `20261201090000`, the same version as the `founding_facebook_email_sources` migration already on main. It's renamed to `20261201100000`.
 - **Pre-check against production (done, read-only, 30 Nov):** no existing rows conflict with the new unique indexes. 0 of 17 approved listings are affected by the ownership gate. Nothing is published by the price-display migration.
-- **Rollback:** each migration has `supabase/rollbacks/<version>.down.sql`. Apply newest first. **Tested on a full copy of the local database: all six rolled back, and listings, drafts, audit events, photos, packages, prospects, users and every ownership decision were byte-identical afterwards. Rolling forward again also worked.**
+- **Rollback:** each migration has `supabase/rollbacks/<version>.down.sql`. Apply newest first. **Tested on a full copy of the local database: all seven rolled back, and listings, drafts, audit events, photos, packages, prospects, users and every ownership decision were byte-identical afterwards. Rolling forward again also worked.**
   - The claim rollback keeps the ownership gate, the guard and the audit history, by design.
   - Turn off a feature's flag **before** rolling back its migration.
 
@@ -82,15 +83,15 @@ Full detail with SQL checks: `docs/vendor-acquisition/workstream-b-flags.md`.
 
 | Suite | Result |
 |---|---|
-| Unit + PGlite SQL (all workstreams together) | **1,172 passed**, 6 skipped (the Docker suite below) |
+| Unit + PGlite SQL (all workstreams together) | **1,180 passed**, 6 skipped (the Docker suite below) |
 | Real Postgres 17 races, separate connections (`EVNTLY_PG_DOCKER=1`) | **6/6** |
 | Typecheck, lint | clean |
 | **Local stack with PRODUCTION's grants replayed** (`tests/e2e/real-supabase/apply-prod-grants.sh`) | anon can't read listing rows wholesale or `phone`/`owner_email`; can read the public price fields; can't read the private range table or drafts |
 | Release security probe (`release-access-probe.mjs`, synthetic users) | **50/50**: anon, vendor and non-MFA admin denied on all 7 private tables and 8 service-only functions; vendor B refused on vendor A's quote profile, private range, listing and submit; vendors can't approve themselves |
 | Claim journey, real stack, 4 device profiles + failure paths (B's flags off) | **48/48** |
-| Quote profile + pricing journey, real stack | **20/20** |
-| One completeness rule | Submit and approval both read `listing_completion()`, checked in the live function definitions |
-| Rollback of all six migrations on a database copy | data identical; roll-forward OK |
+| Quote profile + pricing + per-category minimum journey, real stack | **24/24** (a DJ with 1 photo + description + package submits; a florist with 1 photo can't) |
+| One completeness rule | Submit, B4's blockers, approval, the checklist, reminders and the admin views all follow `listing_completion()`, checked in the live function definitions |
+| Rollback of all seven migrations on a database copy | data identical; roll-forward OK |
 | B's suites with ALL flags on (mock stack, production build of the integration branch) | **regression 63/63, in-app sign-in 22/22** (Instagram/Facebook auth, claim kept across redirects, devices, closed tabs, expired sessions) |
 | Discovery end to end (discover → research → preview → permission → link → claim → verify → complete → approve), real stack, synthetic business | **31/31** (about 13 s machine time). Stand-in: the local stack has no `portfolio` storage bucket, so 3 photo rows were inserted directly; the existing upload screen wasn't exercised in this run |
 
@@ -153,7 +154,7 @@ C's full plan is `outreach/pilot-1/PLAN.md`, with `selection.csv`, `daily-report
   - then permission questions in existing threads.
   - One message each, no links in public comments, "no" means do-not-contact the same day.
 - **Corrections to the plan from this round:**
-  - Approval needs 3 photos + **a package or quote details**.
+  - Approval needs the category's photo minimum (3, or **1 + a 150-character description** for DJs, MCs, celebrants and planners) + **a package or quote details**.
   - For code claims you only paste the prepared message into the business's own thread; **the vendor types the code**, so there's no admin confirm step. Locked claims (5 wrong codes) have an admin override.
 - **Measured for real (not browser time):**
   - per-vendor elapsed and active time from draft/claim/verify/photo/submit timestamps and B1's funnel events;
@@ -163,11 +164,11 @@ C's full plan is `outreach/pilot-1/PLAN.md`, with `selection.csv`, `daily-report
 
 ## 11. Remaining blockers and decisions
 
+- **Decided 1 Dec:** per-category photo minimum **approved and built** (migration 7).
 - **Your decisions:**
-  1. Per-category photo minimum (`docs/vendor-acquisition/requirements-review.md`).
-  2. Require a confirmed 80+ character description?
-  3. Pre-select usual event types per category?
-  4. Brave Search key (paid, optional) and ABN Lookup GUID (free).
+  1. Require a confirmed 80+ character description for **visual** categories too? Service-led vendors now need 150+ characters.
+  2. Pre-select usual event types per category?
+  3. Brave Search key (paid, optional) and ABN Lookup GUID (free).
 - **Hosted staging** (`evntly-staging`) has only 4 migrations from September. Testing used the local stack with production's schema and **production's grants replayed**. Rebuilding hosted staging needs your go-ahead.
 - **Real iOS WebKit** wasn't run (the cached build doesn't match; no download without asking). The iOS profiles ran on Chrome with iOS user agents. B's in-app tests cover Instagram/Facebook behaviour.
 - **Known by-design gaps** (B): "Open in browser" mid-sign-in, and a second device before saving a no-email draft. Suggested fix (not built): an "open in Safari first" hint in in-app browsers.
