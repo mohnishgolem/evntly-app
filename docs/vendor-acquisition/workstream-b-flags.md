@@ -13,8 +13,10 @@ applied anywhere.
 | `SINGLE_VENDOR_ENTRY` | B3 | B2 on (recommended) | `/vendor-signup`, vendor sign-up and founding CTAs lead to the builder |
 | `CLAIM_THREE_SCREENS` | B4 | `PASSWORDLESS_VENDOR_SIGNIN=on` | claim link: "Looks right: save it as mine" → sign in → confirm & save; step indicator |
 | `CLAIM_SAVE_BEFORE_ABN` | B4 | migration `20261203090000_listing_submit_requirements` | listing saved without ABN; ABN on the finish page; submit/approval gated |
+| `CLAIM_BUSINESS_EMAIL_VERIFY` | #109 (78aec47, not workstream B) | migrations `20261201090000` and `20261205090000` | business-domain email verification of ownership (see #109) |
 
-Always on (no flag): bug fixes and guards that can't change an existing
+Always on (no flag): listing saves geocode the suburb after the response
+(behaviour on failure unchanged); bug fixes and guards that can't change an existing
 user's path: the onboarding tour stays off on `/become-a-vendor/*` and for a
 vendor without a saved listing; the masked-email hint on the save page after
 a non-matching verified sign-in; submit and admin approve refuse a listing
@@ -64,6 +66,13 @@ without an ABN (none can exist while `CLAIM_SAVE_BEFORE_ABN` is off).
    select count(*) from pg_trigger where tgname = 'trg_service_providers_paperwork_gate';                                           -- 1
    ```
    Then set `CLAIM_SAVE_BEFORE_ABN=on`.
+
+7. **`CLAIM_BUSINESS_EMAIL_VERIFY`** (from #109, listed here so the order is
+   in one place). Needs `20261201090000` and `20261205090000` applied. Verify:
+   ```sql
+   select to_regproc('public.business_email_trust') is not null as ok;   -- true
+   ```
+   Turn on after step 6, or on its own: it doesn't depend on any workstream B flag.
 
 ## Turning off
 Any flag can be turned off on its own (later flags degrade gracefully:
