@@ -46,7 +46,8 @@ it("records ownership_verified once, with the draft's visitor id", { timeout: 60
   await db.exec(`update public.vendor_listing_drafts set claimed_by='${A}', claimed_at=now(), ownership_method='channel_code', ownership_code='K7M2PQ' where id='${id}'`);
   expect(await events(db)).toEqual([]);
   await db.exec(`update public.vendor_listing_drafts set ownership_verified_at = now() where id='${id}'`);
-  await db.exec(`update public.vendor_listing_drafts set ownership_verified_at = now() where id='${id}'`); // already verified: not again
+  // Already verified: never counted twice (the hardened claim guard refuses the update outright).
+  await db.exec(`update public.vendor_listing_drafts set ownership_verified_at = now() where id='${id}'`).catch(() => {});
   expect(await events(db)).toEqual([{ event: "ownership_verified", detail: "channel_code", visitor_id: "visitor-7" }]);
 });
 
