@@ -13,18 +13,29 @@ export { MIN_PHOTOS };
 export const MIN_PACKAGES = 1;
 
 // Per-category minimum (20261207090000, approved by Sai 1 Dec 2026). Same rule
-// as public.min_photos_for() / description_required(): service-led vendors
-// need 1 photo plus a 150+ character description; everyone else 3 photos.
+// as public.min_photos_for() / description_min_for(): service-led vendors
+// need 1 photo plus a 150+ character description; everyone else 3 photos plus
+// an 80+ character description (the builder prepares one for them to confirm).
 export const SERVICE_LED_CATEGORIES = ["dj", "mc", "celebrant", "event_planner"] as const;
 export const DESCRIPTION_MIN = 150;
+export const DESCRIPTION_MIN_VISUAL = 80;
 export function isServiceLed(category: string | null | undefined): boolean {
   return (SERVICE_LED_CATEGORIES as readonly string[]).includes(category ?? "");
 }
 export function minPhotosFor(category: string | null | undefined): number {
   return isServiceLed(category) ? 1 : MIN_PHOTOS;
 }
+export function descriptionMinFor(category: string | null | undefined): number {
+  return isServiceLed(category) ? DESCRIPTION_MIN : DESCRIPTION_MIN_VISUAL;
+}
 export function descriptionOk(category: string | null | undefined, description: string | null | undefined): boolean {
-  return !isServiceLed(category) || (description ?? "").trim().length >= DESCRIPTION_MIN;
+  return (description ?? "").trim().length >= descriptionMinFor(category);
+}
+/** What the description step asks for, in the vendor's words. */
+export function descriptionAsk(category: string | null | undefined): string {
+  return isServiceLed(category)
+    ? `a description of how you run the day (${DESCRIPTION_MIN}+ characters)`
+    : `a short description of your work (${DESCRIPTION_MIN_VISUAL}+ characters)`;
 }
 
 export type ListingStatus = "draft" | "pending_review" | "approved" | "rejected" | "suspended";
@@ -61,7 +72,7 @@ export function isListingComplete(c: {
   photos: number;
   packages: number;
   quoteProfile?: boolean;
-  /** service_type; without it the 3-photo default applies (and no description rule). */
+  /** service_type; without it the 3-photo default applies (and no description rule: legacy callers). */
   category?: string | null;
   description?: string | null;
 }) {
@@ -86,6 +97,7 @@ export function completionSteps(c: {
   const submitted = c.status !== null && c.status !== "draft";
   const minPhotos = minPhotosFor(c.category);
   const descLen = (c.description ?? "").trim().length;
+  const descMin = descriptionMinFor(c.category);
   return [
     { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true },
     {
@@ -94,13 +106,15 @@ export function completionSteps(c: {
       detail: `${Math.min(c.photos, minPhotos)} of ${minPhotos} added`,
       done: c.photos >= minPhotos,
     },
-    ...(isServiceLed(c.category)
+    ...(c.category !== undefined
       ? [
           {
             key: "description" as const,
-            label: `Describe how you run the day (${DESCRIPTION_MIN}+ characters)`,
-            detail: descLen >= DESCRIPTION_MIN ? "Done" : `${descLen} of ${DESCRIPTION_MIN} characters`,
-            done: descLen >= DESCRIPTION_MIN,
+            label: isServiceLed(c.category)
+              ? `Describe how you run the day (${descMin}+ characters)`
+              : `Describe your work (${descMin}+ characters)`,
+            detail: descLen >= descMin ? "Done" : `${descLen} of ${descMin} characters`,
+            done: descLen >= descMin,
           },
         ]
       : []),

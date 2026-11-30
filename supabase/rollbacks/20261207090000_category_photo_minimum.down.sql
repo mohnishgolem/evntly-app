@@ -10,7 +10,7 @@ begin
   if position('c.min_photos' in def) > 0 then
     def := replace(def,
       'if not c.description_ok then' || chr(10)
-      || '    raise exception ''Add a description of at least 150 characters first: customers choose a DJ, MC, celebrant or planner on how they run the day.'' using errcode = ''P0001'';' || chr(10)
+      || '    raise exception ''Add a description of at least % characters first: it is what customers read before they ask for a quote.'', c.description_min using errcode = ''P0001'';' || chr(10)
       || '  end if;' || chr(10)
       || '  if c.photos < c.min_photos then',
       'if c.photos < 3 then');
@@ -51,5 +51,6 @@ as $$
 $$;
 revoke all on function public.listing_completion(text) from public, anon, authenticated;
 
+drop function if exists public.description_min_for(text);
 drop function if exists public.description_required(text);
 drop function if exists public.min_photos_for(text);

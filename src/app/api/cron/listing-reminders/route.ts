@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/email";
-import { FINISH_PATH, REMINDER_MAX_AGE_HOURS, pickListingReminders, hasQuoteProfile, quoteProfileEnabled, minPhotosFor, descriptionOk, DESCRIPTION_MIN } from "@/lib/listing-completion";
+import { FINISH_PATH, REMINDER_MAX_AGE_HOURS, pickListingReminders, hasQuoteProfile, quoteProfileEnabled, minPhotosFor, descriptionOk, descriptionAsk } from "@/lib/listing-completion";
 import {
   LIVE_INCOMPLETE_MAX_AGE_HOURS,
   NO_LISTING_MAX_AGE_HOURS,
@@ -101,7 +101,7 @@ async function sendDraftReminders(admin: Admin, now: Date): Promise<number | nul
       d.photos < minPhotosFor(d.category)
         ? `${minPhotosFor(d.category) - d.photos} more photo${minPhotosFor(d.category) - d.photos === 1 ? "" : "s"} of your work`
         : null,
-      !descriptionOk(d.category, d.description) ? `a description of how you run the day (${DESCRIPTION_MIN}+ characters)` : null,
+      !descriptionOk(d.category, d.description) ? descriptionAsk(d.category) : null,
       d.packages < 1
         ? quoteProfileEnabled() && quotePriced.has(d.providerId)
           ? "your quote details (what you offer and how you quote) or a package"

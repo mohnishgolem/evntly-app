@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PartyPopper } from "lucide-react";
 import { requireAdminPage } from "@/lib/data/user";
 import { getAllVendorsForAdmin, getListingCompletionCounts } from "@/lib/data/admin";
-import { isListingComplete, isServiceLed, minPhotosFor } from "@/lib/listing-completion";
+import { descriptionMinFor, isListingComplete, minPhotosFor } from "@/lib/listing-completion";
 import { categoryLabel } from "@/lib/config";
 import { formatAbn } from "@/lib/abn";
 import { AdminVendorActions } from "@/components/admin-vendor-actions";
@@ -102,7 +102,7 @@ export default async function AdminApprovalsPage() {
                       {c.quoteProfile ? " · quote details complete" : ""}
                       {complete
                         ? ""
-                        : ` · Incomplete: needs ${minPhotosFor(c.category)}+ photo${minPhotosFor(c.category) === 1 ? "" : "s"}${isServiceLed(c.category) ? `, a ${150}+ character description` : ""} and 1 package (or quote details, if quote-priced) before it can be approved`}
+                        : ` · Incomplete: needs ${minPhotosFor(c.category)}+ photo${minPhotosFor(c.category) === 1 ? "" : "s"}, a ${descriptionMinFor(c.category)}+ character description and 1 package (or quote details, if quote-priced) before it can be approved`}
                     </p>
                     <AdminVendorActions vendorId={v.id} canApprove={complete} />
                   </>

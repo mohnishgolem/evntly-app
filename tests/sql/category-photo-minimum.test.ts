@@ -50,6 +50,7 @@ const down = readMigration("rollbacks/20261207090000_category_photo_minimum.down
 const A = "00000000-0000-0000-0000-0000000000a1";
 const LONG = "We run the dance floor from the first song to the last: we plan the night with you, read the room, keep the MC in the loop and bring our own lights and sound.";
 const SHORT = "Party DJ in Sydney.";
+const MID = "Relaxed, candid wedding photography across Sydney; edited gallery within three weeks."; // 80-149
 
 type Db = Awaited<ReturnType<typeof setupDb>>["db"];
 async function listing(db: Db, o: { category: string; photos: number; packages?: number; bio?: string; model?: string; profile?: boolean }) {
@@ -68,7 +69,7 @@ async function listing(db: Db, o: { category: string; photos: number; packages?:
 const c = async (db: Db, id: string) => (await db.query(`select * from public.listing_completion('${id}')`)).rows[0];
 const pre = `alter table public.service_providers add column if not exists service_type text, add column if not exists bio text;`;
 
-it("service-led: 1 photo + a 150-character description; everyone else 3 photos", { timeout: 60_000 }, async () => {
+it("service-led: 1 photo + 150-character description; everyone else 3 photos + 80-character description", { timeout: 60_000 }, async () => {
   const { db } = await setupDb([prereqsB4, pre, drafts, quote, up]);
   const cases: [Parameters<typeof listing>[1], boolean][] = [
     [{ category: "dj", photos: 1, bio: LONG }, true],
@@ -79,15 +80,19 @@ it("service-led: 1 photo + a 150-character description; everyone else 3 photos",
     [{ category: "dj", photos: 0, bio: LONG }, false],
     [{ category: "dj", photos: 1, bio: LONG, packages: 0 }, false], // still a package…
     [{ category: "dj", photos: 1, bio: LONG, packages: 0, model: "quote", profile: true }, true], // …or quote details
+    [{ category: "dj", photos: 1, bio: MID }, false], // 80 is not enough for service-led
     [{ category: "photographer", photos: 1, bio: LONG }, false],
-    [{ category: "photographer", photos: 3, bio: SHORT }, true], // no description rule for visual work
-    [{ category: "florist", photos: 2 }, false],
-    [{ category: "venue", photos: 3 }, true],
+    [{ category: "photographer", photos: 3, bio: SHORT }, false], // visual work: 80+ characters
+    [{ category: "photographer", photos: 3, bio: MID }, true],
+    [{ category: "florist", photos: 2, bio: MID }, false],
+    [{ category: "venue", photos: 3 }, false], // no description at all
+    [{ category: "venue", photos: 3, bio: MID }, true],
   ];
   for (const [o, want] of cases) expect((await c(db, await listing(db, o))).complete, JSON.stringify(o)).toBe(want);
-  expect(await c(db, await listing(db, { category: "dj", photos: 1, bio: LONG }))).toMatchObject({ min_photos: 1, description_ok: true });
+  expect(await c(db, await listing(db, { category: "dj", photos: 1, bio: LONG }))).toMatchObject({ min_photos: 1, description_ok: true, description_min: 150 });
+  expect(await c(db, await listing(db, { category: "florist", photos: 3, bio: MID }))).toMatchObject({ min_photos: 3, description_ok: true, description_min: 80 });
   expect((await db.query(`select * from public.listing_completion('nope')`)).rows).toEqual([
-    { photos: 0, packages: 0, complete: false, min_photos: 3, description_ok: true },
+    { photos: 0, packages: 0, complete: false, min_photos: 3, description_ok: false, description_min: 80 },
   ]);
 });
 
@@ -101,8 +106,11 @@ it("submit and B4's blockers use the same per-category rule; re-run safe", { tim
   const djShort = await listing(db, { category: "dj", photos: 1, bio: SHORT });
   expect(await blockers(djShort)).toEqual(["description"]);
   expect(await err(submit(djShort))).toMatch(/description of at least 150/);
-  const photog = await listing(db, { category: "photographer", photos: 1 });
+  const photog = await listing(db, { category: "photographer", photos: 1, bio: MID });
   expect(await blockers(photog)).toEqual(["photos"]);
+  const photogShort = await listing(db, { category: "photographer", photos: 3, bio: SHORT });
+  expect(await blockers(photogShort)).toEqual(["description"]);
+  expect(await err(submit(photogShort))).toMatch(/description of at least 80 characters/);
   expect(await err(submit(photog))).toMatch(/Add at least 3 photo\(s\) of your work first \(you have 1\)/);
   const djNone = await listing(db, { category: "dj", photos: 0, bio: LONG });
   expect(await err(submit(djNone))).toMatch(/Add at least 1 photo\(s\)/);
@@ -120,4 +128,5 @@ it("works on the original submit too (no B4), and rollback restores 3 photos for
   expect(await err(db.query(`select public.submit_listing_for_review('${dj2}')`))).toMatch(/Add at least 3 photos/);
   expect((await c(db, dj2)).complete).toBe(false);
   expect(await err(db.query(`select public.min_photos_for('dj')`))).toMatch(/does not exist/);
+  expect(await err(db.query(`select public.description_min_for('dj')`))).toMatch(/does not exist/);
 });

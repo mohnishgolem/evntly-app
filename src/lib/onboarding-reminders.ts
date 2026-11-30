@@ -1,5 +1,5 @@
 import { isTestVendorAccount } from "@/lib/acquisition/test-accounts";
-import { DESCRIPTION_MIN, FINISH_PATH, isListingComplete, isServiceLed, MIN_PACKAGES, minPhotosFor } from "@/lib/listing-completion";
+import { descriptionAsk, descriptionOk, FINISH_PATH, isListingComplete, MIN_PACKAGES, minPhotosFor } from "@/lib/listing-completion";
 import { SETUP_TIME } from "@/lib/vendor-terms";
 
 // Onboarding reminders for the two groups the draft reminders never reach
@@ -132,10 +132,11 @@ export function pickLiveIncompleteReminders(
 /** What a listing still needs, in words ("2 more photos of your work and one package"). */
 export function missingParts(photos: number, packages: number, category?: string | null, description?: string | null): string {
   const morePhotos = Math.max(0, minPhotosFor(category) - photos);
-  const needsDescription = isServiceLed(category) && (description ?? "").trim().length < DESCRIPTION_MIN;
+  // Legacy callers pass no category: no description rule for them (as isListingComplete).
+  const needsDescription = category !== undefined && !descriptionOk(category, description);
   return [
     morePhotos ? `${morePhotos} ${photos ? "more " : ""}photo${morePhotos === 1 ? "" : "s"} of your work` : null,
-    needsDescription ? `a description of how you run the day (${DESCRIPTION_MIN}+ characters)` : null,
+    needsDescription ? descriptionAsk(category) : null,
     packages < MIN_PACKAGES ? "one package (what's included and the price)" : null,
   ]
     .filter(Boolean)
