@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { confirmClaimLink, saveListingAbn } = await import("@/lib/actions/claim-flow");
-const { maskEmail, claimSaveBeforeAbn } = await import("@/lib/vendor-journey/paths");
+const { maskEmail, lockedEmailHint, claimSaveBeforeAbn } = await import("@/lib/vendor-journey/paths");
 const { completionSteps } = await import("@/lib/listing-completion");
 
 const to = async (p: Promise<unknown>) => {
@@ -88,11 +88,28 @@ describe("ABN on the finish page", () => {
 });
 
 describe("helpers", () => {
-  it("masks the email a prepared listing is tied to", () => {
-    expect(maskEmail("jo@studio.com.au")).toBe("j•••@studio.com.au");
-    expect(maskEmail(" Jo.Smith@x.io ")).toBe("J•••@x.io");
+  it("masks the email a prepared listing is tied to: first letter and domain only", () => {
+    expect(maskEmail("jo@studio.com.au")).toBe("j***@studio.com.au");
+    expect(maskEmail(" Jo.Smith@x.io ")).toBe("J***@x.io");
+    expect(maskEmail("a@b.co")).toBe("a***@b.co");
     expect(maskEmail(null)).toBeNull();
     expect(maskEmail("not-an-email")).toBeNull();
+    expect(maskEmail("@nolocal.com")).toBeNull();
+  });
+  it("hints only for an email the owner gave us, on an assisted draft", () => {
+    const row = { origin: "assisted", email: "jo@studio.com.au", email_source: "owner_provided" };
+    expect(lockedEmailHint(row)).toBe("j***@studio.com.au");
+    expect(lockedEmailHint({ ...row, email_source: "published" })).toBeNull();
+    expect(lockedEmailHint({ ...row, email_source: null })).toBeNull();
+    expect(lockedEmailHint({ ...row, origin: "self" })).toBeNull();
+    expect(lockedEmailHint({ ...row, email: null })).toBeNull();
+    expect(lockedEmailHint(null)).toBeNull();
+  });
+  it("never puts the hint on the public claim page or the sign-in page", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["src/app/become-a-vendor/claim/[token]/page.tsx", "src/app/become-a-vendor/sign-in/page.tsx"]) {
+      expect(readFileSync(f, "utf8")).not.toMatch(/maskEmail|lockedEmailHint/);
+    }
   });
   it("save-before-ABN is off until switched on (after the migration)", () => {
     expect(claimSaveBeforeAbn({} as unknown as NodeJS.ProcessEnv)).toBe(false);

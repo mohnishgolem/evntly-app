@@ -9,7 +9,7 @@ import { draftFromCookie, pendingDraftFor } from "@/lib/vendor-journey/server";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { signOutToClaim } from "@/lib/actions/claim-flow";
 import { readyToSave } from "@/lib/vendor-journey/draft";
-import { claimSaveBeforeAbn, maskEmail, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimSaveBeforeAbn, lockedEmailHint, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = { title: "Save your listing", robots: { index: false, follow: false } };
 
@@ -40,8 +40,10 @@ export default async function SaveListingPage() {
     // The draft on this browser was prepared for another email: say which
     // (masked) and let them switch, instead of "couldn't find your draft"
     // (an owner signed up with another email and built a second listing).
+    // Only here, after the link holder signed in with a verified email that
+    // doesn't match, and only for an email the owner gave us themselves.
     const onBrowser = await draftFromCookie();
-    const lockedTo = onBrowser?.row.origin === "assisted" ? maskEmail(onBrowser.row.email) : null;
+    const lockedTo = lockedEmailHint(onBrowser?.row ?? null);
     if (lockedTo) {
       return (
         <Shell>

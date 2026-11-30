@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isValidAbn, normalizeAbn } from "@/lib/abn";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
-import { draftByToken, draftsDb, logDraftEvent, setDraftCookie } from "@/lib/vendor-journey/server";
+import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 // The three-screen claim of a prepared listing (workstream B, PR 4):
@@ -16,20 +16,12 @@ import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 // Then the finish page shows what's left (ABN, photos, package, ownership).
 
 /**
- * Screen 1 → 2. Same bookkeeping as openClaimLink (first open recorded, the
- * draft put on this browser), but straight on to signing in instead of the
- * builder: the owner has just seen the whole listing.
+ * Screen 1 → 2. Same bookkeeping as openClaimLink (shared helper), but
+ * straight on to signing in instead of the builder: the owner has just seen
+ * the whole listing.
  */
 export async function confirmClaimLink(token: string) {
-  const found = await draftByToken(token);
-  if (!found || found.row.origin !== "assisted") redirect("/become-a-vendor?link=expired");
-  const db = draftsDb();
-  if (db && !found.row.claim_opened_at) {
-    await db.from("vendor_listing_drafts").update({ claim_opened_at: new Date().toISOString() }).eq("id", found.row.id);
-  }
-  if (!found.row.claim_opened_at) await logDraftEvent(found.row.id, "link_opened", null);
-  await setDraftCookie(token);
-  await recordFunnelEvent("claim_link_opened", { source: null });
+  if (!(await markClaimLinkOpened(token))) redirect("/become-a-vendor?link=expired");
   await recordFunnelEvent("claim_started", { source: null });
 
   const supabase = await createClient();

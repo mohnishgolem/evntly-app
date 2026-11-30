@@ -73,10 +73,22 @@ export function claimSaveBeforeAbn(env: NodeJS.ProcessEnv = process.env): boolea
   return env.CLAIM_SAVE_BEFORE_ABN === "on";
 }
 
-/** "jo@studio.com.au" → "j•••@studio.com.au": a hint, never the address. */
+/** "jo@studio.com.au" → "j***@studio.com.au": first letter and domain only, never the address. */
 export function maskEmail(email: string | null | undefined): string | null {
   const e = (email ?? "").trim();
   const at = e.lastIndexOf("@");
   if (at < 1 || at === e.length - 1) return null;
-  return `${e[0]}•••@${e.slice(at + 1)}`;
+  return `${e[0]}***@${e.slice(at + 1)}`;
+}
+
+/**
+ * The masked email a prepared listing is tied to, shown only on the save
+ * page to a link holder already signed in with a non-matching verified
+ * email (the caller's situation), and only when the owner gave us that
+ * email themselves (email_source 'owner_provided'). Never for a published
+ * email, never on the public claim page or in metadata.
+ */
+export function lockedEmailHint(row: { origin: string; email: string | null; email_source?: string | null } | null): string | null {
+  if (!row || row.origin !== "assisted" || row.email_source !== "owner_provided") return null;
+  return maskEmail(row.email);
 }

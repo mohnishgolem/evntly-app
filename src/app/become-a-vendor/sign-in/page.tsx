@@ -7,7 +7,7 @@ import { FunnelPing } from "@/components/founding/funnel-ping";
 import { createClient } from "@/lib/supabase/server";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
-import { maskEmail, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { draftFromCookie } from "@/lib/vendor-journey/server";
 
@@ -26,9 +26,6 @@ export default async function JourneySignInPage() {
 
   const [stored, h] = await Promise.all([draftFromCookie(), headers()]);
   const name = stored?.draft.businessName.trim();
-  // A prepared listing tied to the owner's email can only be saved with that
-  // email: say which one (masked), or they sign up with another and get stuck.
-  const lockedTo = stored?.row.origin === "assisted" ? maskEmail(stored.row.email) : null;
 
   return (
     <div className="min-h-full bg-canvas">
@@ -45,11 +42,6 @@ export default async function JourneySignInPage() {
             ? "Your listing stays private. New here or already have an account, it's the same step."
             : "New here or already have an account, it's the same step."}
         </p>
-        {lockedTo && (
-          <p className="mb-5 rounded-2xl bg-secondary px-4 py-3 text-[15px]">
-            We prepared this listing for <span className="font-semibold">{lockedTo}</span>. Use that email to save it.
-          </p>
-        )}
         <EmailCodeSignIn next={CONTINUE_PATH} inAppBrowser={isInAppBrowser(h.get("user-agent"))} />
       </div>
     </div>
