@@ -16,7 +16,7 @@ import { CategoryArt } from "@/components/category-art";
 import { isValidAbn } from "@/lib/abn";
 import { PricingFields } from "@/components/pricing-fields";
 import { trackFunnelEvent } from "@/lib/track-client";
-import { pricingComplete } from "@/lib/pricing-model";
+import { HINT_FIELD_IDS, vendorSignupStepHint } from "@/lib/vendor-signup-hints";
 
 const STEPS = ["Business", "Services", "Pricing", "Locations", "Agreement"] as const;
 // The unfinished form is kept in this browser only, so a vendor who leaves to
@@ -42,6 +42,22 @@ function readSavedDraft(): SavedDraft | null {
 
 const noSubscribe = () => () => {};
 
+const HINT_ID = "wizard-step-hint";
+// Red outline on a button group the hint points at (aria-invalid isn't valid
+// on role="group"; inputs and the checkbox style themselves from it).
+const invalidGroup = "outline-2 outline-offset-4 outline-destructive/50";
+
+/** Focus a field by id; for a group (e.g. category buttons), its first control. */
+function focusField(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const target = el.matches("input, button, textarea, select, [tabindex], [role=checkbox]")
+    ? el
+    : el.querySelector<HTMLElement>("input, button, textarea, select, [tabindex]");
+  target?.focus();
+  target?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
 export function VendorSignupWizard() {
   // The server can't see this browser's saved answers, so the form mounts
   // fresh once on the client with them (key change), avoiding a mismatch.
@@ -50,7 +66,8 @@ export function VendorSignupWizard() {
   return <WizardForm key={onClient ? "client" : "server"} saved={saved} persist={onClient} />;
 }
 
-function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boolean }) {
+// Exported for tests only; pages use VendorSignupWizard.
+export function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boolean }) {
   const [step, setStep] = useState(saved?.step ?? 0);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +89,9 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
   });
   const [locationInput, setLocationInput] = useState("");
   const [agreed, setAgreed] = useState(false);
+  // Set when the vendor taps Continue / Save on an incomplete step: the hint
+  // turns red and the missing field is marked invalid. Reset on step change.
+  const [triedStep, setTriedStep] = useState<number | null>(null);
   // Founding funnel: a fresh listing form was opened (not a restored draft).
   useEffect(() => {
     if (persist && !saved) trackFunnelEvent("listing_started");
@@ -88,15 +108,31 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
     }
   }, [draft, step, persist]);
 
-  const canAdvance = [
-    !!draft.businessName,
-    !!draft.serviceType && draft.eventTypes.length > 0,
-    pricingComplete(draft),
-    // The base suburb is enough: it becomes the first service area if none
-    // were added (Next used to stay disabled until "Add" was tapped).
-    !!draft.city,
-    isValidAbn(draft.abn) && agreed,
-  ][step];
+  // What's still missing on this step (null when complete). The base suburb
+  // is enough on Locations: it becomes the first service area if none were
+  // added. Continue stays tappable and this says why it can't go on yet,
+  // instead of a greyed-out button with no explanation.
+  const hint = vendorSignupStepHint(step, draft, agreed);
+  const showErrors = triedStep === step && hint != null;
+  const invalid = (fieldId: string) => showErrors && hint?.fieldId === fieldId;
+  const describedBy = (fieldId: string, base?: string) =>
+    [base, invalid(fieldId) ? HINT_ID : null].filter(Boolean).join(" ") || undefined;
+
+  function goTo(nextStep: number) {
+    setTriedStep(null);
+    setStep(nextStep);
+  }
+
+  // Continue / Save: go ahead when the step is complete, otherwise show what's
+  // missing and send focus to the first missing field.
+  function attempt(action: () => void) {
+    if (hint) {
+      setTriedStep(step);
+      focusField(hint.fieldId);
+      return;
+    }
+    action();
+  }
 
   function addLocation() {
     const v = locationInput.trim();
@@ -116,7 +152,7 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
       });
       setLocationInput("");
     }
-    setStep((s) => s + 1);
+    goTo(step + 1);
   }
 
   function submit() {
@@ -184,6 +220,8 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
             <Input
               id="businessName"
               className="h-11 rounded-xl sm:h-10"
+              aria-invalid={invalid(HINT_FIELD_IDS.businessName) || undefined}
+              aria-describedby={describedBy(HINT_FIELD_IDS.businessName)}
               value={draft.businessName}
               onChange={(e) => setDraft((d) => ({ ...d, businessName: e.target.value }))}
             />
@@ -213,8 +251,14 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
       {step === 1 && (
         <div>
           <h1 className="mb-4 text-headline">What do you offer?</h1>
-          <p className="mb-2 text-sm font-medium">Category</p>
-          <div className="mb-5 grid grid-cols-3 gap-2">
+          <p id="signup-category-label" className="mb-2 text-sm font-medium">Category</p>
+          <div
+            id={HINT_FIELD_IDS.category}
+            role="group"
+            aria-labelledby="signup-category-label"
+            aria-describedby={describedBy(HINT_FIELD_IDS.category)}
+            className={cn("mb-5 grid grid-cols-3 gap-2 rounded-2xl", invalid(HINT_FIELD_IDS.category) && invalidGroup)}
+          >
             {categories.map((c) => (
               <button
                 key={c.value}
@@ -231,8 +275,14 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
               </button>
             ))}
           </div>
-          <p className="mb-2 text-sm font-medium">Event types you cover</p>
-          <div className="grid grid-cols-2 gap-2">
+          <p id="signup-event-types-label" className="mb-2 text-sm font-medium">Event types you cover</p>
+          <div
+            id={HINT_FIELD_IDS.eventTypes}
+            role="group"
+            aria-labelledby="signup-event-types-label"
+            aria-describedby={describedBy(HINT_FIELD_IDS.eventTypes)}
+            className={cn("grid grid-cols-2 gap-2 rounded-2xl", invalid(HINT_FIELD_IDS.eventTypes) && invalidGroup)}
+          >
             {EVENT_TYPES.map((t) => {
               const selected = draft.eventTypes.includes(t);
               return (
@@ -352,8 +402,8 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
               placeholder="11 digits"
               value={draft.abn ?? ""}
               onChange={(e) => setDraft((d) => ({ ...d, abn: e.target.value }))}
-              aria-invalid={!!draft.abn && !isValidAbn(draft.abn)}
-              aria-describedby="abn-help"
+              aria-invalid={(!!draft.abn && !isValidAbn(draft.abn)) || invalid(HINT_FIELD_IDS.abn) || undefined}
+              aria-describedby={describedBy(HINT_FIELD_IDS.abn, "abn-help")}
             />
             <p id="abn-help" className="text-xs text-muted-foreground">
               {draft.abn && !isValidAbn(draft.abn)
@@ -387,7 +437,12 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
             </p>
           </div>
           <div className="flex items-start gap-2">
-            <Checkbox aria-labelledby="vendor-agreement-label" id="vendor-agreement" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
+            <Checkbox
+              aria-labelledby="vendor-agreement-label"
+              aria-invalid={invalid(HINT_FIELD_IDS.agreement) || undefined}
+              aria-describedby={describedBy(HINT_FIELD_IDS.agreement)}
+              id={HINT_FIELD_IDS.agreement}
+              checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
             <Label id="vendor-agreement-label" htmlFor="vendor-agreement" className="text-sm leading-snug font-normal text-muted-foreground">
               <span>
                 I agree to the{" "}
@@ -408,19 +463,33 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
       {error && <p role="alert" className="mt-4 text-sm text-destructive-text">{error}</p>}
       </div>
 
-      {/* Phones: Back / Continue stay in reach above the tab bar. */}
-      <div className="frost sticky bottom-[calc(var(--tabbar-height)+0.5rem)] z-20 mt-4 flex gap-3 rounded-full p-1.5 shadow-[var(--shadow-float)] [--frost-bg:color-mix(in_oklab,var(--background)_88%,transparent)] md:static md:bottom-auto md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:[--frost-bg:transparent]">
+      {/* Phones: the hint and Back / Continue stay in reach above the tab bar. */}
+      <div className="sticky bottom-[calc(var(--tabbar-height)+0.5rem)] z-20 mt-4 space-y-2 md:static md:bottom-auto">
+      {/* Always mounted so screen readers announce changes to what's missing. */}
+      <p
+        id={HINT_ID}
+        aria-live="polite"
+        className={cn(
+          "text-center text-sm empty:hidden md:text-left",
+          // Phones: its own frosted pill so it stays readable over the form.
+          "frost rounded-2xl px-4 py-2 [--frost-bg:color-mix(in_oklab,var(--background)_88%,transparent)] md:rounded-none md:bg-transparent md:p-0 md:[--frost-bg:transparent]",
+          showErrors ? "font-medium text-destructive-text" : "text-muted-foreground"
+        )}
+      >
+        {hint?.message}
+      </p>
+      <div className="frost flex gap-3 rounded-full p-1.5 shadow-[var(--shadow-float)] [--frost-bg:color-mix(in_oklab,var(--background)_88%,transparent)] md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:[--frost-bg:transparent]">
         {step > 0 && (
-          <Button variant="raised" size="lg" onClick={() => setStep((s) => s - 1)}>
+          <Button variant="raised" size="lg" onClick={() => goTo(step - 1)}>
             Back
           </Button>
         )}
         {step < STEPS.length - 1 ? (
-          <Button size="lg" className="flex-1" disabled={!canAdvance} onClick={next}>
+          <Button size="lg" className="flex-1" aria-describedby={HINT_ID} onClick={() => attempt(next)}>
             Continue
           </Button>
         ) : (
-          <Button size="lg" className="flex-1" disabled={!canAdvance || pending} onClick={submit}>
+          <Button size="lg" className="flex-1" aria-describedby={HINT_ID} disabled={pending} onClick={() => attempt(submit)}>
             {pending ? "Saving…" : (
               <>
                 <CheckCircle2 /> Save and add photos
@@ -428,6 +497,7 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
             )}
           </Button>
         )}
+      </div>
       </div>
     </div>
     </div>
