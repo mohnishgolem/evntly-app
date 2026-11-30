@@ -16,6 +16,7 @@ import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { isFoundingPath } from "@/lib/founding/sources";
 import { recordSignupConsents } from "@/lib/actions/legal";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
+import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
 
 // Origin for links Supabase emails or redirects to (OAuth callback, password
 // reset). Taken from the request only when it's one of ours — never echo an
@@ -212,6 +213,7 @@ export async function verifySignupCode(_prevState: AuthFormState, formData: Form
 
   const role = data.user?.user_metadata?.role;
   const destination = afterConfirmPath(next, role);
+  await recordAuthCompleted("code");
   if (role === "vendor") {
     await recordFunnelEvent("email_confirmed", { detail: "code" });
     // Meta measurement (only with this browser's consent; see lib/meta-capi.ts).
@@ -296,6 +298,7 @@ export async function login(
     }
     return { error: "Incorrect email or password." };
   }
+  await recordAuthCompleted("password");
 
   const next = safeNextPath(formData.get("next")?.toString());
 
@@ -444,6 +447,7 @@ export async function confirmEmailLinkDestination(formData: FormData): Promise<s
 
   const role = data.user.user_metadata?.role;
   const destination = afterConfirmPath(link.next ?? undefined, role);
+  await recordAuthCompleted("link");
   if (role === "vendor") {
     await recordFunnelEvent("email_confirmed", { detail: "link" });
     // Meta measurement (only with this browser's consent; see lib/meta-capi.ts).

@@ -199,6 +199,7 @@ function Builder({
                 update={update}
                 onPicked={() => setTimeout(() => go(step + 1), 180)}
                 signedIn={signedIn}
+                assisted={assisted}
                 goTo={go}
               />
             </div>
@@ -273,6 +274,7 @@ function StepBody({
   update,
   onPicked,
   signedIn,
+  assisted,
   goTo,
 }: {
   id: (typeof BUILDER_STEPS)[number]["id"];
@@ -280,6 +282,7 @@ function StepBody({
   update: (p: Partial<ListingDraft>) => void;
   onPicked: () => void;
   signedIn: boolean;
+  assisted: boolean;
   goTo: (step: number) => void;
 }) {
   switch (id) {
@@ -373,7 +376,7 @@ function StepBody({
       return <PackagesStep draft={draft} update={update} />;
 
     case "review":
-      return <ReviewStep draft={draft} signedIn={signedIn} goTo={goTo} />;
+      return <ReviewStep draft={draft} signedIn={signedIn} assisted={assisted} goTo={goTo} />;
   }
 }
 
@@ -559,7 +562,17 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
   );
 }
 
-function ReviewStep({ draft, signedIn, goTo }: { draft: ListingDraft; signedIn: boolean; goTo: (step: number) => void }) {
+function ReviewStep({
+  draft,
+  signedIn,
+  assisted,
+  goTo,
+}: {
+  draft: ListingDraft;
+  signedIn: boolean;
+  assisted: boolean;
+  goTo: (step: number) => void;
+}) {
   const ready = readyToSave(draft);
   const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.required && !stepComplete(s.id, draft));
   const saveHref = signedIn ? "/become-a-vendor/save" : "/signup?role=vendor";
@@ -607,7 +620,13 @@ function ReviewStep({ draft, signedIn, goTo }: { draft: ListingDraft; signedIn: 
             className="mt-5 w-full sm:w-auto"
             nativeButton={false}
             render={
-              <Link href={saveHref} onClick={() => trackVendorJourney("save_clicked")}>
+              <Link
+                href={saveHref}
+                onClick={() => {
+                  trackVendorJourney("save_clicked");
+                  if (assisted) trackVendorJourney("claim_started");
+                }}
+              >
                 Save my listing{signedIn ? "" : ": create free account"}
               </Link>
             }

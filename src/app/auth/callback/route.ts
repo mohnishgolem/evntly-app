@@ -6,6 +6,7 @@ import { recordFunnelEvent } from "@/lib/funnel-events";
 import { recordShareAccount } from "@/lib/share-funnel";
 import { recordVendorRegistration } from "@/lib/meta-capi";
 import type { AuthNoticeKey } from "@/lib/auth-notices";
+import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
 
 // Supabase redirects here after a Google/Apple OAuth sign-in, or after a
 // password-recovery email link, with a one-time `code` to exchange for a
@@ -25,6 +26,13 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
+      if (flow === "signup") await recordAuthCompleted("link");
+      else if (next !== "/reset-password") {
+        await recordAuthCompleted(async () => {
+          const { data } = await supabase.auth.getUser();
+          return data.user?.app_metadata?.provider === "apple" ? "apple" : "google";
+        });
+      }
       // OAuth sign-ins on accounts with an authenticator still need the code.
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {

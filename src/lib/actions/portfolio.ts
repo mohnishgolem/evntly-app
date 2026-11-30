@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { recordProfileEnhanced } from "@/lib/vendor-journey/claim-funnel";
 import {
   PORTFOLIO_BUCKET,
   isOwnPortfolioPath,
@@ -36,7 +37,7 @@ export async function addPortfolioItem(
 
   const { data: ownListing } = await supabase
     .rpc("my_service_providers")
-    .select("id")
+    .select("id, status")
     .eq("id", providerId)
     .maybeSingle();
   if (!ownListing) return { error: "You can only add photos to your own listing." };
@@ -71,6 +72,7 @@ export async function addPortfolioItem(
   });
 
   if (error) return { error: error.message };
+  await recordProfileEnhanced(ownListing.status, "photo");
 
   revalidatePath("/vendor-dashboard/portfolio");
   revalidatePath("/vendor-dashboard/finish");
