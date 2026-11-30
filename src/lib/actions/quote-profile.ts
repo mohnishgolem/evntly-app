@@ -23,6 +23,10 @@ const schema = z
     replyHours: z.coerce.number().int().min(1).max(168),
     rangeMin: z.union([z.literal(""), z.coerce.number().int().min(1).max(1_000_000)]),
     rangeMax: z.union([z.literal(""), z.coerce.number().int().min(1).max(1_000_000)]),
+    display: z.enum(["quote", "from", "range", "packages"]).catch("quote"),
+    priceFrom: z.union([z.literal(""), z.coerce.number().int().min(1).max(1_000_000)]).catch(""),
+    // Only an explicit tick publishes the range.
+    publishRange: z.literal("on").optional(),
   })
   .refine((d) => d.rangeMin === "" || d.rangeMax === "" || d.rangeMin <= d.rangeMax, { message: "The lower price should come first." });
 
@@ -33,6 +37,10 @@ export async function saveQuoteProfile(_: QuoteProfileState, form: FormData): Pr
   const d = parsed.data;
   if (d.services.length < 3) return { error: "Add at least 3 things you offer." };
   if (d.needs.length < 10) return { error: "Say what you need to know to send a quote (for example: date, venue, guest numbers)." };
+  if (d.display === "from" && d.priceFrom === "") return { error: "Add your starting price, or choose another option." };
+  if (d.display === "range" && (d.rangeMin === "" || d.rangeMax === "" || d.publishRange !== "on")) {
+    return { error: "To show a range, add both figures and tick \"Show this range on my listing\"." };
+  }
   const supabase = await createClient();
   const { error } = await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ error: { message: string } | null }>)(
     "save_quote_profile",
@@ -43,6 +51,9 @@ export async function saveQuoteProfile(_: QuoteProfileState, form: FormData): Pr
       p_reply_hours: d.replyHours,
       p_range_min: d.rangeMin === "" ? null : d.rangeMin,
       p_range_max: d.rangeMax === "" ? null : d.rangeMax,
+      p_display: d.display,
+      p_price_from: d.display === "from" && d.priceFrom !== "" ? d.priceFrom : null,
+      p_publish_range: d.display === "range" && d.publishRange === "on",
     }
   );
   if (error) {

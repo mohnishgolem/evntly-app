@@ -163,7 +163,7 @@ $$;
 revoke all on function public.admin_vendor_journey_funnel(integer) from public, anon;
 grant execute on function public.admin_vendor_journey_funnel(integer) to authenticated;
 
-drop function if exists public.save_quote_profile(text, text[], text, integer, integer, integer);
+drop function if exists public.save_quote_profile(text, text[], text, integer, integer, integer, text, integer, boolean);
 drop function if exists public.my_quote_profile(text);
 drop function if exists public.quote_profile_complete(text[], text, integer);
 do $unpatch$
@@ -176,6 +176,11 @@ $unpatch$;
 
 drop table if exists public.service_provider_quote_ranges;
 alter table public.service_providers
+  drop constraint if exists service_providers_price_display_fields,
+  drop column if exists public_range_max,
+  drop column if exists public_range_min,
+  drop column if exists price_from,
+  drop column if exists price_display,
   drop column if exists quote_reply_hours,
   drop column if exists quote_needs,
   drop column if exists quote_services;

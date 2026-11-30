@@ -8,7 +8,7 @@ const prereqs = `
   alter table public.service_providers add column pricing_model text not null default 'hourly';
   -- Production hides columns by granting select per column, not on the table.
   revoke select on public.service_providers from anon, authenticated;
-  grant select (id, name, status, pricing_model) on public.service_providers to anon, authenticated;
+  grant select (id, name, status, pricing_model, owner_user_id) on public.service_providers to anon, authenticated;
   grant update on public.service_providers to authenticated;
   create table public.page_views (id bigserial primary key, created_at timestamptz default now(), kind text, visitor_id text, vendor_id text, user_id uuid, source text,
     constraint page_views_kind_check check (kind in ('home')));
@@ -136,4 +136,47 @@ it("submitting accepts a quote profile instead of a package; other checks unchan
   await db.exec(down);
   expect(await err(submit(await listing(db, { model: "quote", photos: 3, packages: 0, profile: false })))).toMatch(/at least one package/);
   expect(await db.query(`select pg_get_functiondef('public.submit_listing_for_review(text)'::regprocedure) d`).then((r) => r.rows[0].d)).not.toMatch(/not c.complete/);
+});
+
+it("price display: vendor-controlled; the private range is public only after an explicit opt-in", { timeout: 60_000 }, async () => {
+  const { db, as, err } = await setupDb([prereqs, drafts, up]);
+  const id = await listing(db, { owner: A, profile: true });
+  const save = (who: string, display: string, priceFrom: number | null, min: number | null, max: number | null, publish: boolean) =>
+    as(who, () =>
+      db.query(
+        `select public.save_quote_profile('${id}', array['Arbours','Florals','Signage'], 'Date, venue and guests', 24, ${min}, ${max}, '${display}', ${priceFrom}, ${publish})`
+      )
+    );
+  const pub = async () =>
+    (await as("anon", () => db.query(`select price_display, price_from, public_range_min, public_range_max from public.service_providers where id='${id}'`))).rows[0];
+
+  // Default: custom quote, nothing public; a private range saved stays private.
+  await save(A, "quote", null, 1500, 3000, false);
+  expect(await pub()).toEqual({ price_display: "quote", price_from: null, public_range_min: null, public_range_max: null });
+  // Choosing "range" without the explicit tick is refused (and publishes nothing).
+  expect(await err(save(A, "range", null, 1500, 3000, false))).toMatch(/confirm you want it shown/);
+  expect((await pub()).public_range_min).toBeNull();
+  // With the tick, the range becomes public.
+  await save(A, "range", null, 1500, 3000, true);
+  expect(await pub()).toMatchObject({ price_display: "range", public_range_min: 1500, public_range_max: 3000 });
+  // Switching to a starting price clears the public range; the private range is kept.
+  await save(A, "from", 900, 1500, 3000, false);
+  expect(await pub()).toEqual({ price_display: "from", price_from: 900, public_range_min: null, public_range_max: null });
+  expect((await as(A, () => db.query(`select * from public.my_quote_profile('${id}')`))).rows[0]).toMatchObject({ range_min: 1500, display: "from", range_public: false });
+  expect(await err(save(A, "from", null, null, null, false))).toMatch(/starting price/);
+  // Another vendor can't change it; nobody can write the public columns to an inconsistent state.
+  expect(await err(save(B, "range", null, 1, 2, true))).toMatch(/Not your listing/);
+  expect(await err(db.query(`update public.service_providers set public_range_min = 10 where id='${id}'`))).toMatch(/price_display_fields/);
+  expect(await err(db.query(`update public.service_providers set price_display='quote', price_from = 500 where id='${id}'`))).toMatch(/price_display_fields/);
+});
+
+it("an existing private range is never published by the migration (re-run included)", { timeout: 60_000 }, async () => {
+  const { db, as } = await setupDb([prereqs, drafts, up]);
+  const id = await listing(db, { owner: A, profile: true });
+  await db.exec(`insert into public.service_provider_quote_ranges (provider_id, range_min, range_max) values ('${id}', 1000, 2000)`);
+  await db.exec(up);
+  expect((await as("anon", () => db.query(`select public_range_min, price_display from public.service_providers where id='${id}'`))).rows[0]).toEqual({
+    public_range_min: null,
+    price_display: null,
+  });
 });

@@ -12,7 +12,7 @@ import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
 import { FINISH_PATH, MIN_PHOTOS, completionSteps, isListingComplete, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
 import { QuoteProfileForm, type QuoteProfileValues } from "@/components/quote-profile-form";
-import { packageTemplatesFor } from "@/lib/package-templates";
+import { moreServiceIdeas, quoteSuggestions } from "@/lib/quote-suggestions";
 
 export const metadata: Metadata = {
   title: "Finish your listing",
@@ -29,7 +29,7 @@ export default async function FinishListingPage() {
 
   const { data: listing, error: listingError } = await supabase
     .rpc("my_service_providers")
-    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at")
+    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at, bio, event_types")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -67,8 +67,20 @@ export default async function FinishListingPage() {
   // Quote-priced vendors may describe how they quote instead of adding a
   // priced package (20261206090000, behind LISTING_QUOTE_PROFILE).
   const quoteOption = quoteProfileEnabled() && listing.pricing_model === "quote";
-  const quote = quoteOption ? await loadQuoteProfile(supabase, listing.id) : null;
-  const quoteDone = quoteOption && quoteProfileComplete(quote && { services: quote.services, needs: quote.needs, replyHours: quote.replyHours });
+  const saved = quoteOption ? await loadQuoteProfile(supabase, listing.id) : null;
+  // Nothing saved yet: pre-fill suggestions for the vendor to confirm or edit.
+  const quote =
+    saved && saved.services.length === 0 && !saved.needs
+      ? (() => {
+          const s = quoteSuggestions(listing.service_type as string | null, {
+            eventTypes: (listing.event_types as string[] | null) ?? [],
+            bio: listing.bio as string | null,
+          });
+          return { ...saved, services: s.services, needs: s.needs, replyHours: s.replyHours, suggested: true };
+        })()
+      : saved;
+  // Only what the vendor SAVED counts (suggestions don't complete anything).
+  const quoteDone = quoteOption && quoteProfileComplete(saved && { services: saved.services, needs: saved.needs, replyHours: saved.replyHours });
 
   const counts = {
     photos: (items ?? []).length,
@@ -149,7 +161,7 @@ export default async function FinishListingPage() {
             <QuoteProfileForm
               providerId={listing.id}
               initial={quote}
-              suggestions={packageTemplatesFor(listing.service_type as string | null).flatMap((t) => [t.name, ...t.inclusions])}
+              ideas={moreServiceIdeas(listing.service_type as string | null, quote.services)}
             />
           </section>
         )}
@@ -225,6 +237,29 @@ async function loadQuoteProfile(supabase: Awaited<ReturnType<typeof createClient
   const { data } = await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>)("my_quote_profile", {
     p_provider_id: providerId,
   });
-  const r = (data as { services: string[] | null; needs: string | null; reply_hours: number | null; range_min: number | null; range_max: number | null }[] | null)?.[0];
-  return { services: r?.services ?? [], needs: r?.needs ?? "", replyHours: r?.reply_hours ?? null, rangeMin: r?.range_min ?? null, rangeMax: r?.range_max ?? null };
+  const r = (
+    data as
+      | {
+          services: string[] | null;
+          needs: string | null;
+          reply_hours: number | null;
+          range_min: number | null;
+          range_max: number | null;
+          display: string | null;
+          price_from: number | null;
+          range_public: boolean | null;
+        }[]
+      | null
+  )?.[0];
+  const display = (["quote", "from", "range", "packages"] as const).find((d) => d === r?.display) ?? "quote";
+  return {
+    services: r?.services ?? [],
+    needs: r?.needs ?? "",
+    replyHours: r?.reply_hours ?? null,
+    rangeMin: r?.range_min ?? null,
+    rangeMax: r?.range_max ?? null,
+    display,
+    priceFrom: r?.price_from ?? null,
+    rangePublic: r?.range_public === true,
+  };
 }

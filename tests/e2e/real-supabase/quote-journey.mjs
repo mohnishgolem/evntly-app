@@ -115,16 +115,25 @@ try {
   ok("Checklist asks for quote details or a package", (await p.getByText("Add your quote details (or a package)").count()) > 0);
   await p.locator("#quote").screenshot({ path: `${out}/quote-1-form-empty.png` });
 
-  await p.getByRole("button", { name: /Arch|Arbour|Backdrop|styling/i }).first().click().catch(() => {});
-  await p.locator("#qp-services").fill("Ceremony arbours\nReception table styling\nWelcome signage");
-  await p.locator("#qp-needs").fill("Date, venue, guest numbers and your colours");
+  // Suggestions are pre-filled for the vendor to confirm (decorator category).
+  ok("Suggested services pre-filled (3 chips) with a confirm prompt", (await p.locator('#quote li').count()) === 3 && (await p.getByText(/We've suggested these/).count()) === 1);
+  ok("Suggested customer question pre-filled", ((await p.locator("#qp-needs").inputValue()) || "").length >= 10);
+  ok("Nothing counts until confirmed", sql(`select complete from public.listing_completion('${sp}')`) === "f" && sql(`select quote_services is null from public.service_providers where id='${sp}'`) === "t");
+  await p.locator('#quote button:has-text("Welcome") , #quote button:has-text("Balloon")').first().click().catch(() => {});
   await p.getByText("Within 24 hours").click();
+  await p.locator('input[name="display"][value="range"]').check();
   await p.locator('input[name="rangeMin"]').fill("1500");
   await p.locator('input[name="rangeMax"]').fill("4000");
-  await p.getByRole("button", { name: "Save quote details" }).click();
+  // Without the explicit tick the range is refused and stays private.
+  await p.getByRole("button", { name: /Confirm quote details|Save quote details/ }).click();
+  await p.getByText(/tick/).first().waitFor({ timeout: 8000 }).catch(() => {});
+  ok("Range not published without the explicit tick", sql(`select public_range_min is null from public.service_providers where id='${sp}'`) === "t");
+  await p.locator('input[name="publishRange"]').check();
+  await p.getByRole("button", { name: /Confirm quote details|Save quote details/ }).click();
   await p.getByText("Saved").first().waitFor({ timeout: 10000 }).catch(() => {});
-  const row = sql(`select cardinality(quote_services), quote_reply_hours, r.range_min, r.range_max from public.service_providers sp left join public.service_provider_quote_ranges r on r.provider_id = sp.id where sp.id='${sp}'`).split("|");
-  ok("Quote details saved (3 services, 24 h, private range)", row.join("|") === "3|24|1500|4000", row.join("|"));
+  const row = sql(`select cardinality(quote_services) >= 3, quote_reply_hours, price_display, public_range_min, public_range_max from public.service_providers where id='${sp}'`).split("|");
+  ok("Confirmed: services, 24 h, range shown by choice", row.join("|") === "t|24|range|1500|4000", row.join("|"));
+  await p.locator("#quote").screenshot({ path: `${out}/quote-1-form-confirmed.png` });
   ok("Without photos it's still incomplete", sql(`select complete from public.listing_completion('${sp}')`) === "f");
 
   // Photos are uploaded through storage in real life; here the 3 rows stand in for them.
@@ -167,8 +176,10 @@ try {
   const pub = await fetch(`http://127.0.0.1:54321/rest/v1/service_providers?id=eq.${sp}&select=quote_services,quote_reply_hours`, { headers: { apikey: anonKey } });
   const hidden = await fetch(`http://127.0.0.1:54321/rest/v1/service_provider_quote_ranges?select=*`, { headers: { apikey: anonKey } });
   ok("Public can read services and reply time", pub.ok && (await pub.json())[0]?.quote_reply_hours === 24);
+  const shown = await fetch(`http://127.0.0.1:54321/rest/v1/service_providers?id=eq.${sp}&select=price_display,public_range_min,public_range_max`, { headers: { apikey: anonKey } });
+  ok("Public sees the range the vendor chose to show", shown.ok && (await shown.json())[0]?.public_range_max === 4000);
   const hiddenBody = hidden.ok ? await hidden.json() : null;
-  ok("Public can't read the price range", !hidden.ok || (Array.isArray(hiddenBody) && hiddenBody.length === 0), `${hidden.status} ${JSON.stringify(hiddenBody)?.slice(0, 60)}`);
+  ok("Public can't read the private range table", !hidden.ok || (Array.isArray(hiddenBody) && hiddenBody.length === 0), `${hidden.status} ${JSON.stringify(hiddenBody)?.slice(0, 60)}`);
   await ctx.close();
 } catch (e) {
   ok("quote journey completed", false, String(e.message).split("\n")[0]);

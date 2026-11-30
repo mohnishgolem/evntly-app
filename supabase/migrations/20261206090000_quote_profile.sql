@@ -15,6 +15,14 @@
 --   The optional typical price range is the vendor's own figure, never
 --   filled in by us, and NOT public until Sai decides (no select grant).
 --
+-- Price display (approved by Sai, 1 Dec 2026): a quote-priced vendor chooses
+-- what customers see: 'quote' (request a custom quote, the default),
+-- 'from' (a starting price), 'range' (an estimated range) or 'packages'.
+-- Public figures live in public columns on the listing; the private range
+-- stays in its owner-only table and is copied to the public columns ONLY
+-- when the vendor explicitly publishes it. Nothing private is published by
+-- this migration.
+--
 -- Funnels (admin_verified_vendor_funnel, admin_vendor_journey_funnel) count
 -- "completed" with the same rule from here on.
 --
@@ -36,7 +44,20 @@ alter table public.service_providers
   add column if not exists quote_needs text check (quote_needs is null or char_length(quote_needs) <= 300),
   add column if not exists quote_reply_hours integer check (quote_reply_hours is null or quote_reply_hours between 1 and 168);
 
--- The optional price range lives in its own table, not on the listing row,
+-- What customers see (quote-priced listings). Public by design.
+alter table public.service_providers
+  add column if not exists price_display text check (price_display in ('quote', 'from', 'range', 'packages')),
+  add column if not exists price_from integer check (price_from is null or price_from between 1 and 1000000),
+  add column if not exists public_range_min integer check (public_range_min is null or public_range_min between 1 and 1000000),
+  add column if not exists public_range_max integer check (public_range_max is null or public_range_max between 1 and 1000000);
+alter table public.service_providers drop constraint if exists service_providers_price_display_fields;
+alter table public.service_providers add constraint service_providers_price_display_fields check (
+  (price_from is null or price_display = 'from')
+  and ((public_range_min is null and public_range_max is null)
+       or (price_display = 'range' and public_range_min is not null and public_range_max is not null and public_range_min <= public_range_max))
+);
+
+-- The optional private price range lives in its own table, not on the listing row,
 -- so it stays private whatever column grants the listing has: RLS on, no
 -- policies, no grants. Only my_quote_profile / save_quote_profile (owner
 -- checked) read or write it.
@@ -51,7 +72,8 @@ alter table public.service_provider_quote_ranges enable row level security;
 revoke all on public.service_provider_quote_ranges from public, anon, authenticated;
 
 -- Public listing content (like the other listing columns). The range is not (own table).
-grant select (quote_services, quote_needs, quote_reply_hours) on public.service_providers to anon, authenticated;
+grant select (quote_services, quote_needs, quote_reply_hours, price_display, price_from, public_range_min, public_range_max)
+  on public.service_providers to anon, authenticated;
 
 create or replace function public.quote_profile_complete(p_services text[], p_needs text, p_reply_hours integer)
 returns boolean
@@ -106,14 +128,19 @@ end;
 $patch$;
 
 -- Owner-only read and write (the range has no select grant).
+-- Re-runnable: earlier drafts of this migration had other signatures.
+drop function if exists public.my_quote_profile(text);
+drop function if exists public.save_quote_profile(text, text[], text, integer, integer, integer);
 create or replace function public.my_quote_profile(p_provider_id text)
-returns table (services text[], needs text, reply_hours integer, range_min integer, range_max integer)
+returns table (services text[], needs text, reply_hours integer, range_min integer, range_max integer,
+               display text, price_from integer, range_public boolean)
 language sql
 stable
 security definer
 set search_path to ''
 as $$
-  select sp.quote_services, sp.quote_needs, sp.quote_reply_hours, r.range_min, r.range_max
+  select sp.quote_services, sp.quote_needs, sp.quote_reply_hours, r.range_min, r.range_max,
+         coalesce(sp.price_display, 'quote'), sp.price_from, sp.public_range_min is not null
   from public.service_providers sp
   left join public.service_provider_quote_ranges r on r.provider_id = sp.id
   where sp.id = p_provider_id and sp.owner_user_id = (select auth.uid());
@@ -121,8 +148,11 @@ $$;
 revoke all on function public.my_quote_profile(text) from public, anon;
 grant execute on function public.my_quote_profile(text) to authenticated;
 
+-- p_display: 'quote' | 'from' | 'range' | 'packages'. p_publish_range must be
+-- true to show the range: the private range is never published otherwise.
 create or replace function public.save_quote_profile(
-  p_provider_id text, p_services text[], p_needs text, p_reply_hours integer, p_range_min integer, p_range_max integer
+  p_provider_id text, p_services text[], p_needs text, p_reply_hours integer, p_range_min integer, p_range_max integer,
+  p_display text default 'quote', p_price_from integer default null, p_publish_range boolean default false
 )
 returns void
 language plpgsql
@@ -131,13 +161,23 @@ set search_path to ''
 as $$
 declare
   clean text[];
+  d text := coalesce(nullif(p_display, ''), 'quote');
 begin
+  if d not in ('quote', 'from', 'range', 'packages') then raise exception 'Choose how customers see your price.' using errcode = '22023'; end if;
+  if d = 'from' and p_price_from is null then raise exception 'Add your starting price.' using errcode = '22023'; end if;
+  if d = 'range' and (not coalesce(p_publish_range, false) or p_range_min is null or p_range_max is null) then
+    raise exception 'To show a range, add both figures and confirm you want it shown.' using errcode = '22023';
+  end if;
   select coalesce(array_agg(distinct btrim(s)) filter (where char_length(btrim(s)) between 2 and 60), '{}')
   into clean from unnest(coalesce(p_services, '{}')) s;
   update public.service_providers
   set quote_services = clean[1:12],
       quote_needs = nullif(btrim(coalesce(p_needs, '')), ''),
-      quote_reply_hours = p_reply_hours
+      quote_reply_hours = p_reply_hours,
+      price_display = d,
+      price_from = case when d = 'from' then p_price_from end,
+      public_range_min = case when d = 'range' then p_range_min end,
+      public_range_max = case when d = 'range' then p_range_max end
   where id = p_provider_id and owner_user_id = (select auth.uid());
   if not found then raise exception 'Not your listing.' using errcode = '42501'; end if;
   if p_range_min is null and p_range_max is null then
@@ -149,8 +189,8 @@ begin
   end if;
 end;
 $$;
-revoke all on function public.save_quote_profile(text, text[], text, integer, integer, integer) from public, anon;
-grant execute on function public.save_quote_profile(text, text[], text, integer, integer, integer) to authenticated;
+revoke all on function public.save_quote_profile(text, text[], text, integer, integer, integer, text, integer, boolean) from public, anon;
+grant execute on function public.save_quote_profile(text, text[], text, integer, integer, integer, text, integer, boolean) to authenticated;
 
 -- Funnels: "completed" uses the same rule. Re-defined from their latest
 -- versions with only the completed filter changed.
