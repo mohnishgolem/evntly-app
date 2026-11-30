@@ -91,7 +91,7 @@ Full detail with SQL checks: `docs/vendor-acquisition/workstream-b-flags.md`.
 | Quote profile + pricing journey, real stack | **20/20** |
 | One completeness rule | Submit and approval both read `listing_completion()`, checked in the live function definitions |
 | Rollback of all six migrations on a database copy | data identical; roll-forward OK |
-| B's suites with ALL flags on (mock stack): regression + in-app sign-in | **PENDING**: B is fixing a redirect seen in the combined build |
+| B's suites with ALL flags on (mock stack, production build of the integration branch) | **regression 63/63, in-app sign-in 22/22** (Instagram/Facebook auth, claim kept across redirects, devices, closed tabs, expired sessions) |
 | Discovery end to end (discover → research → preview → permission → link → claim → verify → complete → approve), real stack | **PENDING**: first run 19/26; C is fixing the research and photo-upload stages |
 
 Security findings fixed this release:
