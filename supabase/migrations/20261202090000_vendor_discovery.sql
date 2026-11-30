@@ -63,19 +63,9 @@ as $$
     '[:/?#].*$', ''), '');
 $$;
 
-create or replace function public.discovery_norm_instagram(p text)
-returns text
-language sql
-immutable
-set search_path to ''
-as $$
-  select case when h ~ '^[a-z0-9._]{1,30}$' then h end
-  from (select regexp_replace(regexp_replace(regexp_replace(
-    lower(btrim(coalesce(p, ''))),
-    '^(https?://)?(www\.)?instagram\.com/', ''),
-    '^@', ''),
-    '[/?#].*$', '') as h) x;
-$$;
+-- Instagram handles use public.normalize_instagram() from
+-- 20261201090000_claim_ownership_verification (one normaliser for claims
+-- and discovery).
 
 -- 1 ---------------------------------------------------------------------------
 create table if not exists public.vendor_discovery_runs (
@@ -111,7 +101,7 @@ create table if not exists public.vendor_research_previews (
   category text check (category is null or category ~ '^[a-z_]{2,40}$'),
   name_normalized text generated always as (public.discovery_norm_name(business_name)) stored,
   website_domain text generated always as (public.discovery_norm_domain(website)) stored,
-  instagram_handle text generated always as (public.discovery_norm_instagram(instagram)) stored,
+  instagram_handle text generated always as (public.normalize_instagram(instagram)) stored,
   -- ListingDraft shape (src/lib/vendor-journey/draft.ts). Never prices,
   -- packages, reviews or credentials the business didn't publish.
   data jsonb not null default '{}'::jsonb check (jsonb_typeof(data) = 'object' and pg_column_size(data) <= 32768),
@@ -168,7 +158,7 @@ create index if not exists vendor_research_previews_run_idx on public.vendor_res
 -- Matching existing prospects and listings by the same identities.
 create index if not exists vendor_prospects_name_norm_idx on public.vendor_prospects (public.discovery_norm_name(business_name));
 create index if not exists vendor_prospects_domain_norm_idx on public.vendor_prospects (public.discovery_norm_domain(website));
-create index if not exists vendor_prospects_instagram_norm_idx on public.vendor_prospects (public.discovery_norm_instagram(instagram));
+create index if not exists vendor_prospects_instagram_norm_idx on public.vendor_prospects (public.normalize_instagram(instagram));
 
 -- Promoted previews keep their link to the draft; changing a promoted
 -- preview (other than its view tracking) is refused.
@@ -278,7 +268,7 @@ as $$
   with c as (
     select public.discovery_norm_name(p_name) as nm,
            public.discovery_norm_domain(p_domain) as dom,
-           public.discovery_norm_instagram(p_instagram) as ig,
+           public.normalize_instagram(p_instagram) as ig,
            nullif(regexp_replace(coalesce(p_abn, ''), '\D', '', 'g'), '') as abn,
            nullif(lower(btrim(coalesce(p_email, ''))), '') as em,
            nullif(lower(btrim(coalesce(p_person, ''))), '') as person
@@ -288,7 +278,7 @@ as $$
   from public.vendor_prospects p, c,
   lateral (values
     ('website_domain', 'identity', c.dom is not null and public.discovery_norm_domain(p.website) = c.dom),
-    ('instagram', 'identity', c.ig is not null and public.discovery_norm_instagram(p.instagram) = c.ig),
+    ('instagram', 'identity', c.ig is not null and public.normalize_instagram(p.instagram) = c.ig),
     ('email', 'identity', c.em is not null and p.email_normalized = c.em),
     ('business_name', 'name', c.nm is not null and public.discovery_norm_name(p.business_name) = c.nm)
   ) as m(on_, strength, hit)
@@ -312,7 +302,7 @@ as $$
   lateral (values
     ('abn', 'identity', c.abn is not null and sp.abn = c.abn),
     ('website_or_instagram', 'identity', (c.dom is not null and public.discovery_norm_domain(sp.social_link) = c.dom)
-                                       or (c.ig is not null and public.discovery_norm_instagram(sp.social_link) = c.ig)),
+                                       or (c.ig is not null and public.normalize_instagram(sp.social_link) = c.ig)),
     ('email', 'identity', c.em is not null and lower(sp.owner_email) = c.em),
     ('email_domain', 'identity', c.dom is not null and split_part(lower(sp.owner_email), '@', 2) = c.dom),
     ('business_name', 'name', c.nm is not null and public.discovery_norm_name(sp.name) = c.nm),
@@ -325,7 +315,7 @@ as $$
   from public.vendor_listing_drafts d, c,
   lateral (values
     ('website_domain', 'identity', c.dom is not null and public.discovery_norm_domain(d.data ->> 'website') = c.dom),
-    ('instagram', 'identity', c.ig is not null and public.discovery_norm_instagram(d.data ->> 'instagram') = c.ig),
+    ('instagram', 'identity', c.ig is not null and public.normalize_instagram(d.data ->> 'instagram') = c.ig),
     ('email', 'identity', c.em is not null and lower(d.email) = c.em),
     ('business_name', 'name', c.nm is not null and public.discovery_norm_name(d.data ->> 'businessName') = c.nm)
   ) as m(on_, strength, hit)
@@ -336,7 +326,7 @@ as $$
   from public.vendor_waitlist w, c,
   lateral (values
     ('email', 'identity', c.em is not null and w.email_normalized = c.em),
-    ('instagram', 'identity', c.ig is not null and public.discovery_norm_instagram(w.instagram) = c.ig),
+    ('instagram', 'identity', c.ig is not null and public.normalize_instagram(w.instagram) = c.ig),
     ('business_name', 'name', c.nm is not null and public.discovery_norm_name(w.business_name) = c.nm)
   ) as m(on_, strength, hit)
   where m.hit

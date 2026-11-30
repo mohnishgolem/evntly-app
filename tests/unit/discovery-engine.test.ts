@@ -21,6 +21,8 @@ describe("normalisers (same results as the SQL twins)", () => {
     expect(websiteDomain("https://WWW.PetalStem.com.au/about?x")).toBe("petalstem.com.au");
     expect(instagramHandle("https://instagram.com/Petal.Stem/")).toBe("petal.stem");
     expect(instagramHandle("not a handle!")).toBeNull();
+    expect(instagramHandle("https://m.instagram.com/petal.stem?igsh=x")).toBe("petal.stem");
+    expect(instagramHandle("instagr.am/petal.stem")).toBe("petal.stem");
     expect(abnChecksumOk("51824753556")).toBe(true);
     expect(normalizeAbn("51 824 753 556")).toBe("51824753556");
     expect(normalizeAbn("51 824 753 557")).toBeNull();

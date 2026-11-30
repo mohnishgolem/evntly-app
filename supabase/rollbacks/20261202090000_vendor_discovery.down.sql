@@ -13,4 +13,4 @@ drop index if exists public.vendor_prospects_domain_norm_idx;
 drop index if exists public.vendor_prospects_instagram_norm_idx;
 drop function if exists public.discovery_norm_name(text);
 drop function if exists public.discovery_norm_domain(text);
-drop function if exists public.discovery_norm_instagram(text);
+-- normalize_instagram() belongs to 20261201090000 and stays.

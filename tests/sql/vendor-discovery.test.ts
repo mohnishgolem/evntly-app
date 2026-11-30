@@ -41,7 +41,7 @@ it("keeps previews service-role only, with database duplicate protection on ever
 
   // Normalisers match the app's (src/lib/acquisition/discovery/normalize.ts).
   const n = (await db.query(`select public.discovery_norm_name('The Petal & Stem Co. Pty Ltd') a, public.discovery_norm_domain('https://WWW.PetalStem.com.au/about?x') b,
-    public.discovery_norm_instagram('https://instagram.com/Petal.Stem/') c, public.discovery_norm_instagram('not a handle!') d`)).rows[0];
+    public.normalize_instagram('https://instagram.com/Petal.Stem/') c, public.normalize_instagram('not a handle!') d`)).rows[0];
   expect(n).toEqual({ a: "petal and stem", b: "petalstem.com.au", c: "petal.stem", d: null });
 
   await db.exec(preview("Petal & Stem", { website: "'https://petalstem.com.au'", instagram: "'@petal.stem'", abn: "'51824753556'" }));
@@ -57,6 +57,7 @@ it("keeps previews service-role only, with database duplicate protection on ever
   expect(await err(db.exec(preview("PETAL AND STEM pty ltd")))).toMatch(/vendor_research_previews_name_uq/);
   expect(await err(db.exec(preview("Other name", { website: "'http://www.petalstem.com.au/contact'" })))).toMatch(/domain_uq/);
   expect(await err(db.exec(preview("Other name 2", { instagram: "'instagram.com/Petal.Stem'" })))).toMatch(/instagram_uq/);
+  expect(await err(db.exec(preview("Other name 2b", { instagram: "'https://m.instagram.com/petal.stem?igsh=1'" })))).toMatch(/instagram_uq/);
   expect(await err(db.exec(preview("Other name 3", { abn: "'51824753556'" })))).toMatch(/abn_uq/);
   expect(await err(db.exec(preview("Bad ABN", { abn: "'1234'" })))).toMatch(/check/);
   expect(await err(db.exec(preview("Bad category", { category: "'Florist!'" })))).toMatch(/check/);
@@ -149,6 +150,8 @@ it("rolls back cleanly and leaves prospects, drafts and listings alone", { timeo
   await db.exec(down);
   expect(await err(db.query("select * from public.vendor_research_previews"))).toMatch(/does not exist/);
   expect(await err(db.query("select public.discovery_norm_name('x')"))).toMatch(/does not exist/);
+  // The shared Instagram normaliser from the claim migration stays.
+  expect((await db.query("select public.normalize_instagram('@Keep.Me') h")).rows[0].h).toBe("keep.me");
   expect((await db.query("select count(*)::int n from public.vendor_prospects")).rows[0].n).toBe(1);
   await db.exec(up);
 });

@@ -258,6 +258,8 @@ export async function promotePreviewAction(input: { id: string; ownerEmail: stri
   const created = await adminCreateAssistedDraft({
     draft: p.data,
     email: parsed.data.ownerEmail,
+    // The form only asks for an email the owner gave us themselves.
+    emailSource: parsed.data.ownerEmail ? "owner_provided" : undefined,
     prospectId: (p.prospect_id as string | null) ?? "",
     permissionNote: p.permission_evidence as string,
     permissionDate: p.permission_at as string,
