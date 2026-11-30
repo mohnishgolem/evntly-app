@@ -88,6 +88,22 @@ export function officialSite(website: string | null | undefined): string | null 
   }
 }
 
+const FREE_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|protonmail|proton|bigpond|optusnet|tpg|iinet|westnet|dodo)\./i;
+
+/** The first email on their own site whose domain is the site's domain (subdomains allowed). */
+export function officialBusinessEmail(evidence: Evidence[], site: string | null): { email: string; url: string } | null {
+  const dom = websiteDomain(site);
+  if (!dom) return null;
+  for (const e of evidence) {
+    if (e.field !== "email" || !e.source_url || !["page_link", "page_text"].includes(e.method)) continue;
+    if (websiteDomain(e.source_url) !== dom) continue; // evidence page must be on the official site
+    const emailDomain = e.value.split("@")[1]?.toLowerCase() ?? "";
+    if (FREE_MAIL.test(emailDomain)) continue;
+    if (emailDomain === dom || emailDomain.endsWith(`.${dom}`) || dom.endsWith(`.${emailDomain}`)) return { email: e.value.toLowerCase(), url: e.source_url };
+  }
+  return null;
+}
+
 export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, budget: { spentCents: number }): Promise<ResearchPreview> {
   const clock = deps.clock ?? Date.now;
   const now = deps.now ?? (() => new Date());
@@ -256,6 +272,7 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
     "bio",
   ];
 
+  const businessEmail = officialBusinessEmail(evidence, site);
   const dupVerdict = duplicateVerdict(duplicates);
   const skipReason =
     consent.status === "do_not_contact"
@@ -303,6 +320,8 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
     ownerEmail: c.ownerEmail ?? null,
     ownerEmailSource: c.ownerEmailSource ?? null,
     packMessages: c.packMessages ?? [],
+    businessEmail: businessEmail?.email ?? null,
+    businessEmailEvidenceUrl: businessEmail?.url ?? null,
     warnings,
     writer,
     costCents,

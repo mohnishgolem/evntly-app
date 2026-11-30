@@ -26,6 +26,8 @@ const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sq
 const claims = readMigration("migrations/20261201090000_claim_ownership_verification.sql");
 const up = readMigration("migrations/20261204090000_vendor_discovery.sql");
 const down = readMigration("rollbacks/20261204090000_vendor_discovery.down.sql");
+const businessEmail = readMigration("migrations/20261205090000_business_email_verification.sql");
+const businessEmailDown = readMigration("rollbacks/20261205090000_business_email_verification.down.sql");
 
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 const A = "00000000-0000-0000-0000-0000000000a1";
@@ -160,6 +162,10 @@ it("keeps one recovery-queue row per person, service-role only, and holds do-not
   await db.exec(`update public.vendor_research_previews set status = 'approved' where id = '${pv}'`);
   expect(await err(db.exec(`update public.vendor_research_previews set status = 'promoted', promoted_at = now() where id = '${pv}'`))).toMatch(/promotion_gate/);
   expect(await err(db.exec(`update public.vendor_research_previews set owner_email_source = 'guessed' where id = '${pv}'`))).toMatch(/check/);
+  // A business email for verification always comes with the page it's published on.
+  expect(await err(db.exec(`update public.vendor_research_previews set business_email = 'hi@glow.example' where id = '${pv}'`))).toMatch(/business_email_evidence/);
+  expect(await err(db.exec(`update public.vendor_research_previews set business_email = 'hi@glow.example', business_email_evidence_url = 'ftp://x' where id = '${pv}'`))).toMatch(/check/);
+  await db.exec(`update public.vendor_research_previews set business_email = 'hi@glow.example', business_email_evidence_url = 'https://glow.example/contact' where id = '${pv}'`);
 
   // They ask not to be contacted: the queue row is held and the proposal cleared.
   await db.exec(`update public.vendor_prospects set do_not_contact = true where id = '${p}'`);
@@ -183,4 +189,19 @@ it("rolls back cleanly and leaves prospects, drafts and listings alone", { timeo
   expect((await db.query("select public.normalize_instagram('@Keep.Me') h")).rows[0].h).toBe("keep.me");
   expect((await db.query("select count(*)::int n from public.vendor_prospects")).rows[0].n).toBe(1);
   await db.exec(up);
+});
+
+it("is independent of 20261205 (business-email verification): either order, either rollback", { timeout: 90_000 }, async () => {
+  for (const order of [[up, businessEmail], [businessEmail, up]]) {
+    const { db } = await setupDb([prereqs, drafts, claims, ...order]);
+    await db.exec(preview("Order check", { business_email: "'hi@order.example'", business_email_evidence_url: "'https://order.example/contact'" }));
+    expect((await db.query("select count(*)::int n from information_schema.columns where table_name = 'vendor_listing_drafts' and column_name = 'business_email'")).rows[0].n).toBe(1);
+  }
+  // Rolling back either one leaves the other working.
+  let { db } = await setupDb([prereqs, drafts, claims, up, businessEmail]);
+  await db.exec(down);
+  await db.exec(`update public.vendor_listing_drafts set business_email = null where false`);
+  ({ db } = await setupDb([prereqs, drafts, claims, up, businessEmail]));
+  await db.exec(businessEmailDown);
+  await db.exec(preview("Still works"));
 });

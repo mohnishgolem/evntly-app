@@ -114,6 +114,8 @@ export async function savePreview(db: Db, runId: string, actor: string, p: Resea
     proposed_permission_source: p.proposedPermission ? "Recovery pack (class A1): explicit yes to us setting it up" : null,
     owner_email: p.ownerEmail,
     owner_email_source: p.ownerEmailSource,
+    business_email: p.businessEmail,
+    business_email_evidence_url: p.businessEmail ? p.businessEmailEvidenceUrl : null,
     created_by: actor,
   };
   if (p.prospectId) {

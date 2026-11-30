@@ -290,7 +290,7 @@ export async function promotePreviewAction(input: { id: string; ownerEmail: stri
   if (!db) return { error: "Not configured." };
   const { data: p } = await db
     .from("vendor_research_previews")
-    .select("id, prospect_id, data, status, consent_status, permission_evidence, permission_at")
+    .select("id, prospect_id, data, status, consent_status, permission_evidence, permission_at, business_email, business_email_evidence_url")
     .eq("id", parsed.data.id)
     .maybeSingle();
   if (!p) return { error: "Preview not found." };
@@ -304,6 +304,9 @@ export async function promotePreviewAction(input: { id: string; ownerEmail: stri
     email: parsed.data.ownerEmail,
     // The form only asks for an email the owner gave us themselves.
     emailSource: parsed.data.ownerEmail ? "owner_provided" : undefined,
+    // Verification only (20261205 decides whether it's trusted); never for contact.
+    businessEmail: (p.business_email as string | null) ?? "",
+    businessEmailEvidenceUrl: (p.business_email_evidence_url as string | null) ?? "",
     prospectId: (p.prospect_id as string | null) ?? "",
     permissionNote: p.permission_evidence as string,
     permissionDate: p.permission_at as string,
@@ -392,7 +395,7 @@ export async function confirmAndPrepareLinksAction(input: { ids: string[]; confi
   if (!db) return { error: "Not configured." };
   const { data: rows } = await db
     .from("vendor_research_previews")
-    .select("id, business_name, prospect_id, queue_id, data, evidence, category, status, consent_status, proposed_permission, permission_evidence, permission_at, owner_email, owner_email_source, service_area")
+    .select("id, business_name, prospect_id, queue_id, data, evidence, category, status, consent_status, proposed_permission, permission_evidence, permission_at, owner_email, owner_email_source, service_area, business_email, business_email_evidence_url")
     .in("id", ids);
   const { data: queue } = await db
     .from("vendor_recovery_queue")
@@ -434,6 +437,9 @@ export async function confirmAndPrepareLinksAction(input: { ids: string[]; confi
       email: (r.owner_email as string | null) ?? "",
       emailSource: (r.owner_email_source as "owner_provided" | "published" | null) ?? undefined,
       prospectId: (r.prospect_id as string | null) ?? "",
+      // Published on their official site: for business-email verification only.
+      businessEmail: (r.business_email as string | null) ?? "",
+      businessEmailEvidenceUrl: (r.business_email_evidence_url as string | null) ?? "",
       permissionNote: (r.permission_evidence as string | null) ?? note,
       permissionDate: ((r.permission_at as string | null) ?? today).slice(0, 10),
       confirmPermission: true,

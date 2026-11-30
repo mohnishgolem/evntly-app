@@ -208,6 +208,8 @@ describe("engine", () => {
     expect(p.consent).toMatchObject({ status: "none", canPromote: false }); // a published email isn't permission
     expect(p.confidence).toBeGreaterThan(0.6);
     expect(p.fetches).toBe(2);
+    // Published on their own site, same domain: recorded for business-email verification.
+    expect(p).toMatchObject({ businessEmail: "hello@lumen.example", businessEmailEvidenceUrl: "https://lumen.example/" });
   });
 
   it("skips outside Sydney and duplicates, caps the run and the spend", async () => {

@@ -119,6 +119,13 @@ export type ResearchPreview = {
   ownerEmail: string | null;
   ownerEmailSource: "owner_provided" | "published" | null;
   packMessages: string[];
+  /**
+   * An email published on the business's OWN website whose domain is that
+   * website's, and the page it's on. For business-email verification only
+   * (#109 / 20261205: business_email_trust decides); never used to contact.
+   */
+  businessEmail: string | null;
+  businessEmailEvidenceUrl: string | null;
   warnings: string[];
   writer: "deterministic" | "llm";
   costCents: number;

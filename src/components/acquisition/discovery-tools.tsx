@@ -322,7 +322,7 @@ export function RecoveryImportForm() {
   );
 }
 
-export function ConfirmAndPrepare({ items }: { items: { id: string; business: string; evidence: string; email: string | null; flag?: string | null }[] }) {
+export function ConfirmAndPrepare({ items }: { items: { id: string; business: string; evidence: string; email: string | null; businessEmail?: string | null; flag?: string | null }[] }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<(DiscoveryState & { prepared?: PreparedLink[] }) | null>(null);
@@ -339,6 +339,7 @@ export function ConfirmAndPrepare({ items }: { items: { id: string; business: st
                 <span className="font-semibold">{i.business}</span>
                 <span className="block text-xs text-muted-foreground">Their yes: {i.evidence}</span>
                 <span className="block text-xs text-muted-foreground">{i.email ? `Claim locked to ${i.email}` : "No email: they prove ownership with a code from the business's own account"}</span>
+                {i.businessEmail && <span className="block text-xs text-muted-foreground">Business email for verification only: {i.businessEmail}</span>}
                 {i.flag && <span className="mt-1 block text-xs font-medium text-warning-text">Check first: {i.flag}</span>}
               </span>
             </label>

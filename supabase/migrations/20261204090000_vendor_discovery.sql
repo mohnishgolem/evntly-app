@@ -201,6 +201,12 @@ create table if not exists public.vendor_research_previews (
   -- prepare_assisted_draft: a published one needs an admin check).
   owner_email text check (owner_email is null or (char_length(owner_email) <= 254 and owner_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$')),
   owner_email_source text check (owner_email_source is null or owner_email_source in ('owner_provided', 'published')),
+  -- An email published on their OFFICIAL website (domain = the site's) and the
+  -- page it's on. Copied to the draft's business_email /
+  -- business_email_evidence_url (20261205) for verification only; never used
+  -- to contact anyone.
+  business_email text check (business_email is null or (char_length(business_email) <= 254 and business_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$')),
+  business_email_evidence_url text check (business_email_evidence_url is null or (char_length(business_email_evidence_url) <= 500 and business_email_evidence_url ~* '^https?://')),
   status text not null default 'needs_review'
     check (status in ('needs_review', 'approved', 'rejected', 'duplicate', 'promoted')),
   review_note text check (review_note is null or char_length(review_note) <= 500),
@@ -212,6 +218,7 @@ create table if not exists public.vendor_research_previews (
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  constraint vendor_research_previews_business_email_evidence check ((business_email is null) = (business_email_evidence_url is null)),
   constraint vendor_research_previews_permission_documented check (
     consent_status <> 'documented' or (permission_evidence is not null and permission_at is not null)
   ),

@@ -50,6 +50,8 @@ type PreviewRow = {
   promoted_draft_id: string | null;
   proposed_permission: string | null;
   owner_email: string | null;
+  business_email: string | null;
+  business_email_evidence_url: string | null;
   queue_id: string | null;
   created_at: string;
 };
@@ -78,7 +80,7 @@ async function load() {
     db
       .from("vendor_research_previews")
       .select(
-        "id, source, prospect_id, business_name, website, instagram, category, data, evidence, confidence, missing_fields, needs_confirmation, service_area, service_area_note, activity, activity_seen_at, duplicate_matches, consent_status, permission_evidence, permission_at, status, review_note, promoted_draft_id, proposed_permission, owner_email, queue_id, created_at"
+        "id, source, prospect_id, business_name, website, instagram, category, data, evidence, confidence, missing_fields, needs_confirmation, service_area, service_area_note, activity, activity_seen_at, duplicate_matches, consent_status, permission_evidence, permission_at, status, review_note, promoted_draft_id, proposed_permission, owner_email, business_email, business_email_evidence_url, queue_id, created_at"
       )
       .order("created_at", { ascending: false })
       .limit(200),
@@ -224,6 +226,7 @@ export default async function AdminVendorAcquisitionPage() {
             business: r.business_name,
             evidence: (r.permission_evidence ?? r.proposed_permission)!,
             email: r.owner_email,
+            businessEmail: r.business_email ? `${r.business_email} (on ${r.business_email_evidence_url})` : null,
             flag: r.queue_id ? (queue.find((q) => q.id === r.queue_id)?.flag ?? null) : null,
           }))}
         />

@@ -145,3 +145,17 @@ describe("hand-check fixes (dry run 2)", () => {
     expect(f.addressSuburb).toBe("North Richmond");
   });
 });
+
+describe("business email for verification (20261205)", () => {
+  it("takes only an email on the official site whose domain is the site's", async () => {
+    const { officialBusinessEmail } = await import("@/lib/acquisition/discovery/engine");
+    const ev = (value: string, source_url: string, method: "page_link" | "page_text" | "csv_import" = "page_link") => ({ field: "email", value, source_url, fetched_at: "", method });
+    const site = "https://www.petal.example/";
+    expect(officialBusinessEmail([ev("hi@gmail.com", "https://petal.example/contact"), ev("Bookings@Petal.example", "https://petal.example/contact")], site)).toEqual({ email: "bookings@petal.example", url: "https://petal.example/contact" });
+    expect(officialBusinessEmail([ev("hi@petal.example", "https://directory.example/petal")], site)).toBeNull(); // not on their site
+    expect(officialBusinessEmail([ev("hi@other.example", "https://petal.example/")], site)).toBeNull(); // another domain
+    expect(officialBusinessEmail([ev("hi@petal.example", "https://petal.example/", "csv_import")], site)).toBeNull(); // not read from the page
+    expect(officialBusinessEmail([ev("hi@mail.petal.example", "https://petal.example/")], site)?.email).toBe("hi@mail.petal.example");
+    expect(officialBusinessEmail([ev("hi@petal.example", "https://petal.example/")], null)).toBeNull();
+  });
+});
