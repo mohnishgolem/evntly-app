@@ -202,6 +202,48 @@ try {
   ok("hourly check completed", false, String(e.message).split("\n")[0]);
 }
 
+// 3. Per-category minimum (20261207): a DJ needs 1 photo + a 150-character
+//    description; a florist still needs 3 photos. Skipped if not applied.
+if (sql(`select to_regproc('public.min_photos_for') is not null`) === "t") {
+  try {
+    const long = "We run the dance floor from the first song to the last: we plan the night with you, read the room, keep the MC in the loop and bring our own lights and sound.";
+    const d = prepare(`QA One-Photo DJ ${run}`, "hourly", { serviceType: "dj", hourlyRate: 180, bio: long });
+    const { ctx, p } = await device();
+    await claimAndSave(p, d, `dj1-${run}@example.test`);
+    const sp = providerOf(d);
+    sql(`update public.service_providers set bio = '${long.replace(/'/g, "''")}' where id='${sp}'`);
+    sql(`insert into public.portfolio_items (provider_id, owner_user_id, owner_email, media_type, media_url) select '${sp}', owner_user_id, coalesce(owner_email, 'qa@example.test'), 'image', 'https://example.test/dj.jpg' from public.service_providers where id='${sp}'`);
+    sql(`insert into public.vendor_packages (provider_id, name, price_cents, active) values ('${sp}', 'Party set (4 hours)', 72000, true)`);
+    await go(p, "/vendor-dashboard/finish");
+    await skipTour(p);
+    ok("DJ checklist asks for 1 photo and the description", (await p.getByText("Add a photo of you at work or your setup").count()) > 0 && (await p.getByText(/Describe how you run the day/).count()) > 0);
+    const submit = p.getByRole("button", { name: "Submit for review" });
+    ok("DJ with 1 photo + description + package can submit", await submit.isEnabled({ timeout: 5000 }).catch(() => false));
+    await submit.click();
+    let st = "";
+    for (let i = 0; i < 20 && st !== "pending_review"; i++) {
+      await p.waitForTimeout(500);
+      st = sql(`select status from public.service_providers where id='${sp}'`);
+    }
+    ok("DJ submitted: pending review", st === "pending_review", st);
+    await p.screenshot({ path: `${out}/quote-4-dj-one-photo.png`, fullPage: true });
+    await ctx.close();
+
+    const f = prepare(`QA One-Photo Florist ${run}`, "fixed", { serviceType: "florist", basePrice: 900, bio: long });
+    const F = await device();
+    await claimAndSave(F.p, f, `fl1-${run}@example.test`);
+    const fsp = providerOf(f);
+    sql(`insert into public.portfolio_items (provider_id, owner_user_id, owner_email, media_type, media_url) select '${fsp}', owner_user_id, coalesce(owner_email, 'qa@example.test'), 'image', 'https://example.test/f.jpg' from public.service_providers where id='${fsp}'`);
+    sql(`insert into public.vendor_packages (provider_id, name, price_cents, active) values ('${fsp}', 'Bridal bouquet', 30000, true)`);
+    await go(F.p, "/vendor-dashboard/finish");
+    await skipTour(F.p);
+    ok("Florist with 1 photo can't submit (3 needed)", !(await F.p.getByRole("button", { name: "Submit for review" }).isEnabled().catch(() => true)));
+    await F.ctx.close();
+  } catch (e) {
+    ok("per-category check completed", false, String(e.message).split("\n")[0]);
+  }
+}
+
 await b.close();
 console.log(results.join("\n"));
 console.log(`\n${results.filter((r) => r.startsWith("PASS")).length} passed, ${results.filter((r) => r.startsWith("FAIL")).length} failed`);
