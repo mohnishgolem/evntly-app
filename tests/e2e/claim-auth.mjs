@@ -22,6 +22,12 @@ const UA = {
   facebook: `${IOS_WEBVIEW} [FBAN/FBIOS;FBAV/489.0.0.41.109;FBBV/654321;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.5;FBSS/3;FBCR/;FBID/phone;FBLC/en_AU;FBOP/5]`,
 };
 
+// Tell the mock where this app runs, so the mocked Google round trip returns
+// here and not to https://evntlyapp.com (SITE_URL, which the browser blocks).
+const origin = await (await fetch(`${MOCK}/__qa/app-origin?url=${encodeURIComponent(new URL(BASE).origin)}`)).json().catch(() => ({}));
+if (origin.appOrigin !== new URL(BASE).origin) {
+  console.error(`The mock at ${MOCK} doesn't support /__qa/app-origin: restart it with QA_APP_ORIGIN=${new URL(BASE).origin}`);
+}
 const results = [];
 const ok = (name, pass, detail = "") => results.push({ name, pass: !!pass, detail });
 const errors = [];

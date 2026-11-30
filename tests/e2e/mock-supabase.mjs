@@ -161,7 +161,7 @@ const AUTH_USERS = new Map([[TEST_USER.id, TEST_USER]]);
 const OTP = new Map(); // email -> code
 const LINKS = new Map(); // email -> { token_hash, redirect_to }
 const OAUTH_CODES = new Map(); // code -> user id
-const OAUTH_AS = { email: null };
+const OAUTH_AS = { email: null, appOrigin: null };
 export function testToken(user = TEST_USER) {
   return [b64url(JSON.stringify({ alg: "HS256", typ: "JWT" })), b64url(JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", aal: "aal1", amr: [{ method: "otp", timestamp: Math.floor(Date.now() / 1000) }], exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: user.user_metadata, session_id: "qa" })), "qa-signature"].join(".");
 }
@@ -292,6 +292,13 @@ http
     // Mocked Google: /authorize signs in as the address set by /__qa/oauth-as
     // and returns to our callback with a one-time code (PKCE exchange below).
     if (url.pathname === "/__qa/oauth-as") { OAUTH_AS.email = url.searchParams.get("email"); return send(200, {}); }
+    // Where the QA app runs (the app names https://evntlyapp.com in OAuth
+    // redirects, as in production). Set by the test, or QA_APP_ORIGIN at start.
+    if (url.pathname === "/__qa/app-origin") {
+      const o = url.searchParams.get("url");
+      if (o && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(o)) OAUTH_AS.appOrigin = o;
+      return send(200, { appOrigin: OAUTH_AS.appOrigin ?? process.env.QA_APP_ORIGIN ?? null });
+    }
     if (url.pathname === "/auth/v1/authorize") {
       const email = OAUTH_AS.email ?? "qa-google@example.test";
       let user = userByEmail(email);
@@ -305,8 +312,9 @@ http
       OAUTH_CODES.set(code, user.id);
       // The app always names evntlyapp.com (SITE_URL); locally, send it to the QA app instead.
       const back = new URL(url.searchParams.get("redirect_to"));
-      if (process.env.QA_APP_ORIGIN && back.origin === "https://evntlyapp.com") {
-        const local = new URL(process.env.QA_APP_ORIGIN);
+      const appOrigin = OAUTH_AS.appOrigin ?? process.env.QA_APP_ORIGIN;
+      if (appOrigin && back.origin === "https://evntlyapp.com") {
+        const local = new URL(appOrigin);
         back.protocol = local.protocol; back.host = local.host;
       }
       back.searchParams.set("code", code);
