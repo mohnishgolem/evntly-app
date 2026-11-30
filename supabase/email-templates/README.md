@@ -29,6 +29,27 @@ Subject: `Confirm your Evntly account`
 <p>If you didn't sign up for Evntly, you can ignore this email.</p>
 ```
 
+## Magic link (passwordless sign-in, needed for PR "Passwordless email sign-in")
+
+Used when an **existing** account asks for a sign-in code on
+`/become-a-vendor/sign-in`. (A brand-new address gets the **Confirm signup**
+email above, which already has the code and the button.) Paste only when
+that PR is deployed.
+
+Subject: `Your Evntly sign-in code`
+
+```html
+<h2>Your sign-in code</h2>
+<p>Enter this code on Evntly:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:4px">{{ .Token }}</p>
+<p>On a different phone or computer? Tap the button, then press <strong>Continue</strong>. Your listing comes with you.</p>
+<p><a href="https://evntlyapp.com/auth/confirm?token_hash={{ .TokenHash }}&type=email&redirect_to={{ .RedirectTo }}">Sign in to Evntly</a></p>
+<p>If you didn't ask to sign in, you can ignore this email.</p>
+```
+
+Also check **Authentication → Providers → Email**: "Email OTP length" is 6
+(the code field accepts 6 to 10 digits) and the OTP expiry is 1 hour or less.
+
 ## Reset password
 
 Subject: `Reset your Evntly password`

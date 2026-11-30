@@ -14,6 +14,9 @@ import { safeNextPath } from "@/lib/safe-redirect";
 import { parseConfirmLink } from "@/lib/auth-links";
 import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { isFoundingPath } from "@/lib/founding/sources";
+import { isVendorJourneyPath } from "@/lib/vendor-journey/paths";
+import { CONTINUE_PATH, continuePath, sealHandoff } from "@/lib/vendor-journey/handoff";
+import { DRAFT_COOKIE } from "@/lib/vendor-journey/server";
 import { recordSignupConsents } from "@/lib/actions/legal";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
 import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
@@ -91,7 +94,7 @@ export async function signup(
   // from, or /dashboard to claim a plan from /plan); vendors set up a listing.
   // Founding-vendor sign-ups return to their claim page instead.
   const requested = safeNextPath(formData.get("next")?.toString(), "/");
-  const next = role === "vendor" ? (isFoundingPath(requested) ? requested : "/vendor-signup") : requested;
+  const next = role === "vendor" ? (isFoundingPath(requested) || isVendorJourneyPath(requested) ? requested : "/vendor-signup") : requested;
   if (!(await checkRateLimit("signupIp", await clientIp()))) {
     return { error: RATE_LIMIT_ERROR };
   }
@@ -186,7 +189,7 @@ const CODE_FAILED =
 /** Where a newly confirmed account goes: their founding claim page, the listing set-up, or `next`. */
 function afterConfirmPath(rawNext: string | undefined, role: unknown): string {
   const requested = safeNextPath(rawNext, "/");
-  if (role === "vendor") return isFoundingPath(requested) ? requested : "/vendor-signup";
+  if (role === "vendor") return isFoundingPath(requested) || isVendorJourneyPath(requested) ? requested : "/vendor-signup";
   return requested;
 }
 
@@ -326,7 +329,9 @@ export async function signInWithOAuth(
   if (role) callback.searchParams.set("role", role);
   // Vendors land on /vendor-signup unless they came from the founding-vendor
   // claim page (the callback sets their role first either way).
-  if (next && (role !== "vendor" || isFoundingPath(safeNextPath(next)))) callback.searchParams.set("next", safeNextPath(next));
+  if (next && (role !== "vendor" || isFoundingPath(safeNextPath(next)) || isVendorJourneyPath(safeNextPath(next)))) {
+    callback.searchParams.set("next", safeNextPath(next));
+  }
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
@@ -459,4 +464,122 @@ export async function confirmEmailLinkDestination(formData: FormData): Promise<s
 /** The same, as a form action (kept for callers that use it directly). */
 export async function confirmEmailLink(formData: FormData): Promise<void> {
   redirect(await confirmEmailLinkDestination(formData));
+}
+
+// ---------------------------------------------------------------------------
+// Passwordless sign-in by emailed code (vendor listing journey)
+//
+// One screen for new and returning vendors: email → 6-digit code. Supabase
+// creates the account on first use and simply signs in an existing one, so
+// someone who already has an account (password or Google) never gets a
+// second one; they land in their pending draft or existing listing. The
+// email also holds a link: on another device it signs them in there and the
+// sealed handoff in `next` brings this browser's draft with it (see
+// lib/vendor-journey/handoff.ts). Kill switch: PASSWORDLESS_VENDOR_SIGNIN=off.
+// ---------------------------------------------------------------------------
+
+export type EmailCodeState = {
+  error?: string;
+  fieldErrors?: Record<string, string[] | undefined>;
+  /** Set once a code has been sent: the form switches to the code field. */
+  codeSent?: boolean;
+  email?: string;
+  next?: string;
+  resent?: boolean;
+} | null;
+
+const emailCodeRequestSchema = z.object({
+  email: z.email("Enter a valid email address").max(254),
+  agreedToTerms: z.literal("on", { error: "Tick the box to agree to the Terms and continue" }),
+});
+
+const EMAIL_CODE_FAILED = "That code didn't work or has expired. Check the newest email from Evntly, or send a new code.";
+
+/** Where a journey sign-in goes next: a journey path, with this browser's draft sealed in for other devices. */
+async function journeyNext(raw: FormDataEntryValue | null, email: string): Promise<string> {
+  const requested = safeNextPath(raw?.toString(), CONTINUE_PATH);
+  if (requested !== CONTINUE_PATH && isVendorJourneyPath(requested) && !requested.startsWith(`${CONTINUE_PATH}?`)) return requested;
+  const token = (await cookies()).get(DRAFT_COOKIE)?.value;
+  return continuePath(token ? sealHandoff({ token, email }) : null);
+}
+
+export async function requestEmailCode(_prevState: EmailCodeState, formData: FormData): Promise<EmailCodeState> {
+  const resend = formData.get("resend") === "1";
+  const parsed = emailCodeRequestSchema.safeParse({
+    email: formData.get("email")?.toString().trim(),
+    // A resend comes from the code screen, after the Terms were agreed.
+    agreedToTerms: resend ? "on" : (formData.get("agreedToTerms") ?? undefined),
+  });
+  if (!parsed.success) return { fieldErrors: parsed.error.flatten().fieldErrors };
+  const email = parsed.data.email;
+
+  const [ipOk, emailOk] = await Promise.all([checkRateLimit("emailCodeIp", await clientIp()), checkRateLimit("emailCodeEmail", email)]);
+  if (!ipOk || !emailOk) return resend ? { codeSent: true, email, error: RATE_LIMIT_ERROR } : { error: RATE_LIMIT_ERROR };
+
+  const next = await journeyNext(formData.get("next"), email);
+  const confirmUrl = new URL("/auth/callback", await appOrigin());
+  confirmUrl.searchParams.set("flow", "email");
+  confirmUrl.searchParams.set("next", next);
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: {
+      shouldCreateUser: true,
+      emailRedirectTo: confirmUrl.toString(),
+      // Only used when this creates the account.
+      data: { role: "vendor" },
+    },
+  });
+  // Same answer whether or not the address has an account; only rate limits
+  // and outages are reported.
+  if (error && (error.status === 429 || (error.status ?? 0) >= 500)) {
+    await recordFunnelEvent("signup_error", { detail: error.code ?? "otp_send_failed" });
+    return { ...(resend ? { codeSent: true, email, next } : {}), error: "We couldn't send a code just now. Please wait a minute and try again." };
+  }
+  if (!resend) await recordFunnelEvent("signup_attempt", { detail: "email_code" });
+  return { codeSent: true, email, next, resent: resend };
+}
+
+export async function verifyEmailCode(_prevState: EmailCodeState, formData: FormData): Promise<EmailCodeState> {
+  const rawEmail = formData.get("email")?.toString().trim() ?? "";
+  const rawNext = formData.get("next")?.toString();
+  const keep = { codeSent: true, email: rawEmail, next: rawNext } as const;
+
+  const parsed = codeSchema.safeParse({ email: rawEmail, code: formData.get("code")?.toString() ?? "" });
+  if (!parsed.success) return { ...keep, fieldErrors: parsed.error.flatten().fieldErrors };
+  const { email, code } = parsed.data;
+
+  const [ipOk, emailOk] = await Promise.all([
+    checkRateLimit("emailCodeVerifyIp", await clientIp()),
+    checkRateLimit("emailCodeVerifyEmail", email),
+  ]);
+  if (!ipOk || !emailOk) return { ...keep, error: RATE_LIMIT_ERROR };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
+  if (error || !data.session || !data.user) return { ...keep, fieldErrors: { code: [EMAIL_CODE_FAILED] } };
+
+  const user = data.user;
+  const destination = safeNextPath(rawNext, CONTINUE_PATH);
+  const next = isVendorJourneyPath(destination) ? destination : CONTINUE_PATH;
+  // A brand-new account (made by this code): its Terms acceptance (ticked on
+  // the email screen) and the sign-up steps. Returning accounts skip this.
+  // (This code just confirmed the email, and the account wasn't made by the
+  // password form, which records its own steps and sets full_name.)
+  const confirmedNow = !!user.email_confirmed_at && Date.now() - new Date(user.email_confirmed_at).getTime() < 2 * 60 * 1000;
+  const isNew = confirmedNow && !user.user_metadata?.full_name && !user.user_metadata?.signup_recorded;
+  if (isNew) {
+    await recordSignupConsents(user.id, "vendor", formData.get("marketingOptIn") === "on");
+    await supabase.auth.updateUser({ data: { signup_recorded: true } });
+    await recordFunnelEvent("account_created", { detail: "email_code" });
+    await recordFunnelEvent("email_confirmed", { detail: "email_code" });
+    await recordVendorRegistration(user, new URL(next, SITE_URL).toString());
+  }
+  await recordAuthCompleted("email_code");
+
+  // Accounts with an authenticator app still finish the second step.
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") redirect(`/login/mfa?next=${encodeURIComponent(next)}`);
+  redirect(next);
 }

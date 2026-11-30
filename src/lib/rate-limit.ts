@@ -65,6 +65,12 @@ export const RATE_LIMITS = {
   ownershipCode: { max: 10, windowSeconds: 60 * 60 },
   listingDraftEmailIp: { max: 5, windowSeconds: 60 * 60 },
   listingDraftEmail: { max: 3, windowSeconds: 24 * 60 * 60 },
+  // Passwordless sign-in: sending a code (per IP and per address, so it
+  // can't flood an inbox) and checking one (brute force on 6 digits).
+  emailCodeIp: { max: 10, windowSeconds: 60 * 60 },
+  emailCodeEmail: { max: 5, windowSeconds: 60 * 60 },
+  emailCodeVerifyIp: { max: 30, windowSeconds: 15 * 60 },
+  emailCodeVerifyEmail: { max: 8, windowSeconds: 15 * 60 },
 } satisfies Record<string, RateLimitRule>;
 
 export const RATE_LIMIT_ERROR = "Too many attempts. Please wait a few minutes and try again.";

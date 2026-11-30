@@ -7,6 +7,7 @@ import { SaveListingForm } from "@/components/vendor-journey/save-listing-form";
 import { createClient } from "@/lib/supabase/server";
 import { pendingDraftFor } from "@/lib/vendor-journey/server";
 import { readyToSave } from "@/lib/vendor-journey/draft";
+import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = { title: "Save your listing", robots: { index: false, follow: false } };
 
@@ -16,7 +17,7 @@ export default async function SaveListingPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/signup?role=vendor");
+  if (!user) redirect(passwordlessVendorSignIn() ? "/become-a-vendor/sign-in" : "/signup?role=vendor");
 
   const { data: existing } = await supabase.rpc("my_service_providers").select("id, status").limit(1).maybeSingle();
   if (existing?.status === "draft") redirect("/vendor-dashboard/finish");

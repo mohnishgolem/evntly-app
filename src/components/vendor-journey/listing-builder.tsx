@@ -59,6 +59,8 @@ export type BuilderProps = {
   server: { draft: ListingDraft; updatedAt: string; origin: "self" | "assisted" } | null;
   signedIn: boolean;
   startOnReview?: boolean;
+  /** Where a signed-out vendor goes to save (passwordless sign-in, or the old sign-up form). */
+  signInHref?: string;
 };
 
 export function ListingBuilder(props: BuilderProps) {
@@ -80,6 +82,7 @@ export function ListingBuilder(props: BuilderProps) {
 function Builder({
   server,
   signedIn,
+  signInHref = "/signup?role=vendor",
   initial,
   persist,
 }: BuilderProps & { initial: { draft: ListingDraft; step: number } | null; persist: boolean }) {
@@ -199,6 +202,7 @@ function Builder({
                 update={update}
                 onPicked={() => setTimeout(() => go(step + 1), 180)}
                 signedIn={signedIn}
+                signInHref={signInHref}
                 assisted={assisted}
                 goTo={go}
               />
@@ -274,6 +278,7 @@ function StepBody({
   update,
   onPicked,
   signedIn,
+  signInHref,
   assisted,
   goTo,
 }: {
@@ -282,6 +287,7 @@ function StepBody({
   update: (p: Partial<ListingDraft>) => void;
   onPicked: () => void;
   signedIn: boolean;
+  signInHref: string;
   assisted: boolean;
   goTo: (step: number) => void;
 }) {
@@ -376,7 +382,7 @@ function StepBody({
       return <PackagesStep draft={draft} update={update} />;
 
     case "review":
-      return <ReviewStep draft={draft} signedIn={signedIn} assisted={assisted} goTo={goTo} />;
+      return <ReviewStep draft={draft} signedIn={signedIn} signInHref={signInHref} assisted={assisted} goTo={goTo} />;
   }
 }
 
@@ -565,17 +571,20 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
 function ReviewStep({
   draft,
   signedIn,
+  signInHref,
   assisted,
   goTo,
 }: {
   draft: ListingDraft;
   signedIn: boolean;
+  signInHref: string;
   assisted: boolean;
   goTo: (step: number) => void;
 }) {
   const ready = readyToSave(draft);
   const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.required && !stepComplete(s.id, draft));
-  const saveHref = signedIn ? "/become-a-vendor/save" : "/signup?role=vendor";
+  const saveHref = signedIn ? "/become-a-vendor/save" : signInHref;
+  const passwordless = signInHref !== "/signup?role=vendor";
 
   return (
     <div className="space-y-6">
@@ -603,7 +612,11 @@ function ReviewStep({
         <ol className="mt-3 space-y-2 text-[15px]">
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">1</span>
-            {signedIn ? "You're signed in: next we'll ask for your ABN." : "Create a free account. We'll email you a code to confirm it's you."}
+            {signedIn
+              ? "You're signed in: next we'll ask for your ABN."
+              : passwordless
+                ? "Sign in with your email (we'll send a code, no password) or Google."
+                : "Create a free account. We'll email you a code to confirm it's you."}
           </li>
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">2</span>
@@ -627,7 +640,7 @@ function ReviewStep({
                   if (assisted) trackVendorJourney("claim_started");
                 }}
               >
-                Save my listing{signedIn ? "" : ": create free account"}
+                Save my listing{signedIn || passwordless ? "" : ": create free account"}
               </Link>
             }
           />

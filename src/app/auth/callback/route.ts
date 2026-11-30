@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { isFoundingPath } from "@/lib/founding/sources";
+import { isVendorJourneyPath } from "@/lib/vendor-journey/paths";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { recordShareAccount } from "@/lib/share-funnel";
 import { recordVendorRegistration } from "@/lib/meta-capi";
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      if (flow === "signup") await recordAuthCompleted("link");
+      if (flow === "signup" || flow === "email") await recordAuthCompleted("link");
       else if (next !== "/reset-password") {
         await recordAuthCompleted(async () => {
           const { data } = await supabase.auth.getUser();
@@ -65,9 +66,10 @@ export async function GET(request: Request) {
             if (user.email_confirmed_at) await recordFunnelEvent("email_confirmed", { detail: "google" });
           }
         }
-        // Founding-vendor sign-ups go back to their claim page.
-        const founding = !!next && isFoundingPath(safeNextPath(next));
-        return NextResponse.redirect(`${origin}${safeNextPath(founding ? next : "/vendor-signup")}`);
+        // Founding-vendor sign-ups go back to their claim page, and the
+        // listing journey (a draft or prepared listing) back to the journey.
+        const back = !!next && (isFoundingPath(safeNextPath(next)) || isVendorJourneyPath(safeNextPath(next)));
+        return NextResponse.redirect(`${origin}${safeNextPath(back ? next : "/vendor-signup")}`);
       }
       // A brand-new customer account (Google/Apple) from a shared vendor
       // profile. OAuth emails arrive verified. Returning customers also come
