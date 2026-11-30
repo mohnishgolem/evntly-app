@@ -75,8 +75,13 @@ export default async function FinishListingPage() {
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 
-      {claim?.ownership_method === "channel_code" && (
-        <OwnershipCodeCard code={claim.ownership_code} verified={!!claim.ownership_verified_at} rejected={!!claim.ownership_rejected_at} />
+      {(claim?.ownership_method === "channel_code" || claim?.ownership_method === "email_review") && (
+        <OwnershipCodeCard
+          method={claim.ownership_method}
+          code={claim.ownership_code}
+          verified={!!claim.ownership_verified_at}
+          rejected={!!claim.ownership_rejected_at}
+        />
       )}
 
       {listing.status === "pending_review" && (

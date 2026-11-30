@@ -20,8 +20,8 @@ import { claimPath, draftExpiry, draftsDb, logDraftEvent, newDraftToken } from "
 //     by Instagram or website), any verified account can claim, but the
 //     listing can't be approved until they send the code they're shown from
 //     the business's own channel and an admin confirms it here;
-//   * one open prepared draft per business, and none for a business that
-//     already has a listing;
+//   * duplicates and do-not-contact are refused by the database
+//     (prepare_assisted_draft, unique indexes), not just here;
 //   * every action is written to vendor_listing_draft_events;
 //   * nothing is sent from here. The admin copies the link and sends it
 //     themselves, so every first contact stays personal and approved;
@@ -38,6 +38,9 @@ async function requireAdmin() {
 
 const createSchema = z.object({
   email: z.union([z.literal(""), z.email("That email doesn't look right. Leave it blank if you only have their Instagram or website.").max(254)]),
+  // Where the email came from. Only an email the owner GAVE us proves
+  // ownership on its own; one we found published needs an admin check.
+  emailSource: z.enum(["owner_provided", "published"]).optional(),
   prospectId: z.union([z.literal(""), z.uuid()]).optional(),
   permissionNote: z
     .string()
@@ -55,6 +58,7 @@ function linkFor(token: string) {
 export async function adminCreateAssistedDraft(input: {
   draft: unknown;
   email: string;
+  emailSource?: "owner_provided" | "published";
   prospectId?: string;
   permissionNote: string;
   permissionDate: string;
@@ -70,28 +74,36 @@ export async function adminCreateAssistedDraft(input: {
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
 
-  const duplicate = await duplicateFor(db, draft.businessName);
-  if (duplicate) return { error: duplicate };
+  const email = parsed.data.email.trim();
+  if (email && !parsed.data.emailSource) return { error: "Say where the email came from." };
 
+  // Duplicates (business name, Instagram handle, prospect, existing listing)
+  // and do-not-contact are refused by the database, atomically.
   const { token, hash } = newDraftToken();
-  const { data: created, error } = await db.from("vendor_listing_drafts").insert({
-    token_hash: hash,
-    origin: "assisted",
-    data: draft,
-    email: parsed.data.email.trim() || null,
-    prospect_id: parsed.data.prospectId || null,
-    created_by: session.user.id,
-    permission_note: parsed.data.permissionNote,
-    permission_at: new Date(parsed.data.permissionDate).toISOString(),
+  const { error } = await db.rpc("prepare_assisted_draft", {
+    p_token_hash: hash,
+    p_data: draft,
+    p_email: email || null,
+    p_email_source: email ? parsed.data.emailSource : null,
+    p_prospect_id: parsed.data.prospectId || null,
+    p_created_by: session.user.id,
+    p_permission_note: parsed.data.permissionNote,
+    p_permission_at: new Date(parsed.data.permissionDate).toISOString(),
     // Longer than a self-serve draft: owners are busy.
-    expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
-  }).select("id").single();
-  if (error || !created) {
-    console.error("[admin-drafts] insert failed:", error?.message);
+    p_expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
+  });
+  if (error) {
+    if (error.code === "23505") {
+      return {
+        error: /listing/.test(error.message)
+          ? `"${draft.businessName}" already has an Evntly listing. Check Admin → Vendors.`
+          : `There's already an open prepared draft for "${draft.businessName}" (same name, Instagram or prospect). Send that link again, or revoke it first.`,
+      };
+    }
+    if (error.code === "P0001") return { error: error.message };
+    console.error("[admin-drafts] prepare failed:", error.message);
     return { error: "Couldn't save the draft." };
   }
-  await logDraftEvent(created.id as string, "prepared", session.user.id, parsed.data.email ? "owner email given" : "no email: channel code needed");
-  await logDraftEvent(created.id as string, "link_issued", session.user.id);
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };
 }
@@ -168,46 +180,10 @@ export async function adminRevokeDraft(id: string): Promise<AdminDraftState> {
   return { success: true };
 }
 
-type Db = NonNullable<ReturnType<typeof draftsDb>>;
-
-/** One open prepared draft per business; none for a business already listed. */
-async function duplicateFor(db: Db, businessName: string): Promise<string | null> {
-  const name = businessName.trim();
-  // PostgREST also reads * as a wildcard in like patterns.
-  const like = name.replace(/[\\%_*]/g, (c) => `\\${c}`);
-  const [{ data: drafts }, { data: listings }] = await Promise.all([
-    db
-      .from("vendor_listing_drafts")
-      .select("id")
-      .eq("origin", "assisted")
-      .ilike("data->>businessName", like)
-      .is("claimed_at", null)
-      .is("revoked_at", null)
-      .gt("expires_at", new Date().toISOString())
-      .limit(1),
-    db.from("service_providers").select("id").ilike("name", like).eq("is_demo", false).limit(20),
-  ]);
-  // A listing someone claimed from a prepared draft and we rejected as not
-  // the owner doesn't count: it stays private and unapprovable, and must not
-  // stop us preparing a fresh draft for the real owner.
-  let real = listings ?? [];
-  if (real.length) {
-    const { data: rejected } = await db
-      .from("vendor_listing_drafts")
-      .select("provider_id")
-      .in("provider_id", real.map((l) => l.id as string))
-      .not("ownership_rejected_at", "is", null);
-    const squatted = new Set((rejected ?? []).map((r) => r.provider_id as string));
-    real = real.filter((l) => !squatted.has(l.id as string));
-  }
-  if (real.length) return `"${name}" already has an Evntly listing. Check Admin → Vendors before preparing another.`;
-  if (drafts?.length) return `There's already an open prepared draft for "${name}". Send that link again, or revoke it first.`;
-  return null;
-}
-
 const verifySchema = z.object({
   id: z.uuid(),
-  code: z.string().trim().min(6).max(20),
+  // Required for channel_code claims; not used for email_review.
+  code: z.string().trim().max(20).catch(""),
   channel: z
     .string()
     .trim()
@@ -230,29 +206,29 @@ export async function adminVerifyOwnership(input: { id: string; code: string; ch
   if (!db) return { error: "Not configured." };
   const { data: row } = await db
     .from("vendor_listing_drafts")
-    .select("id, ownership_code, claimed_by")
+    .select("id, ownership_method, ownership_code, claimed_by, email")
     .eq("id", parsed.data.id)
     .eq("origin", "assisted")
-    .eq("ownership_method", "channel_code")
+    .in("ownership_method", ["channel_code", "email_review"])
     .not("claimed_at", "is", null)
     .is("ownership_verified_at", null)
     .is("ownership_rejected_at", null)
     .maybeSingle();
   if (!row) return { error: "This claim isn't waiting for verification." };
-  if (!codesMatch(parsed.data.code, row.ownership_code as string | null)) {
+  if (row.ownership_method === "channel_code" && !codesMatch(parsed.data.code, row.ownership_code as string | null)) {
     return { error: "That code doesn't match. Don't verify: ask them to send the code shown on their Evntly page, from the business's account." };
   }
-  const { data, error } = await db
+  // The same claim that was checked above, not one made since.
+  let update = db
     .from("vendor_listing_drafts")
     .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
     .eq("id", parsed.data.id)
-    // The same claim whose code was checked above, not one made since.
-    .eq("ownership_method", "channel_code")
-    .eq("ownership_code", row.ownership_code as string)
+    .eq("ownership_method", row.ownership_method as string)
     .eq("claimed_by", row.claimed_by as string)
     .is("ownership_verified_at", null)
-    .is("ownership_rejected_at", null)
-    .select("id");
+    .is("ownership_rejected_at", null);
+  if (row.ownership_method === "channel_code") update = update.eq("ownership_code", row.ownership_code as string);
+  const { data, error } = await update.select("id");
   if (error || !data?.length) return { error: "Couldn't verify. Refresh and try again." };
   await logDraftEvent(parsed.data.id, "ownership_verified", session.user.id, parsed.data.channel);
   revalidatePath(PATH);
@@ -275,6 +251,7 @@ export async function adminRejectOwnership(id: string, note: string): Promise<Ad
     .eq("origin", "assisted")
     .not("claimed_at", "is", null)
     .is("ownership_verified_at", null)
+    .is("ownership_rejected_at", null)
     .select("id");
   if (!data?.length) return { error: "This claim isn't waiting for verification." };
   await logDraftEvent(id, "ownership_rejected", session.user.id, reason);

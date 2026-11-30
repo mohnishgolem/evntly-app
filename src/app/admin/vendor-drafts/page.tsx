@@ -23,7 +23,7 @@ type Row = {
   expires_at: string;
   created_at: string;
   claimed_by: string | null;
-  ownership_method: "email_match" | "channel_code" | null;
+  ownership_method: "email_match" | "email_review" | "channel_code" | null;
   ownership_verified_at: string | null;
   ownership_rejected_at: string | null;
   ownership_note: string | null;
@@ -83,7 +83,7 @@ export default async function AdminVendorDraftsPage() {
   const [assisted, selfCount, funnel] = await loadDrafts();
   const notMigrated = !!assisted.error || !!funnel.error;
   const rows = (assisted.data ?? []) as Row[];
-  const awaiting = rows.filter((r) => r.claimed_at && r.ownership_method === "channel_code" && !r.ownership_verified_at && !r.ownership_rejected_at);
+  const awaiting = rows.filter((r) => r.claimed_at && (r.ownership_method === "channel_code" || r.ownership_method === "email_review") && !r.ownership_verified_at && !r.ownership_rejected_at);
   const claimants = await claimantEmails(awaiting.map((r) => r.claimed_by).filter((v): v is string => !!v));
 
   return (
@@ -133,7 +133,7 @@ export default async function AdminVendorDraftsPage() {
                   <p className="mt-1 text-xs text-muted-foreground">
                     Claimed {fmt(r.claimed_at)} by {(r.claimed_by && claimants.get(r.claimed_by)) || "an account"}
                   </p>
-                  <OwnershipCheck id={r.id} />
+                  <OwnershipCheck id={r.id} method={r.ownership_method as "channel_code" | "email_review"} email={(r.claimed_by && claimants.get(r.claimed_by)) || r.email} />
                 </li>
               );
             })}

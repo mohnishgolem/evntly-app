@@ -10,10 +10,12 @@ export function OwnershipCodeCard({
   code,
   verified,
   rejected,
+  method = "channel_code",
 }: {
   code: string | null;
   verified: boolean;
   rejected: boolean;
+  method?: "email_match" | "email_review" | "channel_code" | null;
 }) {
   if (verified) {
     return (
@@ -31,6 +33,14 @@ export function OwnershipCodeCard({
           This listing stays private. If it is yours, email hello@evntlyapp.com from the address on your business website and we&apos;ll sort it out.
         </p>
       </div>
+    );
+  }
+  if (method === "email_review") {
+    return (
+      <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        We&apos;re checking your email belongs to the business (usually within a day). Keep setting up your listing meanwhile; nothing else is needed from you.
+      </p>
     );
   }
   if (!code) return null;

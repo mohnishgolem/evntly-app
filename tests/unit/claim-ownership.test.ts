@@ -5,8 +5,6 @@ import {
   displayCode,
   newOwnershipCode,
   normaliseCode,
-  OWNERSHIP_CODE_PATTERN,
-  ownershipFor,
 } from "@/lib/vendor-journey/ownership";
 
 const verified = (email: string) => ({ email, emailVerified: true });
@@ -26,22 +24,6 @@ describe("who may continue a draft from the claim-link cookie", () => {
     expect(canContinueFromCookie(row, verified("owner@gmail.com"))).toBe(true);
     expect(canContinueFromCookie(row, { email: "owner@gmail.com", emailVerified: false })).toBe(false);
     expect(canContinueFromCookie(row, { email: "", emailVerified: true })).toBe(false);
-  });
-});
-
-describe("how ownership is proven", () => {
-  it("matching verified email: verified at claim time, no code", () => {
-    const o = ownershipFor({ origin: "assisted", email: "jess@studio.com.au" }, " JESS@studio.com.au ", new Date("2026-12-01T00:00:00Z"));
-    expect(o).toEqual({ method: "email_match", verifiedAt: "2026-12-01T00:00:00.000Z", code: null });
-  });
-  it("no email: a channel code, not verified", () => {
-    const o = ownershipFor({ origin: "assisted", email: null }, "owner@gmail.com");
-    expect(o.method).toBe("channel_code");
-    expect(o.verifiedAt).toBeNull();
-    expect(o.code).toMatch(OWNERSHIP_CODE_PATTERN);
-  });
-  it("an email-bound draft can never be claimed by another email", () => {
-    expect(() => ownershipFor({ origin: "assisted", email: "jess@studio.com.au" }, "imposter@gmail.com")).toThrow();
   });
 });
 

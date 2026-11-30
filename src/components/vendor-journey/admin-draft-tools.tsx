@@ -54,6 +54,7 @@ export function AdminDraftForm() {
   const [draft, setDraft] = useState<ListingDraft>(EMPTY_DRAFT);
   const [email, setEmail] = useState("");
   const [prospectId, setProspectId] = useState("");
+  const [emailSource, setEmailSource] = useState<"owner_provided" | "published" | "">("");
   const [permissionNote, setPermissionNote] = useState("");
   const [permissionDate, setPermissionDate] = useState(new Date().toISOString().slice(0, 10));
   const [confirm, setConfirm] = useState(false);
@@ -75,6 +76,7 @@ export function AdminDraftForm() {
             setPermissionNote("");
             setEmail("");
             setProspectId("");
+            setEmailSource("");
           }}
         >
           Prepare another
@@ -89,7 +91,7 @@ export function AdminDraftForm() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setState(await adminCreateAssistedDraft({ draft, email, prospectId, permissionNote, permissionDate, confirmPermission: confirm })));
+          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, permissionNote, permissionDate, confirmPermission: confirm })));
         }}
       >
         <fieldset className="space-y-3 rounded-2xl border border-border p-4">
@@ -102,6 +104,19 @@ export function AdminDraftForm() {
               a code sent from the business&apos;s account.
             </p>
           </div>
+          {email.trim() && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium">Where did this email come from?</legend>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="radio" name="ad-email-source" className="mt-1" checked={emailSource === "owner_provided"} onChange={() => setEmailSource("owner_provided")} />
+                The owner gave it to us in our conversation (claiming with it proves ownership)
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="radio" name="ad-email-source" className="mt-1" checked={emailSource === "published"} onChange={() => setEmailSource("published")} />
+                We found it published (website, directory): you&apos;ll confirm it belongs to the business after they claim
+              </label>
+            </fieldset>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="ad-prospect">Prospect ID (optional, from Admin → Acquisition)</Label>
             <Input id="ad-prospect" className="h-10 rounded-xl font-mono text-xs" value={prospectId} onChange={(e) => setProspectId(e.target.value.trim())} />
@@ -230,7 +245,7 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
 }
 
 /** A claim waiting for the owner's code from the business's own channel. */
-export function OwnershipCheck({ id }: { id: string }) {
+export function OwnershipCheck({ id, method, email }: { id: string; method: "channel_code" | "email_review"; email?: string | null }) {
   const [code, setCode] = useState("");
   const [channel, setChannel] = useState("");
   const [state, setState] = useState<AdminDraftState>(null);
@@ -244,12 +259,21 @@ export function OwnershipCheck({ id }: { id: string }) {
         start(async () => setState(await adminVerifyOwnership({ id, code, channel })));
       }}
     >
-      <p className="text-xs text-muted-foreground">
-        Type the <span className="font-mono font-semibold text-foreground">EV-…</span> code exactly as it arrived in the thread where we contacted the business (its Instagram or
-        Facebook account) or from the email on its website. A look-alike account or a personal email is not proof.
-      </p>
-      <div className="grid gap-2 sm:grid-cols-[140px_1fr_auto]">
-        <Input aria-label="Code received" placeholder="Code received" className="h-9 rounded-xl font-mono" value={code} onChange={(e) => setCode(e.target.value)} />
+      {method === "channel_code" ? (
+        <p className="text-xs text-muted-foreground">
+          Type the <span className="font-mono font-semibold text-foreground">EV-…</span> code exactly as it arrived in the thread where we contacted the
+          business (its Instagram or Facebook account) or from the email on its website. A look-alike account or a personal email is not proof.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          They signed in with <span className="font-medium text-foreground">{email}</span>, an address we found published. Verify only if it&apos;s on the
+          business&apos;s own website (not just a directory) and say where you checked.
+        </p>
+      )}
+      <div className={method === "channel_code" ? "grid gap-2 sm:grid-cols-[140px_1fr_auto]" : "grid gap-2 sm:grid-cols-[1fr_auto]"}>
+        {method === "channel_code" && (
+          <Input aria-label="Code received" placeholder="Code received" className="h-9 rounded-xl font-mono" value={code} onChange={(e) => setCode(e.target.value)} />
+        )}
         <Input
           aria-label="Where it came from"
           placeholder="Where it came from, e.g. IG DM from @studio_name"
@@ -257,7 +281,7 @@ export function OwnershipCheck({ id }: { id: string }) {
           value={channel}
           onChange={(e) => setChannel(e.target.value)}
         />
-        <Button size="sm" type="submit" disabled={pending || !code || !channel}>
+        <Button size="sm" type="submit" disabled={pending || (method === "channel_code" && !code) || !channel}>
           Verify owner
         </Button>
       </div>

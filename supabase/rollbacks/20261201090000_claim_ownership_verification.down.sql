@@ -1,38 +1,51 @@
 -- Rollback for 20261201090000_claim_ownership_verification.
--- Unclaimed drafts prepared without an email are DELETED (the old constraint
--- needs an email), so their links stop working; claimed ones get a
--- placeholder email so the old constraint holds. Listings already created
--- from them are untouched ordinary service_providers rows; check their
--- ownership by hand before approving any (the gate goes away). Find them first:
---   select provider_id, claimed_by from public.vendor_listing_drafts
+--
+-- SAFE BY DESIGN: this reverts what the previous app version can't cope with,
+-- and KEEPS everything that protects existing claims:
+--   kept:     the approval gate, the guard on claimed drafts, the listing
+--             link trigger, all ownership columns and decisions, and the
+--             audit log (vendor_listing_draft_events);
+--   reverted: email-less prepared drafts can no longer be CREATED (new rows
+--             need an email again); unclaimed email-less drafts are revoked
+--             (not deleted, so their history stays); the claim/prepare RPCs
+--             and the stale-claim sweeper are removed.
+-- Listings claimed without email stay unapprovable until verified. To verify
+-- one after rolling back, set ownership_verified_at/_by/_note on its draft
+-- with the service role (the guard allows null → value once).
+--
+-- Find claims still waiting:
+--   select provider_id, claimed_by, ownership_method from public.vendor_listing_drafts
 --   where origin = 'assisted' and claimed_at is not null and ownership_verified_at is null;
-drop trigger if exists trg_service_providers_claim_ownership_gate on public.service_providers;
-drop function if exists public.enforce_claim_ownership_on_approval();
-drop trigger if exists trg_vendor_listing_drafts_legacy_claim on public.vendor_listing_drafts;
-drop function if exists public.vendor_listing_drafts_legacy_claim();
-drop table if exists public.vendor_listing_draft_events;
 
-alter table public.vendor_listing_drafts drop constraint if exists vendor_listing_drafts_claim_ownership;
-alter table public.vendor_listing_drafts drop constraint if exists vendor_listing_drafts_verified_xor_rejected;
-drop index if exists public.vendor_listing_drafts_prospect_idx;
-drop index if exists public.vendor_listing_drafts_provider_idx;
-drop index if exists public.vendor_listing_drafts_ownership_pending_idx;
+select cron.unschedule('release-stale-draft-claims');
+drop function if exists public.release_stale_draft_claims();
+drop function if exists public.release_listing_draft(uuid, uuid, text);
+drop function if exists public.reserve_listing_draft(uuid, uuid, text, text, text);
+drop function if exists public.prepare_assisted_draft(text, jsonb, text, text, uuid, uuid, text, timestamptz, timestamptz);
 
-delete from public.vendor_listing_drafts where origin = 'assisted' and email is null and claimed_at is null;
-update public.vendor_listing_drafts set email = 'unknown-owner@invalid.evntlyapp.com'
-  where origin = 'assisted' and email is null;
+update public.vendor_listing_drafts set revoked_at = now(), updated_at = now()
+where origin = 'assisted' and email is null and claimed_at is null and revoked_at is null;
+insert into public.vendor_listing_draft_events (draft_id, action, note)
+select id, 'link_revoked', 'rollback of 20261201090000' from public.vendor_listing_drafts
+where origin = 'assisted' and email is null and claimed_at is null and revoked_at = now();
 
-alter table public.vendor_listing_drafts
-  drop column if exists prospect_id,
-  drop column if exists ownership_method,
-  drop column if exists ownership_code,
-  drop column if exists ownership_verified_at,
-  drop column if exists ownership_verified_by,
-  drop column if exists ownership_note,
-  drop column if exists ownership_rejected_at;
-
-alter table public.vendor_listing_drafts drop constraint if exists vendor_listing_drafts_assisted_permission;
-alter table public.vendor_listing_drafts add constraint vendor_listing_drafts_assisted_permission check (
-  origin <> 'assisted'
-  or (permission_note is not null and permission_at is not null and email is not null and created_by is not null)
-);
+-- New prepared drafts need an email again. Inserts only (a check
+-- constraint, even NOT VALID, would also block verifying existing claims).
+create or replace function public.require_email_on_new_assisted_draft()
+returns trigger
+language plpgsql
+set search_path to ''
+as $$
+begin
+  if new.origin = 'assisted' and new.email is null then
+    raise exception 'Prepared drafts need the owner''s email (claim without email was rolled back).' using errcode = '23514';
+  end if;
+  -- The previous app's form asked for "the email the owner wants to use".
+  if new.origin = 'assisted' and new.email_source is null then new.email_source := 'owner_provided'; end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_vendor_listing_drafts_require_email on public.vendor_listing_drafts;
+create trigger trg_vendor_listing_drafts_require_email
+  before insert on public.vendor_listing_drafts
+  for each row execute function public.require_email_on_new_assisted_draft();

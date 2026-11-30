@@ -31,15 +31,21 @@ export type DraftRow = {
   updated_at: string;
   provider_id: string | null;
   prospect_id: string | null;
-  ownership_method: "email_match" | "channel_code" | null;
+  email_source: "owner_provided" | "published" | null;
+  ownership_method: "email_match" | "email_review" | "channel_code" | null;
   ownership_code: string | null;
   ownership_verified_at: string | null;
   ownership_rejected_at: string | null;
 };
 
-export type StoredDraft = { row: DraftRow; draft: ListingDraft };
+export type StoredDraft = {
+  row: DraftRow;
+  draft: ListingDraft;
+  /** Hash of the link this browser opened it with; null when found by verified email. */
+  tokenHash: string | null;
+};
 
-const COLUMNS = "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, prospect_id, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at";
+const COLUMNS = "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, prospect_id, email_source, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at";
 
 /** The service-role client, untyped for this table (not in generated types yet). */
 export function draftsDb(): SupabaseClient | null {
@@ -78,7 +84,7 @@ export async function draftByToken(token: string | null | undefined): Promise<St
   if (!db) return null;
   const { data } = await db.from("vendor_listing_drafts").select(COLUMNS).eq("token_hash", hashInviteToken(token)).maybeSingle();
   const row = data as DraftRow | null;
-  return row && isUsable(row) ? { row, draft: parseDraft(row.data) } : null;
+  return row && isUsable(row) ? { row, draft: parseDraft(row.data), tokenHash: hashInviteToken(token) } : null;
 }
 
 /** This browser's draft (from the httpOnly cookie), if it is still open. */
@@ -114,7 +120,7 @@ export async function pendingDraftFor(user: { email?: string | null; emailVerifi
     .order("updated_at", { ascending: false })
     .limit(1);
   const row = (data?.[0] ?? null) as DraftRow | null;
-  return row ? { row, draft: parseDraft(row.data) } : null;
+  return row ? { row, draft: parseDraft(row.data), tokenHash: null } : null;
 }
 
 export function resumePath(token: string) {
@@ -134,7 +140,9 @@ export type DraftEventAction =
   | "link_revoked"
   | "link_opened"
   | "claimed"
+  | "claim_resumed"
   | "claim_released"
+  | "listing_linked"
   | "ownership_verified"
   | "ownership_rejected"
   | "removal_requested";

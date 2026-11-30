@@ -11,7 +11,7 @@ import { FINISH_PATH } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
 import { assistListing } from "@/lib/vendor-journey/assist";
-import { ownershipFor } from "@/lib/vendor-journey/ownership";
+import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
 import { approvedPackages, instagramHandle, parseDraft, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
   clearDraftCookie,
@@ -189,48 +189,35 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   const { row, draft } = pending;
   if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
 
-  // Claim it first, atomically: only one account can ever take a draft, even
-  // if two people open the same link at once. Released below if the listing
-  // can't be created. An assisted claim also records how ownership will be
-  // proven; without a matching verified email that's a channel code, and the
-  // listing can't be approved until an admin confirms it (DB trigger).
+  // 1. Claim it in the database (reserve_listing_draft, migration
+  //    20261201090000): row-locked, single use, bound to the link this browser
+  //    holds (a replaced or revoked link stops working), and idempotent for
+  //    the same user, so a retry after a network failure resumes the claim.
+  //    The database also decides how ownership is proven.
   const db = draftsDb();
   if (!db) return { error: "Saving isn't available right now. Try again shortly." };
-  let ownership: ReturnType<typeof ownershipFor> | null = null;
-  try {
-    ownership = row.origin === "assisted" ? ownershipFor(row, user.email) : null;
-  } catch {
-    return { error: "This draft was prepared for a different email address. Log in with that email, or email hello@evntlyapp.com." };
+  const { data: claimRows, error: claimError } = await db.rpc("reserve_listing_draft", {
+    p_draft_id: row.id,
+    p_user_id: user.id,
+    p_user_email: user.email,
+    p_token_hash: pending.tokenHash,
+    p_code: newOwnershipCode(),
+  });
+  if (claimError) {
+    console.error("[vendor-journey] claim failed:", claimError.message);
+    return { error: "We couldn't save your listing just now. Please try again." };
   }
-  const claimedAt = new Date().toISOString();
-  const { data: reserved, error: reserveError } = await db
-    .from("vendor_listing_drafts")
-    .update({
-      claimed_by: user.id,
-      claimed_at: claimedAt,
-      ...(ownership && {
-        ownership_method: ownership.method,
-        ownership_code: ownership.code,
-        ownership_verified_at: ownership.verifiedAt,
-      }),
-    })
-    .eq("id", row.id)
-    .is("claimed_at", null)
-    .is("revoked_at", null)
-    .gt("expires_at", claimedAt)
-    .select("id");
-  if (reserveError || !reserved?.length) {
-    if (reserveError) console.error("[vendor-journey] claim failed:", reserveError.message);
-    return { error: "This draft has already been claimed or the link has expired. Email hello@evntlyapp.com if it's your business." };
+  const claim = (claimRows as { status: string }[] | null)?.[0]?.status ?? "not_found";
+  if (claim === "saved") {
+    // Saved on an earlier attempt (the reply was lost): finish the extras.
+    await finishSavedListing(supabase, row, draft, parsed.data.photoHelp);
+    await clearDraftCookie();
+    redirect(FINISH_PATH);
   }
+  if (claim !== "claimed" && claim !== "resumed") return { error: CLAIM_ERRORS[claim] ?? CLAIM_ERRORS.not_found };
   const release = async (why: string) => {
-    await db
-      .from("vendor_listing_drafts")
-      .update({ claimed_by: null, claimed_at: null, ownership_method: null, ownership_code: null, ownership_verified_at: null })
-      .eq("id", row.id)
-      .eq("claimed_by", user.id)
-      .is("provider_id", null);
-    await logDraftEvent(row.id, "claim_released", user.id, why);
+    const { error } = await db.rpc("release_listing_draft", { p_draft_id: row.id, p_user_id: user.id, p_reason: why });
+    if (error) console.error("[vendor-journey] release failed (the sweeper will retry):", error.message);
   };
 
   // Founding place first (same RPC as the claim page). Never blocks saving.
@@ -241,66 +228,100 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     console.error("[vendor-journey] founding claim failed:", e instanceof Error ? e.message : e);
   }
 
-  const result = await createVendorListing(
-    supabase,
-    user,
-    {
-      ...draft,
-      locationsServiced: draft.city ? [draft.city] : [],
-      phone: parsed.data.phone,
-      abn: parsed.data.abn,
-      gstRegistered: parsed.data.gstRegistered,
-      socialLink: socialLink(draft),
-    },
-    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement }
-  );
+  // 2. Create the listing. The database links it to the claimed draft in the
+  //    same transaction (trigger), so the ownership gate can always find it.
+  //    If anything fails before the listing exists, the claim is released;
+  //    release refuses once a listing exists, so it's always safe to call.
+  let result: Awaited<ReturnType<typeof createVendorListing>>;
+  try {
+    result = await createVendorListing(
+      supabase,
+      user,
+      {
+        ...draft,
+        locationsServiced: draft.city ? [draft.city] : [],
+        phone: parsed.data.phone,
+        abn: parsed.data.abn,
+        gstRegistered: parsed.data.gstRegistered,
+        socialLink: socialLink(draft),
+      },
+      { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement }
+    );
+  } catch (e) {
+    await release("error while creating the listing");
+    throw e;
+  }
   if ("error" in result) {
     await release("listing not created");
     return { error: result.error };
   }
   if ("existing" in result) {
+    // An account that already had a listing before this claim.
     await release("account already has a listing");
     redirect("/vendor-dashboard");
   }
 
-  // The listing must be linked to its draft: the ownership gate on approval
-  // finds it through provider_id. If the insert couldn't read the row back,
-  // look it up by owner (one listing per account) with the service role.
-  let providerId = result.providerId;
-  if (!providerId) {
-    const { data: mine } = await db.from("service_providers").select("id").eq("owner_user_id", user.id).limit(1).maybeSingle();
-    providerId = (mine?.id as string | undefined) ?? null;
-    if (!providerId) console.error("[vendor-journey] listing created but not found; draft left unlinked", row.id);
-  }
-  // Packages the owner approved and priced. A bad one is skipped, not fatal.
-  for (const p of providerId ? approvedPackages(draft) : []) {
-    const pkg = packageSchema.safeParse({
-      name: p.name,
-      description: p.description,
-      price: p.price,
-      includedHours: p.includedHours,
-      extraHourPrice: null,
-      inclusions: p.inclusions,
-      deliveryDays: null,
-      depositPercent: null,
-      active: true,
-    });
-    if (pkg.success) await supabase.from("vendor_packages").insert({ ...packageRow(pkg.data), provider_id: providerId! });
-  }
-
-  // Assisted drafts: the owner can ask us to add the photos they sent.
-  if (providerId && row.origin === "assisted" && parsed.data.photoHelp) {
-    await supabase.from("listing_setup_requests").insert({
-      provider_id: providerId,
-      services: `Prepared with Evntly (${categoryLabel(draft.serviceType)}). Owner asked us to add the photos they sent.`,
-      photo_permission: true,
-    });
-  }
-
-  if (providerId) await db.from("vendor_listing_drafts").update({ provider_id: providerId }).eq("id", row.id);
-  await logDraftEvent(row.id, "claimed", user.id, ownership ? `ownership: ${ownership.method}` : undefined);
-  if (ownership?.method === "email_match") await logDraftEvent(row.id, "ownership_verified", user.id, "verified email matches the owner's email");
+  // 3. Extras (packages, photo help). Idempotent, so a retry finishes them.
+  await finishSavedListing(supabase, row, draft, parsed.data.photoHelp);
   await clearDraftCookie();
   await recordFunnelEvent("listing_created", { detail: row.origin });
   redirect(FINISH_PATH);
+}
+
+const CLAIM_ERRORS: Record<string, string> = {
+  taken: "This listing has already been claimed. If it's your business, email hello@evntlyapp.com and we'll sort it out.",
+  closed: "This link has expired or been cancelled. Email hello@evntlyapp.com and we'll send you a new one.",
+  replaced: "We've sent you a newer link for this listing. Please open the latest one.",
+  forbidden: "This listing was prepared for a different email address. Log in with that email, or email hello@evntlyapp.com.",
+  not_found: "We couldn't find your draft. It may have expired; start again from Become a vendor.",
+};
+
+/**
+ * After the listing exists: copy the packages the owner approved (only if the
+ * listing has none yet) and record a photo-help request (once). Safe to run
+ * again after a partial failure.
+ */
+async function finishSavedListing(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  row: { id: string; origin: "self" | "assisted" },
+  draft: ListingDraft,
+  photoHelp: boolean
+) {
+  const { data: mine } = await supabase.rpc("my_service_providers").select("id, created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const providerId = (mine?.id as string | undefined) ?? null;
+  if (!providerId) {
+    console.error("[vendor-journey] listing saved but not readable yet; extras skipped", row.id);
+    return;
+  }
+  const { count } = await supabase.from("vendor_packages").select("id", { count: "exact", head: true }).eq("provider_id", providerId);
+  if (!count) {
+    // A bad package is skipped, not fatal.
+    for (const p of approvedPackages(draft)) {
+      const pkg = packageSchema.safeParse({
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        includedHours: p.includedHours,
+        extraHourPrice: null,
+        inclusions: p.inclusions,
+        deliveryDays: null,
+        depositPercent: null,
+        active: true,
+      });
+      if (pkg.success) await supabase.from("vendor_packages").insert({ ...packageRow(pkg.data), provider_id: providerId });
+    }
+  }
+  if (row.origin === "assisted" && photoHelp) {
+    const { count: open } = await supabase
+      .from("listing_setup_requests")
+      .select("id", { count: "exact", head: true })
+      .eq("provider_id", providerId);
+    if (!open) {
+      await supabase.from("listing_setup_requests").insert({
+        provider_id: providerId,
+        services: `Prepared with Evntly (${categoryLabel(draft.serviceType)}). Owner asked us to add the photos they sent.`,
+        photo_permission: true,
+      });
+    }
+  }
 }

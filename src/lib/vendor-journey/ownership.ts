@@ -5,17 +5,20 @@ import { randomInt, timingSafeEqual } from "node:crypto";
 // tested on their own; the server code in server.ts and the claim action
 // call them.
 //
-// A claim link alone NEVER proves ownership. It only lets someone see and
-// start claiming the draft. Ownership is proven one of two ways:
-//   * email_match:  their verified account email is the email the owner gave
-//                   us when they said yes to a prepared draft;
-//   * channel_code: they send a short code from the business's own Instagram
-//                   (or the email published on its website), the channel we
-//                   contacted them through, and an admin confirms where it
-//                   came from. Until then the listing can't be approved.
+// A claim link alone NEVER proves ownership. The database decides how it is
+// proven when the draft is claimed (reserve_listing_draft):
+//   * email_match:  their verified email is one the owner GAVE us in our
+//                   conversation: verified at once;
+//   * email_review: their verified email is one we found published (website,
+//                   directory): an admin checks it belongs to the business;
+//   * channel_code: no email on file: they send a code from the business's
+//                   own Instagram/Facebook thread or website email, and an
+//                   admin confirms where it came from.
+// Until verified, the listing can't be approved (DB trigger).
 
 export type DraftAccessRow = { origin: "self" | "assisted"; email: string | null };
 export type ClaimUser = { email?: string | null; emailVerified: boolean };
+export type OwnershipMethod = "email_match" | "email_review" | "channel_code";
 
 const norm = (e: string | null | undefined) => (e ?? "").trim().toLowerCase();
 
@@ -31,23 +34,6 @@ export function canContinueFromCookie(row: DraftAccessRow, user: ClaimUser): boo
   if (row.origin === "self") return true;
   if (!user.emailVerified || !norm(user.email)) return false;
   return row.email ? norm(row.email) === norm(user.email) : true;
-}
-
-export type Ownership =
-  | { method: "email_match"; verifiedAt: string; code: null }
-  | { method: "channel_code"; verifiedAt: null; code: string };
-
-/**
- * How this claimant will prove ownership of an assisted draft. A draft tied
- * to an email can only ever be claimed by that email (throws otherwise, as a
- * second line of defence behind canContinueFromCookie).
- */
-export function ownershipFor(row: DraftAccessRow, userEmail: string, now = new Date()): Ownership {
-  if (row.email) {
-    if (norm(row.email) !== norm(userEmail)) throw new Error("This prepared draft belongs to a different email address.");
-    return { method: "email_match", verifiedAt: now.toISOString(), code: null };
-  }
-  return { method: "channel_code", verifiedAt: null, code: newOwnershipCode() };
 }
 
 // No I, O, 0 or 1: people type these from a screenshot into a DM.
