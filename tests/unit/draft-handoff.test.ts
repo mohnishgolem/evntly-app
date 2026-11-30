@@ -62,7 +62,7 @@ describe("one vendor entry point", () => {
     expect(builderPath({ src: "<script>", ref: ["ABC123", "x"] })).toBe("/become-a-vendor/start?ref=ABC123");
     expect(builderPath(tagsFromNext("/founding-vendors/claim?src=instagram_dm&claim=1"))).toBe("/become-a-vendor/start?src=instagram_dm");
     expect(tagsFromNext(undefined)).toBeNull();
-    expect(singleVendorEntry({} as unknown as NodeJS.ProcessEnv)).toBe(true);
-    expect(singleVendorEntry({ SINGLE_VENDOR_ENTRY: "off" } as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(singleVendorEntry({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(singleVendorEntry({ SINGLE_VENDOR_ENTRY: "on" } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
 });

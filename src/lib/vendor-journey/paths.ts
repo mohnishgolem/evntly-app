@@ -21,11 +21,11 @@ export function passwordlessVendorSignIn(env: NodeJS.ProcessEnv = process.env): 
 /**
  * One way in for vendors: /vendor-signup, the vendor sign-up form and the
  * founding claim CTAs all lead to the listing builder (no account needed
- * to start; nothing asked twice). On unless SINGLE_VENDOR_ENTRY=off, which
- * restores the old sign-up form and 5-step listing form.
+ * to start; nothing asked twice). Off unless SINGLE_VENDOR_ENTRY=on; off
+ * keeps the old sign-up form and 5-step listing form.
  */
 export function singleVendorEntry(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.SINGLE_VENDOR_ENTRY !== "off";
+  return env.SINGLE_VENDOR_ENTRY === "on";
 }
 
 export const BUILDER_PATH = "/become-a-vendor/start";
