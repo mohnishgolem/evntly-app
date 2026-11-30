@@ -27,10 +27,11 @@ export function analyticsVisitorId(): string | null {
 // The same random id, mirrored into a first-party cookie so steps recorded on
 // our server (account created, email confirmed, listing saved) are counted
 // against the browser that took the earlier steps. Nothing personal; removed
-// under Do Not Track / Global Privacy Control. Kill switch:
-// NEXT_PUBLIC_VISITOR_COOKIE=off (then server steps record no visitor, as before).
+// under Do Not Track / Global Privacy Control. Off unless
+// NEXT_PUBLIC_VISITOR_COOKIE=on (off: server steps record no visitor, as before,
+// and any cookie already set is removed).
 export const VISITOR_COOKIE = "evntly_vid";
-const VISITOR_COOKIE_ON = process.env.NEXT_PUBLIC_VISITOR_COOKIE !== "off";
+const VISITOR_COOKIE_ON = process.env.NEXT_PUBLIC_VISITOR_COOKIE === "on";
 
 function syncVisitorCookie(id: string | null) {
   try {

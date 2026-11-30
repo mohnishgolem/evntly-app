@@ -107,10 +107,22 @@ export async function foundingCampaignFromCookie(): Promise<string | null> {
   }
 }
 
+/** The claim-funnel steps added by migration 20261202090000. */
+export const CLAIM_FUNNEL_EVENTS: readonly FunnelEvent[] = ["claim_started", "auth_completed", "ownership_verified", "listing_published", "profile_enhanced"];
+
+/**
+ * Off unless CLAIM_FUNNEL_EVENTS=on: before migration 20261202090000 the
+ * database's event list refuses them (every attempt would log an error).
+ */
+export function claimFunnelEventsOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CLAIM_FUNNEL_EVENTS === "on";
+}
+
 export async function recordFunnelEvent(
   event: FunnelEvent,
   opts: { source?: FoundingSource | null; campaign?: string | null; detail?: string | null; visitorId?: string | null } = {}
 ): Promise<void> {
+  if (CLAIM_FUNNEL_EVENTS.includes(event) && !claimFunnelEventsOn()) return;
   try {
     const admin = createAdminClient();
     if (!admin) return;

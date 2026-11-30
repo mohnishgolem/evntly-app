@@ -41,6 +41,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => true), clientIpFrom: () => "1.2.3.4" }));
 
+process.env.CLAIM_FUNNEL_EVENTS = "on";
 const { POST } = await import("@/app/api/track/route");
 const { recordFunnelEvent } = await import("@/lib/funnel-events");
 const { NextRequest } = await import("next/server");
@@ -194,6 +195,14 @@ describe("server-side steps carry the browser's visitor id", () => {
 });
 
 describe("claim funnel helpers", () => {
+  it("claim events stay off until CLAIM_FUNNEL_EVENTS=on (migration 20261202090000)", async () => {
+    process.env.CLAIM_FUNNEL_EVENTS = "";
+    await recordFunnelEvent("auth_completed", { detail: "code" });
+    await recordFunnelEvent("account_created", { detail: "email" });
+    process.env.CLAIM_FUNNEL_EVENTS = "on";
+    expect(inserts.map((r) => r.event)).toEqual(["account_created"]);
+  });
+
   it("auth_completed only counts sign-ins while this browser holds a listing draft", async () => {
     const { recordAuthCompleted } = await import("@/lib/vendor-journey/claim-funnel");
     visitorCookie = "visitor-abc-123";
