@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { readMigration, setupDb } from "./supabase-stub";
 
 // 20261204090000_vendor_discovery, offline in PGlite on top of stand-ins for
@@ -27,6 +29,7 @@ const claims = readMigration("migrations/20261201090000_claim_ownership_verifica
 const up = readMigration("migrations/20261204090000_vendor_discovery.sql");
 const down = readMigration("rollbacks/20261204090000_vendor_discovery.down.sql");
 const businessEmail = readMigration("migrations/20261205090000_business_email_verification.sql");
+const pilotReport = readFileSync(path.resolve(import.meta.dirname, "../../scripts/discovery/pilot-report.sql"), "utf8");
 const businessEmailDown = readMigration("rollbacks/20261205090000_business_email_verification.down.sql");
 
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
@@ -173,6 +176,13 @@ it("keeps one recovery-queue row per person, service-role only, and holds do-not
   await db.exec(`update public.vendor_research_previews set consent_status = 'none' where id = '${pv}'`);
   expect((await db.query(`select status, flag from public.vendor_recovery_queue where id = '${q.id}'`)).rows[0]).toMatchObject({ status: "held", flag: expect.stringMatching(/^Do not contact/) });
   expect((await db.query(`select consent_status, proposed_permission from public.vendor_research_previews where id = '${pv}'`)).rows[0]).toEqual({ consent_status: "do_not_contact", proposed_permission: null });
+  // Pilot tracking: one follow-up, at least 7 days after the message; stop stage from a fixed list.
+  const q2 = (await db.query(`insert into public.vendor_recovery_queue (dedupe_key, kind, permission_class, priority, business_name, pilot, message_sent_at)
+    values ('name:pilot one', 'interested_prospect', 'A2', 5, 'Pilot One', 'pilot-1', now() - interval '3 days') returning id`)).rows[0].id;
+  expect(await err(db.exec(`update public.vendor_recovery_queue set follow_up_sent_at = now() where id = '${q2}'`))).toMatch(/one_follow_up/);
+  await db.exec(`update public.vendor_recovery_queue set message_sent_at = now() - interval '8 days', follow_up_sent_at = now() where id = '${q2}'`);
+  expect(await err(db.exec(`update public.vendor_recovery_queue set stop_stage = 'bored' where id = '${q2}'`))).toMatch(/check/);
+  await db.exec(`update public.vendor_recovery_queue set stop_stage = 'opened_not_claimed', stop_reason = 'Wanted to ask my partner first', stop_asked_at = now(), sai_minutes_spent = 6 where id = '${q2}'`);
   // Audit rows can point at a queue row.
   await db.exec(`insert into public.vendor_discovery_events (queue_id, action) values ('${q.id}', 'queue_imported')`);
 });
@@ -204,4 +214,41 @@ it("is independent of 20261205 (business-email verification): either order, eith
   ({ db } = await setupDb([prereqs, drafts, claims, up, businessEmail]));
   await db.exec(businessEmailDown);
   await db.exec(preview("Still works"));
+});
+
+it("pilot report: read-only, one row per pilot business with stage, elapsed and active-time estimate", { timeout: 60_000 }, async () => {
+  const { db } = await setupDb([prereqs, drafts, claims, up]);
+  await db.exec(`alter table auth.users add column created_at timestamptz default now();
+    alter table public.portfolio_items add column created_at timestamptz default now();
+    alter table public.vendor_packages add column created_at timestamptz default now();`);
+  expect(pilotReport).not.toMatch(/\b(insert|update|delete|alter|drop|create|truncate|grant)\b/i);
+  const p1 = (await db.query(`insert into public.vendor_prospects (business_name) values ('Pilot Live') returning id`)).rows[0].id;
+  const p2 = (await db.query(`insert into public.vendor_prospects (business_name) values ('Pilot Stuck') returning id`)).rows[0].id;
+  await db.exec(`insert into public.vendor_recovery_queue (dedupe_key, kind, permission_class, priority, prospect_id, business_name, pilot, message_sent_at, sai_minutes_spent)
+    values ('prospect:${p1}', 'interested_prospect', 'A1', 1, '${p1}', 'Pilot Live', 'pilot-1', '2026-12-02 09:00+11', 5),
+           ('prospect:${p2}', 'interested_prospect', 'A2', 2, '${p2}', 'Pilot Stuck', 'pilot-1', '2026-12-02 09:00+11', 3),
+           ('name:not in pilot', 'interested_prospect', 'B', 3, null, 'Not In Pilot', null, null, null)`);
+  await db.exec(`update public.vendor_recovery_queue set stop_stage = 'opened_not_claimed', stop_reason = 'Busy with weddings' where prospect_id = '${p2}'`);
+  const sp = (await db.query(`insert into public.service_providers (owner_user_id, name, status) values ('${A}', 'Pilot Live', 'approved') returning id`)).rows[0].id;
+  await db.exec(`update auth.users set created_at = '2026-12-02 18:02+11' where id = '${A}'`);
+  // Live: opened 18:00, account 18:02, saved 18:05, verified 18:20, photos 18:25–18:30, package next morning 08:00, submitted 08:05, approved 12:00.
+  await db.exec(`insert into public.vendor_listing_drafts (token_hash, origin, created_by, permission_note, permission_at, prospect_id, created_at, link_sent_at, claim_opened_at, claimed_at, claimed_by, provider_id, ownership_method, ownership_code, ownership_verified_at)
+    values ('${"1".repeat(64)}', 'assisted', '${ADMIN}', 'IG: yes please set it up', now(), '${p1}', '2026-12-02 09:00+11', '2026-12-02 09:01+11', '2026-12-02 18:00+11', '2026-12-02 18:05+11', '${A}', '${sp}', 'channel_code', 'K7M2PQ', '2026-12-02 18:20+11'),
+           ('${"2".repeat(64)}', 'assisted', '${ADMIN}', 'IG: yes please set it up', now(), '${p2}', '2026-12-02 09:00+11', '2026-12-02 09:01+11', '2026-12-03 10:00+11', null, null, null, null, null, null)`);
+  await db.exec(`insert into public.portfolio_items (provider_id, created_at) values ('${sp}', '2026-12-02 18:25+11'), ('${sp}', '2026-12-02 18:28+11'), ('${sp}', '2026-12-02 18:30+11');
+    insert into public.vendor_packages (provider_id, created_at) values ('${sp}', '2026-12-03 08:00+11');
+    insert into public.admin_audit_log (action, target_table, target_id, new_value, created_at) values
+      ('listing_status', 'service_providers', '${sp}', '{"status":"pending_review"}', '2026-12-03 08:05+11'),
+      ('listing_status', 'service_providers', '${sp}', '{"status":"approved"}', '2026-12-03 12:00+11');`);
+  const results = await db.exec(pilotReport);
+  const rows = results[0].rows as Record<string, unknown>[];
+  expect(rows.map((r) => r.business_name)).toEqual(["Pilot Live", "Pilot Stuck"]);
+  expect(rows[0]).toMatchObject({ stage: "9 live", photos: 3, packages: 1, ownership_method: "channel_code", sai_min: 5 });
+  // Two sessions: 18:00–18:30 (30 + 2 min) and 08:00–08:05 next morning (5 + 2 min).
+  expect(rows[0]).toMatchObject({ vendor_sessions: 2, vendor_active_min_est: 39 });
+  expect(Number(rows[0].h_send_to_live)).toBeCloseTo(26.98, 1);
+  expect(rows[1]).toMatchObject({ stage: "4 opened, not saved", stopped_at_recorded: "opened_not_claimed", what_stopped_them: "Busy with weddings", photos: 0 });
+  const totals = results[1].rows[0] as Record<string, unknown>;
+  expect(totals).toMatchObject({ in_pilot: 2, messaged: 2, links_prepared: 2, opened: 2, saved: 1, verified: 1, live: 1 });
+  expect(Number(totals.claim_conversion_pct)).toBe(50);
 });

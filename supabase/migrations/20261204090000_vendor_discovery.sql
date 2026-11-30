@@ -124,10 +124,28 @@ create table if not exists public.vendor_recovery_queue (
   sai_minutes integer check (sai_minutes is null or sai_minutes between 0 and 600),
   status text not null default 'open' check (status in ('open', 'preview_ready', 'link_ready', 'sent', 'done', 'held')),
   source_file text check (source_file is null or char_length(source_file) <= 200),
+  -- Pilot tracking, typed by Sai (nothing here sends anything):
+  pilot text check (pilot is null or pilot ~ '^[a-z0-9-]{1,40}$'),
+  message_sent_at timestamptz,
+  -- The ONE follow-up, at least 7 days after the message (enforced below).
+  follow_up_sent_at timestamptz,
+  -- Where they stopped, and their answer to "what stopped you?" in the thread.
+  stop_stage text check (stop_stage is null or stop_stage in (
+    'no_reply', 'declined', 'not_opened', 'opened_not_claimed', 'claimed_not_verified',
+    'verified_not_complete', 'complete_not_submitted', 'submitted_not_approved', 'live'
+  )),
+  stop_reason text check (stop_reason is null or char_length(stop_reason) <= 500),
+  stop_asked_at timestamptz,
+  sai_minutes_spent integer check (sai_minutes_spent is null or sai_minutes_spent between 0 and 600),
   imported_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.vendor_recovery_queue drop constraint if exists vendor_recovery_queue_one_follow_up;
+alter table public.vendor_recovery_queue add constraint vendor_recovery_queue_one_follow_up check (
+  follow_up_sent_at is null or (message_sent_at is not null and follow_up_sent_at >= message_sent_at + interval '7 days')
+);
+create index if not exists vendor_recovery_queue_pilot_idx on public.vendor_recovery_queue (pilot) where pilot is not null;
 create index if not exists vendor_recovery_queue_open_idx on public.vendor_recovery_queue (priority) where status not in ('done', 'held');
 
 -- A do-not-contact prospect is held, whatever the import said.

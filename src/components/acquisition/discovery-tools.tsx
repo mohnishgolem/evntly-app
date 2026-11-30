@@ -12,6 +12,7 @@ import {
   bulkApproveAction,
   confirmAndPrepareLinksAction,
   importRecoveryQueueAction,
+  recordQueueOutcomeAction,
   type PreparedLink,
   invitationCopiedAction,
   promotePreviewAction,
@@ -375,5 +376,96 @@ export function ConfirmAndPrepare({ items }: { items: { id: string; business: st
         </ul>
       )}
     </div>
+  );
+}
+
+const STOPS: [string, string][] = [
+  ["", "Still going"],
+  ["no_reply", "No reply"],
+  ["declined", "Said no (mark do-not-contact)"],
+  ["not_opened", "Link not opened"],
+  ["opened_not_claimed", "Opened, didn't save"],
+  ["claimed_not_verified", "Saved, ownership not verified"],
+  ["verified_not_complete", "Verified, photos/package missing"],
+  ["complete_not_submitted", "Complete, not submitted"],
+  ["submitted_not_approved", "Submitted, not approved yet"],
+  ["live", "Live"],
+];
+const local = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "");
+
+export function QueueOutcomeForm({
+  row,
+}: {
+  row: { id: string; pilot: string | null; message_sent_at: string | null; follow_up_sent_at: string | null; stop_stage: string | null; stop_reason: string | null; sai_minutes_spent: number | null };
+}) {
+  const [f, setF] = useState({
+    pilot: row.pilot ?? "",
+    messageSentAt: local(row.message_sent_at),
+    followUpSentAt: local(row.follow_up_sent_at),
+    stopStage: row.stop_stage ?? "",
+    stopReason: row.stop_reason ?? "",
+    saiMinutes: row.sai_minutes_spent == null ? "" : String(row.sai_minutes_spent),
+  });
+  const [state, setState] = useState<DiscoveryState>(null);
+  const [pending, start] = useTransition();
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs font-medium">Track</summary>
+      <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={f.pilot === "pilot-1"} onChange={(e) => setF({ ...f, pilot: e.target.checked ? "pilot-1" : "" })} /> In pilot 1
+        </label>
+        <label>
+          Message sent
+          <Input type="datetime-local" value={f.messageSentAt} onChange={set("messageSentAt")} className="mt-0.5 h-8" />
+        </label>
+        <label>
+          The one follow-up (7+ days later)
+          <Input type="datetime-local" value={f.followUpSentAt} onChange={set("followUpSentAt")} className="mt-0.5 h-8" />
+        </label>
+        <label>
+          Where they stopped
+          <select value={f.stopStage} onChange={set("stopStage")} className="mt-0.5 h-8 w-full rounded-lg border border-border bg-background px-2">
+            {STOPS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="sm:col-span-2">
+          Their answer to &quot;What stopped you?&quot; (their words)
+          <Input value={f.stopReason} onChange={set("stopReason")} maxLength={500} className="mt-0.5 h-8" />
+        </label>
+        <label>
+          Your minutes on them so far
+          <Input inputMode="numeric" value={f.saiMinutes} onChange={set("saiMinutes")} className="mt-0.5 h-8" />
+        </label>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="raised"
+        className="mt-2"
+        disabled={pending}
+        onClick={() =>
+          start(async () =>
+            setState(
+              await recordQueueOutcomeAction({
+                id: row.id,
+                ...f,
+                // The browser's local (Sydney) time → an ISO instant.
+                messageSentAt: f.messageSentAt ? new Date(f.messageSentAt).toISOString() : "",
+                followUpSentAt: f.followUpSentAt ? new Date(f.followUpSentAt).toISOString() : "",
+              }),
+            ),
+          )
+        }
+      >
+        Save
+      </Button>
+      <Result state={state} />
+    </details>
   );
 }

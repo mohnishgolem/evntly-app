@@ -6,6 +6,7 @@ import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required"
 import {
   BulkApprove,
   ConfirmAndPrepare,
+  QueueOutcomeForm,
   RecoveryImportForm,
   DiscoveryRunForm,
   InvitationDraftView,
@@ -66,6 +67,12 @@ type QueueRowView = {
   earliest_send: string | null;
   channel: string | null;
   flag: string | null;
+  pilot: string | null;
+  message_sent_at: string | null;
+  follow_up_sent_at: string | null;
+  stop_stage: string | null;
+  stop_reason: string | null;
+  sai_minutes_spent: number | null;
 };
 type RunRow = { id: string; started_at: string; status: string; dry_run: boolean; sources: string[]; cost_cents: number; counts: Record<string, number> };
 type DraftRow = { id: string; link_sent_at: string | null; claim_opened_at: string | null; claimed_at: string | null; ownership_verified_at: string | null; provider_id: string | null };
@@ -89,7 +96,7 @@ async function load() {
     previewsCreatedToday(db),
     db
       .from("vendor_recovery_queue")
-      .select("id, business_name, kind, permission_class, status, category, next_action, earliest_send, channel, flag")
+      .select("id, business_name, kind, permission_class, status, category, next_action, earliest_send, channel, flag, pilot, message_sent_at, follow_up_sent_at, stop_stage, stop_reason, sai_minutes_spent")
       .order("priority")
       .limit(300),
   ]);
@@ -241,7 +248,7 @@ export default async function AdminVendorAcquisitionPage() {
             <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  {["Class", "Business", "Kind", "Status", "Next", "Earliest"].map((h) => (
+                  {["Class", "Business", "Kind", "Status", "Next", "Earliest", ""].map((h) => (
                     <th key={h} className="py-1 pr-2 font-medium">
                       {h}
                     </th>
@@ -264,7 +271,11 @@ export default async function AdminVendorAcquisitionPage() {
                         {pv ? ` · preview ${pv.status.replace(/_/g, " ")}` : ""}
                       </td>
                       <td className="py-1.5 pr-2 text-xs">{q.next_action}</td>
-                      <td className="py-1.5 text-xs">{q.earliest_send}</td>
+                      <td className="py-1.5 pr-2 text-xs">{q.earliest_send}</td>
+                      <td className="py-1.5 text-xs">
+                        {q.pilot && <span className="mb-1 block font-medium">{q.pilot}</span>}
+                        <QueueOutcomeForm row={q} />
+                      </td>
                     </tr>
                   );
                 })}
