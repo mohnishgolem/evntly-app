@@ -162,6 +162,8 @@ try {
   }
   ok("Approval waits for ownership verification", /proven they own/.test(gate));
   const code = sql(`select ownership_code from public.vendor_listing_drafts where id='${d.id}'`);
+  // Admin "Mark sent" (admin_ownership_action): the code only works once sent.
+  sql(`select public.admin_ownership_action('${d.id}', (select created_by from public.vendor_listing_drafts where id='${d.id}'), 'code_sent', 'IG thread with @qa_business', '${code}')`);
   await go(p, "/vendor-dashboard/finish");
   await skipTour(p);
   await p.locator("#ownership-code").fill(`EV-${code}`);

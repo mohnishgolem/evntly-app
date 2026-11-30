@@ -37,6 +37,10 @@ const DEVICES = {
   "instagram-ios": { engine: webkit, viewport: { width: 390, height: 844 }, ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 357.0.0.25.101 (iPhone15,3; iOS 18_5; en_AU; en-AU; scale=3.00; 1290x2796)" },
   "facebook-android": { engine: chromium, viewport: { width: 412, height: 915 }, ua: "Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/489.0.0.45.71;]" },
 };
+// Admin "Mark sent" (admin_ownership_action, as the admin page calls it), by the admin who prepared the draft.
+const markSent = (id) =>
+  sql(`select public.admin_ownership_action('${id}', (select created_by from public.vendor_listing_drafts where id='${id}'), 'code_sent', 'IG thread with @qa_business', (select ownership_code from public.vendor_listing_drafts where id='${id}'))`);
+
 const browsers = {};
 const engineNote = {};
 async function device(name) {
@@ -183,7 +187,14 @@ for (const name of Object.keys(DEVICES)) {
   ok(`${name}: the code is NOT on the vendor's page; a code box is`, !(await p.content()).includes(row[1]) && (await p.locator("#ownership-code").count()) === 1);
   await p.evaluate(() => scrollTo(0, 0));
   await p.screenshot({ path: `${out}/${name}-5-finish-enter-code.png`, fullPage: true });
-  // Sai pastes the prepared message into the business's thread; the vendor types the code.
+  // Before the code is marked sent, typing it does nothing (and uses no try).
+  await p.locator("#ownership-code").fill(`ev-${row[1].toLowerCase()}`);
+  await p.getByRole("button", { name: "Confirm" }).click();
+  await p.getByText(/haven't sent your code yet/i).first().waitFor({ timeout: 10000 }).catch(() => {});
+  ok(`${name}: a code that hasn't been sent yet is refused without using a try`,
+    (await p.getByText(/haven't sent your code yet/i).count()) > 0 && sql(`select ownership_attempts from public.vendor_listing_drafts where id='${d.id}'`) === "0");
+  // Sai pastes the prepared message into the business's thread and presses Mark sent; the vendor types the code.
+  markSent(d.id);
   const tCode = Date.now();
   await p.locator("#ownership-code").fill(`ev-${row[1].toLowerCase()}`);
   await p.getByRole("button", { name: "Confirm" }).click();
@@ -241,6 +252,7 @@ try { // scenario a2
   await fillSave(L.p);
   await L.p.getByRole("button", { name: /Save my listing/ }).click();
   await L.p.waitForURL("**/vendor-dashboard/finish", { timeout: 25000 }).catch(() => {});
+  markSent(d.id);
   for (let i = 0; i < 5; i++) {
     await L.p.locator("#ownership-code").fill("EV-AAAAAA");
     await L.p.getByRole("button", { name: "Confirm" }).click();

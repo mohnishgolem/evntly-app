@@ -85,7 +85,6 @@ SQL
 "${PSQL[@]}" -1 < "$DIR/staging-reference-rows.sql" >/dev/null
 { echo "begin;"
   echo "revoke all on all tables in schema public from anon, authenticated;"
-  echo "revoke all on all sequences in schema public from anon, authenticated;"
   echo "revoke all on all functions in schema public from anon, authenticated;"
   cat "$DIR/prod-grants.sql"
   echo "commit;"; } | "${PSQL[@]}" >/dev/null

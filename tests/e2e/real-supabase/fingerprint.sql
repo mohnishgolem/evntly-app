@@ -17,6 +17,8 @@ with o as (
   union all select 'tgrant', table_name||'.'||grantee, md5(string_agg(privilege_type, ',' order by privilege_type)) from information_schema.role_table_grants where table_schema='public' and grantee in ('anon','authenticated') group by table_name, grantee
   union all select 'cgrant', table_name||'.'||column_name||'.'||grantee, md5(string_agg(privilege_type, ',' order by privilege_type)) from information_schema.column_privileges where table_schema='public' and grantee in ('anon','authenticated') group by table_name, column_name, grantee
   union all select 'xgrant', p.proname||'('||pg_get_function_identity_arguments(p.oid)||').'||r.rolname, 'x' from pg_proc p cross join pg_roles r where p.pronamespace='public'::regnamespace and r.rolname in ('anon','authenticated') and has_function_privilege(r.oid, p.oid, 'execute')
+  union all select 'sgrant', c.relname||'.'||r.rolname, md5(has_sequence_privilege(r.oid, c.oid, 'USAGE')::text||has_sequence_privilege(r.oid, c.oid, 'SELECT')::text||has_sequence_privilege(r.oid, c.oid, 'UPDATE')::text)
+    from pg_class c cross join pg_roles r where c.relkind='S' and c.relnamespace='public'::regnamespace and r.rolname in ('anon','authenticated')
   union all select 'rls', relname, md5(relrowsecurity::text||relforcerowsecurity::text) from pg_class where relnamespace='public'::regnamespace and relkind='r'
   union all select 'ext', extname, 'x' from pg_extension
 )

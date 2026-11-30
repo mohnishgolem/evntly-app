@@ -7,7 +7,6 @@ DB="docker exec -i supabase_db_evntly-qa psql -U postgres -v ON_ERROR_STOP=1 -q"
 {
   echo "begin;"
   echo "revoke all on all tables in schema public from anon, authenticated;"
-  echo "revoke all on all sequences in schema public from anon, authenticated;"
   echo "revoke all on all functions in schema public from anon, authenticated;"
   cat tests/e2e/real-supabase/prod-grants.sql
   # This release's migrations (not in production yet): their grant/revoke statements, in order.

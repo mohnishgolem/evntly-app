@@ -266,6 +266,8 @@ try {
   await stage("7 verify ownership", async () => {
     await skipTour();
     const code = sql(`select ownership_code from public.vendor_listing_drafts where id = '${admin.draftId}'`);
+    // Admin "Mark sent" (admin_ownership_action): the code only works once sent.
+    sql(`select public.admin_ownership_action('${admin.draftId}', (select created_by from public.vendor_listing_drafts where id = '${admin.draftId}'), 'code_sent', 'IG thread with @qa_business', '${code}')`);
     const box = p.locator("#ownership-code");
     await box.waitFor({ timeout: 10000 });
     ok("7 Verify: the code is not shown to the claimant", !(await p.content()).includes(code));
