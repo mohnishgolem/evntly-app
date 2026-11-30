@@ -18,7 +18,14 @@
 --   select provider_id, claimed_by, ownership_method from public.vendor_listing_drafts
 --   where origin = 'assisted' and claimed_at is not null and ownership_verified_at is null;
 
-select cron.unschedule('release-stale-draft-claims');
+-- Tolerant: a database without pg_cron (or without this job) still rolls back.
+do $$
+begin
+  perform cron.unschedule('release-stale-draft-claims');
+exception when others then
+  raise notice 'release-stale-draft-claims not unscheduled: %', sqlerrm;
+end
+$$;
 drop function if exists public.release_stale_draft_claims();
 drop function if exists public.release_listing_draft(uuid, uuid, text);
 drop function if exists public.verify_ownership_code(uuid, text);
