@@ -48,8 +48,8 @@ describe("journey paths", () => {
     expect(isVendorJourneyPath("/admin")).toBe(false);
   });
 
-  it("passwordless sign-in is on unless switched off", () => {
-    expect(passwordlessVendorSignIn({} as unknown as NodeJS.ProcessEnv)).toBe(true);
-    expect(passwordlessVendorSignIn({ PASSWORDLESS_VENDOR_SIGNIN: "off" } as unknown as NodeJS.ProcessEnv)).toBe(false);
+  it("passwordless sign-in is off until switched on", () => {
+    expect(passwordlessVendorSignIn({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(passwordlessVendorSignIn({ PASSWORDLESS_VENDOR_SIGNIN: "on" } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
 });

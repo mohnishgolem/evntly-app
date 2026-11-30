@@ -476,7 +476,7 @@ export async function confirmEmailLink(formData: FormData): Promise<void> {
 // second one; they land in their pending draft or existing listing. The
 // email also holds a link: on another device it signs them in there and the
 // sealed handoff in `next` brings this browser's draft with it (see
-// lib/vendor-journey/handoff.ts). Kill switch: PASSWORDLESS_VENDOR_SIGNIN=off.
+// lib/vendor-journey/handoff.ts). Off unless PASSWORDLESS_VENDOR_SIGNIN=on.
 // ---------------------------------------------------------------------------
 
 export type EmailCodeState = {

@@ -10,10 +10,10 @@ export function isVendorJourneyPath(path: string | null | undefined): boolean {
 }
 
 /**
- * Passwordless sign-in and the shorter claim flow. On unless switched off
- * (PASSWORDLESS_VENDOR_SIGNIN=off), which puts the builder back on the
- * password sign-up form.
+ * Passwordless sign-in for the listing journey. Off unless
+ * PASSWORDLESS_VENDOR_SIGNIN=on (Supabase's Magic link email template must
+ * show the code first); off keeps the password sign-up form.
  */
 export function passwordlessVendorSignIn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.PASSWORDLESS_VENDOR_SIGNIN !== "off";
+  return env.PASSWORDLESS_VENDOR_SIGNIN === "on";
 }
