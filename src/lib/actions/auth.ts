@@ -17,6 +17,7 @@ import { isFoundingPath } from "@/lib/founding/sources";
 import { isVendorJourneyPath } from "@/lib/vendor-journey/paths";
 import { CONTINUE_PATH, continuePath, sealHandoff } from "@/lib/vendor-journey/handoff";
 import { DRAFT_COOKIE } from "@/lib/vendor-journey/server";
+import { adoptHandoff, AFTER_SIGN_IN_PATH, handoffFrom } from "@/lib/vendor-journey/continue";
 import { recordSignupConsents } from "@/lib/actions/legal";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
 import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
@@ -581,5 +582,11 @@ export async function verifyEmailCode(_prevState: EmailCodeState, formData: Form
   // Accounts with an authenticator app still finish the second step.
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") redirect(`/login/mfa?next=${encodeURIComponent(next)}`);
+  // The continue step runs here (a server action can't hand over to a route
+  // handler): bring a draft sealed for this email, then the save page.
+  if (next === CONTINUE_PATH || next.startsWith(`${CONTINUE_PATH}?`)) {
+    await adoptHandoff(handoffFrom(next), user);
+    redirect(AFTER_SIGN_IN_PATH);
+  }
   redirect(next);
 }

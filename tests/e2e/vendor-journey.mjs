@@ -36,6 +36,109 @@ const go = async (p, path) => { const r = await p.goto(BASE + path, { waitUntil:
 const draftCookie = async (ctx) => (await ctx.cookies()).find((c) => c.name === "evntly_vdraft");
 const cont = (p) => p.getByRole("button", { name: /^(Continue|Skip for now)$/ }).click();
 
+// ── Timing mode: open claim link → authenticated → listing saved ────────
+// node tests/e2e/vendor-journey.mjs <screenshot dir> --timing
+// A prepared draft (no owner email: ownership by code) is opened on four
+// phone profiles. Every request is measured end to end by the browser
+// against the local stack; typing is instant, so the times are the product's
+// own waiting (page loads, server actions), not a person's reading time.
+const PROFILES = [
+  { name: "iphone-safari", width: 390, height: 844, ua: IPHONE },
+  { name: "android-chrome", width: 412, height: 915, ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36" },
+  { name: "instagram-iab", width: 390, height: 844, ua: IPHONE.replace(" Safari/604.1", " Instagram 357.0.0.25.101 (iPhone15,2; iOS 18_5; en_AU; en-AU; scale=3.00; 1179x2556; 657412345)") },
+  { name: "facebook-iab", width: 390, height: 844, ua: IPHONE.replace(" Safari/604.1", " [FBAN/FBIOS;FBAV/489.0.0.41.109;FBBV/654321;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.5;FBSS/3;FBCR/;FBID/phone;FBLC/en_AU;FBOP/5]") },
+];
+async function seedPrepared(tag) {
+  const token = randomBytes(32).toString("base64url");
+  await fetch(`${MOCK}/rest/v1/vendor_listing_drafts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: crypto.randomUUID(),
+      token_hash: createHash("sha256").update(token).digest("hex"),
+      origin: "assisted", email: null,
+      permission_note: "QA fixture: owner said yes by Instagram DM", permission_at: new Date().toISOString(),
+      data: { serviceType: "photographer", businessName: `QA Harbour Studio ${tag}`, city: "Mosman", eventTypes: ["Wedding", "Birthday"], pricingModel: "from", basePrice: 900, bio: "Relaxed, candid wedding and birthday photography around Sydney.", packages: [{ name: "Half day", description: "4 hours, edited gallery", price: 900, includedHours: 4, inclusions: [], approved: true }] },
+      expires_at: new Date(Date.now() + 864e6).toISOString(),
+      claimed_at: null, revoked_at: null, claim_opened_at: null, updated_at: new Date().toISOString(),
+    }),
+  });
+  return token;
+}
+async function timeClaim(profile, out) {
+  const ctx = await b.newContext({ viewport: { width: profile.width, height: profile.height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: profile.ua });
+  await ctx.route("**/*", (r) => (ALLOWED.test(r.request().url()) ? r.continue() : r.abort()));
+  await ctx.addInitScript(() => { document.cookie = "evntly_ad_consent=denied; path=/"; document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = "nextjs-portal{display:none!important}"; document.head.appendChild(st); }); });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(`${profile.name}: ${e.message.slice(0, 160)}`));
+  const email = `qa-${profile.name}-${Date.now()}@example.test`;
+  const tag = `${profile.name}-${Date.now().toString(36)}`;
+  const token = await seedPrepared(tag);
+  const marks = {};
+  const t0 = performance.now();
+  const mark = (k) => (marks[k] = Math.round(performance.now() - t0));
+  let taps = 0, typed = 0, screens = 1;
+  const tap = async (loc) => { taps++; await loc.click(); };
+  const type = async (loc, text) => { typed += text.length; await loc.fill(text); };
+
+  await p.goto(`${BASE}/become-a-vendor/claim/${token}`, { waitUntil: "load" });
+  mark("link_open");
+  await shot(p, `${profile.name}-1-claim-link`);
+  await tap(p.getByRole("button", { name: /Review and edit my listing/ }));
+  await p.waitForURL("**/become-a-vendor/start?review=1");
+  await p.locator("a", { hasText: "Save my listing" }).waitFor();
+  mark("review"); screens++;
+  await shot(p, `${profile.name}-2-review`);
+  await tap(p.locator("a", { hasText: "Save my listing" }));
+  await p.waitForURL("**/become-a-vendor/sign-in");
+  await p.locator("#code-email").waitFor();
+  mark("sign_in_screen"); screens++;
+  const googleShown = (await p.getByRole("button", { name: /Continue with Google/ }).count()) > 0;
+  await shot(p, `${profile.name}-3-sign-in`);
+  await type(p.locator("#code-email"), email);
+  await tap(p.getByRole("checkbox", { name: /Terms/ }));
+  await tap(p.getByRole("button", { name: "Email me a code" }));
+  await p.locator("#email-code").waitFor();
+  mark("code_sent"); screens++;
+  await shot(p, `${profile.name}-4-code`);
+  const { code } = await (await fetch(`${MOCK}/__qa/otp?email=${encodeURIComponent(email)}`)).json();
+  await type(p.locator("#email-code"), code); // 6 digits auto-submit
+  await p.waitForURL("**/become-a-vendor/save", { timeout: 20000 });
+  await p.locator("#save-abn").waitFor();
+  mark("authenticated"); screens++;
+  await shot(p, `${profile.name}-5-save`);
+  await type(p.locator("#save-abn"), "53004085616");
+  await tap(p.getByRole("checkbox", { name: /Vendor Service Agreement/ }));
+  await tap(p.getByRole("button", { name: /Save my listing/ }));
+  await p.waitForURL("**/vendor-dashboard/finish**", { timeout: 20000 });
+  await p.waitForLoadState("load");
+  mark("listing_saved"); screens++;
+  await shot(p, `${profile.name}-6-saved`);
+  const drafts = await table("vendor_listing_drafts");
+  const claimed = drafts.find((d) => d.data?.businessName === `QA Harbour Studio ${tag}`);
+  await ctx.close();
+  return { profile: profile.name, ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null };
+}
+if (process.argv.includes("--timing")) {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(out, { recursive: true });
+  const runs = Number(process.env.QA_RUNS ?? 3);
+  const rows = [];
+  // One warm-up so dev-mode compilation isn't counted as the product's time.
+  await timeClaim({ ...PROFILES[0], name: "warmup" }, out).catch((e) => console.error("warmup", e.message));
+  for (let i = 0; i < runs; i++) for (const prof of PROFILES) rows.push({ run: i + 1, ...(await timeClaim(prof, out)) });
+  writeFileSync(`${out}/timings.json`, JSON.stringify(rows, null, 2));
+  console.table(rows);
+  const med = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  for (const prof of PROFILES) {
+    const r = rows.filter((x) => x.profile === prof.name);
+    console.log(`${prof.name}: median open→authenticated ${med(r.map((x) => x.authenticated))} ms, open→saved ${med(r.map((x) => x.listing_saved))} ms, ${r[0].screens} screens, ${r[0].taps} taps, ${r[0].typed_chars} chars, Google shown: ${r[0].google_button}, claimed: ${r.every((x) => x.claimed)}`);
+  }
+  console.log(errors.length ? `page errors: ${errors.join(" | ")}` : "no page errors");
+  await b.close();
+  process.exit(0);
+}
+
 // ── 1. Landing ──────────────────────────────────────────────────────────
 let { ctx, p } = await device();
 ok("Landing loads", (await go(p, "/become-a-vendor?src=instagram_dm")) === 200);
@@ -116,7 +219,7 @@ const previewText = await p.getByRole("article", { name: "Listing preview" }).fi
 ok("Preview reflects answers (price, package, events)", /\$900/.test(previewText) && /Event photography/.test(previewText) && /Wedding/.test(previewText));
 await shot(p, "13-review", true);
 const saveLink = p.locator("a", { hasText: "Save my listing" });
-ok("Save asks for a free account only now", (await saveLink.getAttribute("href")) === "/signup?role=vendor");
+ok("Save asks for an account only now (passwordless sign-in)", (await saveLink.getAttribute("href")) === "/become-a-vendor/sign-in");
 const stored = (await table("vendor_listing_drafts"))[0];
 ok("Server copy has every answer", stored.data.city === "Mosman" && stored.data.eventTypes.length === 2 && stored.data.packages[0]?.approved === true);
 
@@ -193,7 +296,7 @@ await owner.ctx.close();
 
 // ── 6. Saving needs a verified account; then ABN + agreement ───────────
 await go(p, "/become-a-vendor/save");
-ok("Signed out: saving goes to sign-up", p.url().includes("/signup?role=vendor"));
+ok("Signed out: saving goes to sign-in", p.url().includes("/become-a-vendor/sign-in"));
 await ctx.close();
 
 const signed = await device({ signedIn: true });

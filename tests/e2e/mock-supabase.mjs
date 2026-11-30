@@ -5,6 +5,7 @@
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 
 // MOCK_PORT lets two QA stacks run side by side.
 const PORT = Number(process.env.MOCK_PORT ?? 54399);
@@ -153,15 +154,26 @@ const RPC = {
 };
 
 function b64url(s) { return Buffer.from(s).toString("base64url"); }
-export function testToken() {
-  return [b64url(JSON.stringify({ alg: "HS256", typ: "JWT" })), b64url(JSON.stringify({ sub: TEST_USER.id, email: TEST_USER.email, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: TEST_USER.user_metadata, session_id: "qa" })), "qa-signature"].join(".");
+// Every account the mock knows: the fixture customer plus any made by an
+// emailed code (passwordless sign-in QA). Codes are random per request and
+// only readable through /__qa/otp, standing in for the person's inbox.
+const AUTH_USERS = new Map([[TEST_USER.id, TEST_USER]]);
+const OTP = new Map(); // email -> code
+export function testToken(user = TEST_USER) {
+  return [b64url(JSON.stringify({ alg: "HS256", typ: "JWT" })), b64url(JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", aal: "aal1", amr: [{ method: "otp", timestamp: Math.floor(Date.now() / 1000) }], exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: user.user_metadata, session_id: "qa" })), "qa-signature"].join(".");
 }
 function bearerUser(req) {
   const t = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
   try {
     const p = JSON.parse(Buffer.from(t.split(".")[1] ?? "", "base64url").toString());
-    return p.sub === TEST_USER.id && t.endsWith(".qa-signature") ? TEST_USER : null;
+    return t.endsWith(".qa-signature") ? (AUTH_USERS.get(p.sub) ?? null) : null;
   } catch { return null; }
+}
+function sessionFor(user) {
+  return { access_token: testToken(user), refresh_token: `qa-refresh-${user.id}`, token_type: "bearer", expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, user };
+}
+function userByEmail(email) {
+  return [...AUTH_USERS.values()].find((u) => u.email.toLowerCase() === String(email ?? "").toLowerCase());
 }
 
 // PostgREST-style filters: eq, neq, in, is, not.is, gte, lte, gt, lt, cs.
@@ -213,7 +225,36 @@ http
       res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "max-age=3600" });
       return res.end(readFileSync(file));
     }
-    if (url.pathname === "/auth/v1/user") { const u = bearerUser(req); return u ? send(200, u) : send(401, { message: "invalid token" }); }
+    if (url.pathname === "/auth/v1/user") {
+      const u = bearerUser(req);
+      if (!u) return send(401, { message: "invalid token" });
+      if (req.method === "PUT") { const body = await readBody(req); Object.assign(u.user_metadata, body?.data ?? {}); }
+      return send(200, u);
+    }
+    if (url.pathname === "/auth/v1/otp" && req.method === "POST") {
+      const body = await readBody(req);
+      const email = String(body?.email ?? "").trim();
+      if (!email) return send(400, { error_code: "validation_failed", msg: "email required" });
+      if (!userByEmail(email)) {
+        if (body?.create_user === false) return send(422, { error_code: "otp_disabled", msg: "Signups not allowed for otp" });
+        const id = crypto.randomUUID();
+        AUTH_USERS.set(id, { id, aud: "authenticated", role: "authenticated", email, user_metadata: { ...(body?.data ?? {}) }, app_metadata: { provider: "email" }, created_at: new Date().toISOString(), email_confirmed_at: null });
+        store.users.push({ id, email, role: body?.data?.role === "vendor" ? "vendor" : "customer", saved_providers: [], created_at: new Date().toISOString() });
+      }
+      OTP.set(email.toLowerCase(), String(Math.floor(100000 + Math.random() * 900000)));
+      return send(200, {});
+    }
+    if (url.pathname === "/auth/v1/verify" && req.method === "POST") {
+      const body = await readBody(req);
+      const email = String(body?.email ?? "").toLowerCase();
+      const user = userByEmail(email);
+      if (!user || !OTP.has(email) || OTP.get(email) !== String(body?.token)) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      OTP.delete(email);
+      user.email_confirmed_at ??= new Date().toISOString();
+      user.last_sign_in_at = new Date().toISOString();
+      return send(200, sessionFor(user));
+    }
+    if (url.pathname === "/__qa/otp") return send(200, { code: OTP.get(String(url.searchParams.get("email") ?? "").toLowerCase()) ?? null });
     if (url.pathname === "/auth/v1/logout") return send(204);
     if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [] });
     if (url.pathname.startsWith("/auth/")) return send(401, { message: "isolated: no auth" });

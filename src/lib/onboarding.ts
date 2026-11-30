@@ -38,6 +38,10 @@ const QUIET_PATHS = [
   "/auth",
   "/vendor-signup",
   "/vendor-dashboard/finish",
+  // The listing journey: the tour covered the ABN form on the save page for
+  // every new vendor (mobile QA, 2 Dec). It shows once their listing is saved
+  // and they reach the dashboard.
+  "/become-a-vendor",
   "/terms",
   "/privacy-policy",
   "/vendor-agreement",

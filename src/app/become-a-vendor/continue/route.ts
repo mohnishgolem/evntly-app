@@ -1,16 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { openHandoff } from "@/lib/vendor-journey/handoff";
-import { draftByToken, draftFromCookie, setDraftCookie } from "@/lib/vendor-journey/server";
+import { adoptHandoff, AFTER_SIGN_IN_PATH } from "@/lib/vendor-journey/continue";
 
-// Where every sign-in from the listing journey lands (email code, the
-// email's link on any device, Google). Brings the draft along when the
-// sign-in happened on another device (sealed handoff, see handoff.ts), then
-// sends the vendor to the one place that fits:
-//   * a listing already exists → /become-a-vendor/save sends it on to
-//     finish (draft) or the dashboard (live), never a second listing;
-//   * a draft is open (this browser, or under their verified email) → save;
-//   * nothing → the builder, to start one.
+// Where full-page journey sign-ins land (the email's link on any device,
+// Google). Brings the draft along when the sign-in happened on another
+// device (sealed handoff, see handoff.ts), then hands over to the save page,
+// which sends an existing listing to finish or the dashboard (never a second
+// listing), and an open draft (this browser, or under the verified email) to
+// saving. The email-code form does the same inside its action.
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const to = (path: string) => {
@@ -19,17 +16,11 @@ export async function GET(request: NextRequest) {
     res.headers.set("Cache-Control", "no-store");
     return res;
   };
-
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return to("/become-a-vendor/sign-in");
-
-  const sealed = url.searchParams.get("h");
-  if (sealed && user.email_confirmed_at && !(await draftFromCookie())) {
-    const token = openHandoff(sealed, user.email);
-    if (token && (await draftByToken(token))) await setDraftCookie(token);
-  }
-  return to("/become-a-vendor/save");
+  await adoptHandoff(url.searchParams.get("h"), user);
+  return to(AFTER_SIGN_IN_PATH);
 }

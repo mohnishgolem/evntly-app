@@ -153,7 +153,7 @@ describe("verifyEmailCode", () => {
     draftCookie = "draft-token-abc";
     const to = await redirectedTo(verifyEmailCode(null, form({ email: "jo@studio.example", code: "123 456", next: "/become-a-vendor/continue?h=abc" })));
     expect(calls.find((c) => c.url.includes("/auth/v1/verify"))?.body).toMatchObject({ email: "jo@studio.example", token: "123456", type: "email" });
-    expect(to).toBe("/become-a-vendor/continue?h=abc");
+    expect(to).toBe("/become-a-vendor/save");
     // New account: consents, sign-up steps and the claim-funnel auth step.
     expect(consents).toHaveLength(1);
     expect(funnel.map((f) => `${f.event}:${f.detail}`)).toEqual(["account_created:email_code", "email_confirmed:email_code", "auth_completed:email_code"]);
@@ -162,7 +162,7 @@ describe("verifyEmailCode", () => {
   it("a returning account (password or Google) signs in without new sign-up steps", async () => {
     verifyReply = { status: 200, body: session({ created_at: "2026-10-01T00:00:00Z", email_confirmed_at: "2026-10-01T00:05:00Z", user_metadata: { full_name: "Jo", role: "vendor" } }) };
     const to = await redirectedTo(verifyEmailCode(null, form({ email: "jo@studio.example", code: "123456" })));
-    expect(to).toBe("/become-a-vendor/continue");
+    expect(to).toBe("/become-a-vendor/save");
     expect(consents).toHaveLength(0);
     expect(funnel.map((f) => f.event)).not.toContain("account_created");
   });
@@ -176,6 +176,10 @@ describe("verifyEmailCode", () => {
   });
 
   it("refuses off-journey destinations after sign-in", async () => {
-    expect(await redirectedTo(verifyEmailCode(null, form({ email: "jo@studio.example", code: "123456", next: "/admin" })))).toBe("/become-a-vendor/continue");
+    expect(await redirectedTo(verifyEmailCode(null, form({ email: "jo@studio.example", code: "123456", next: "/admin" })))).toBe("/become-a-vendor/save");
+    // Another journey page is honoured as is.
+    expect(await redirectedTo(verifyEmailCode(null, form({ email: "jo@studio.example", code: "123456", next: "/become-a-vendor/start?review=1" })))).toBe(
+      "/become-a-vendor/start?review=1"
+    );
   });
 });
