@@ -21,7 +21,11 @@ const BASE = process.argv[3] ?? "http://localhost:3108";
 const MAIL = "http://127.0.0.1:54324";
 mkdirSync(out, { recursive: true });
 
-const sql = (q) => execSync(`docker exec -i supabase_db_evntly-qa psql -U postgres -d postgres -At -F '|'`, { input: q }).toString().trim();
+// stderr is captured (not printed), so a check can read the database's error message.
+const sql = (q) =>
+  execSync(`docker exec -i supabase_db_evntly-qa psql -U postgres -d postgres -At -F '|' -v ON_ERROR_STOP=1`, { input: q, stdio: ["pipe", "pipe", "pipe"] })
+    .toString()
+    .trim();
 const results = [];
 const ok = (n, p, d = "") => results.push(`${p ? "PASS" : "FAIL"}  ${n}${d ? `  (${d})` : ""}`);
 const timings = [];
@@ -79,13 +83,21 @@ async function codeFor(email) {
   return null;
 }
 async function signUp(p, email) {
+  // Every test sign-up comes from 127.0.0.1: clear the app's LOCAL rate-limit buckets.
+  sql("delete from public.rate_limit_buckets");
   await p.locator("#fullName").fill("Jordan Lee");
   await p.locator("#email").fill(email);
   await p.locator("#password").fill(`Tq-${randomBytes(9).toString("base64url")}-x7`);
   await p.locator(`[role=checkbox][aria-labelledby="agreedToTerms-label"]`).click();
   await p.locator(`[role=checkbox][aria-labelledby="agreedToVendorAgreement-label"]`).click();
   await p.locator('form button[type="submit"]').last().click();
-  await p.locator("#signup-code").waitFor({ timeout: 20000 });
+  try {
+    await p.locator("#signup-code").waitFor({ timeout: 20000 });
+  } catch (e) {
+    await p.screenshot({ path: `${out}/error-signup-${email.split("@")[0]}.png`, fullPage: true });
+    const alert = await p.locator('[role="alert"]').allInnerTexts().catch(() => []);
+    throw new Error(`sign-up stalled at ${p.url()}; alerts: ${alert.join(" / ") || "none"}`);
+  }
   const code = await codeFor(email);
   await p.locator("#signup-code").fill(code ?? "000000");
   await p.locator('form:has(#signup-code) button[type="submit"]').click();
@@ -93,7 +105,20 @@ async function signUp(p, email) {
   await p.waitForLoadState("networkidle");
   return !!code;
 }
+let tourSkips = 0;
+// FRICTION (reported): the 7-step dashboard tour opens over the claim and save
+// pages for signed-in vendors without a listing. A person taps Skip; so do we,
+// and we count it.
+async function skipTour(p) {
+  const skip = p.getByRole("button", { name: /^Skip$/ });
+  if (await skip.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await skip.click();
+    tourSkips++;
+    await p.waitForTimeout(300);
+  }
+}
 async function fillSave(p) {
+  await skipTour(p);
   await p.locator("#save-abn").fill("53 004 085 616");
   await p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
 }
@@ -137,7 +162,7 @@ for (const name of Object.keys(DEVICES)) {
   await p.waitForURL("**/become-a-vendor/start**", { timeout: 15000 });
   await p.waitForLoadState("networkidle");
   await p.screenshot({ path: `${out}/${name}-2-review.png` });
-  await p.getByRole("link", { name: /Save my listing/ }).first().click();
+  await p.locator("a", { hasText: "Save my listing" }).first().click();
   await p.waitForURL("**/signup**", { timeout: 15000 });
   await p.screenshot({ path: `${out}/${name}-3-signup.png` });
   const tAuth = Date.now();
@@ -161,7 +186,7 @@ for (const name of Object.keys(DEVICES)) {
   const tCode = Date.now();
   await p.locator("#ownership-code").fill(`ev-${row[1].toLowerCase()}`);
   await p.getByRole("button", { name: "Confirm" }).click();
-  await p.getByText(/Confirmed/).first().waitFor({ timeout: 10000 }).catch(() => {});
+  await p.getByText(/ownership confirmed|Confirmed\./i).first().waitFor({ timeout: 10000 }).catch(() => {});
   marks.code = Date.now() - tCode;
   ok(`${name}: typing the code confirms ownership`, sql(`select ownership_verified_at is not null from public.vendor_listing_drafts where id='${d.id}'`) === "t");
   await p.screenshot({ path: `${out}/${name}-6-confirmed.png` });
@@ -203,7 +228,7 @@ for (const name of Object.keys(DEVICES)) {
 }
 
 // a2) Wrong codes: 5 tries then locked, even for the right code.
-{
+try { // scenario a2
   const d = prepare(`QA Lock ${run}`);
   const L = await device("android-chrome");
   await go(L.p, `/become-a-vendor/claim/${d.token}`);
@@ -223,10 +248,13 @@ for (const name of Object.keys(DEVICES)) {
   ok("Five wrong codes lock the check", (await L.p.getByText(/Too many tries/).count()) > 0 && sql(`select ownership_attempts from public.vendor_listing_drafts where id='${d.id}'`) === "5");
   await L.p.screenshot({ path: `${out}/fail-a2-locked.png` });
   await L.ctx.close();
+} catch (e) {
+  ok("scenario a2 completed", false, String(e.message).split("\n")[0]);
+  for (const ctx of (browsers.chromium?.contexts() ?? [])) for (const pg of ctx.pages()) await pg.screenshot({ path: `${out}/error-a2.png` }).catch(() => {});
 }
 
 // b) Link replaced (admin issued a new one) after it was opened: saving refuses.
-{
+try { // scenario b
   const d = prepare(`QA Replaced ${run}`);
   const R = await device("iphone-safari");
   await go(R.p, `/become-a-vendor/claim/${d.token}`);
@@ -240,10 +268,13 @@ for (const name of Object.keys(DEVICES)) {
   ok("Replaced link stops working mid-flow", blocked && sql(`select claimed_at is null from public.vendor_listing_drafts where id='${d.id}'`) === "t");
   await R.p.screenshot({ path: `${out}/fail-b-replaced.png` });
   await R.ctx.close();
+} catch (e) {
+  ok("scenario b completed", false, String(e.message).split("\n")[0]);
+  for (const ctx of (browsers.chromium?.contexts() ?? [])) for (const pg of ctx.pages()) await pg.screenshot({ path: `${out}/error-b.png` }).catch(() => {});
 }
 
 // c) Network drops on Save, then the vendor taps Save again: one listing, linked.
-{
+try { // scenario c
   const d = prepare(`QA Offline ${run}`);
   const N = await device("android-chrome");
   const email = `claim-offline-${run}@example.test`;
@@ -258,15 +289,24 @@ for (const name of Object.keys(DEVICES)) {
   await N.p.getByRole("button", { name: /Save my listing/ }).click();
   await N.p.waitForTimeout(1500);
   await N.ctx.setOffline(false);
-  await N.p.getByRole("button", { name: /Save my listing/ }).click();
+  await N.p.screenshot({ path: `${out}/fail-c-after-offline.png` });
+  const retry = N.p.getByRole("button", { name: /Save my listing/ });
+  const canRetry = await retry.isEnabled({ timeout: 3000 }).catch(() => false);
+  ok("After a failed save (offline), the form stays with a retry message", (await N.p.getByText(/tap Save again/).count()) > 0);
+  ok("After a failed save (offline), Save can be tapped again", canRetry, canRetry ? "" : `button: ${await N.p.locator("form button[type=submit]").last().innerText().catch(() => "missing")}`);
+  if (canRetry) await retry.click();
+  else await N.p.reload({ waitUntil: "networkidle" }), await fillSave(N.p), await N.p.getByRole("button", { name: /Save my listing/ }).click();
   await N.p.waitForURL("**/vendor-dashboard/finish", { timeout: 25000 }).catch(() => {});
   const r = sql(`select count(*), bool_and(d.provider_id = sp.id) from public.service_providers sp join public.vendor_listing_drafts d on d.claimed_by = sp.owner_user_id where d.id='${d.id}'`).split("|");
   ok("Offline then retry: exactly one listing, linked to the claim", r[0] === "1" && r[1] === "t" && N.p.url().includes("/vendor-dashboard/finish"), r.join("|"));
   await N.ctx.close();
+} catch (e) {
+  ok("scenario c completed", false, String(e.message).split("\n")[0]);
+  for (const ctx of (browsers.chromium?.contexts() ?? [])) for (const pg of ctx.pages()) await pg.screenshot({ path: `${out}/error-c.png` }).catch(() => {});
 }
 
 // d) Existing account with the owner's email: signs in, claims, verified at once (email the owner gave us).
-{
+try { // scenario d
   const email = `claim-existing-${run}@example.test`;
   const E = await device("iphone-safari");
   await go(E.p, "/signup?role=vendor");
@@ -274,9 +314,10 @@ for (const name of Object.keys(DEVICES)) {
   const d = prepare(`QA Existing ${run}`, email);
   const t0 = Date.now();
   await go(E.p, `/become-a-vendor/claim/${d.token}`);
+  await skipTour(E.p);
   await E.p.getByRole("button", { name: /Review and edit my listing/ }).click();
   await E.p.waitForURL("**/become-a-vendor/start**");
-  await E.p.getByRole("link", { name: /Save my listing/ }).first().click();
+  await E.p.locator("a", { hasText: "Save my listing" }).first().click();
   await E.p.waitForURL("**/become-a-vendor/save", { timeout: 15000 }).catch(() => {});
   await fillSave(E.p);
   await E.p.getByRole("button", { name: /Save my listing/ }).click();
@@ -287,15 +328,26 @@ for (const name of Object.keys(DEVICES)) {
   ok("No code step for an email-matched claim", (await E.p.locator("#ownership-code").count()) === 0);
   await E.p.screenshot({ path: `${out}/existing-account-finish.png`, fullPage: true });
   await E.ctx.close();
+} catch (e) {
+  ok("scenario d completed", false, String(e.message).split("\n")[0]);
+  for (const ctx of (browsers.chromium?.contexts() ?? [])) for (const pg of ctx.pages()) await pg.screenshot({ path: `${out}/error-d.png` }).catch(() => {});
 }
 
 // e) Existing self-serve journey unaffected: an ordinary listing can still be approved.
-{
+try { // scenario e
   const u = sql(`select id from auth.users where email like 'claim-iphone-safari-${run}%'`);
-  const other = sql(`insert into public.service_providers (owner_user_id, name, status, is_demo) values (gen_random_uuid(), 'QA Unrelated ${run}', 'pending_review', true) returning id`);
-  sql(`update public.service_providers set status='approved' where id='${other}'`);
-  ok("Listings with no prepared-draft claim approve as before", sql(`select status from public.service_providers where id='${other}'`) === "approved");
+  // A listing with no PREPARED-draft claim (self-serve claims never block) approves as before.
+  // In a rolled-back transaction, marked as a sample so the separate photo gate doesn't apply.
+  const other = sql(`select id from public.service_providers sp where not exists (select 1 from public.vendor_listing_drafts d where d.origin='assisted' and (d.provider_id = sp.id or d.claimed_by = sp.owner_user_id)) limit 1`);
+  const after = sql(`begin; update public.service_providers set is_demo=true, status='pending_review' where id='${other}'; update public.service_providers set status='approved' where id='${other}'; select status from public.service_providers where id='${other}'; rollback;`)
+    .split("\n")
+    .filter((l) => l && !/^(BEGIN|ROLLBACK|UPDATE)/.test(l))
+    .pop();
+  ok("Listings with no prepared-draft claim approve as before", !!other && after === "approved", `${other} → ${after}`);
   ok("Audit log recorded the journey", Number(sql(`select count(*) from public.vendor_listing_draft_events e join public.vendor_listing_drafts d on d.id = e.draft_id where d.claimed_by = '${u}'`)) >= 3);
+} catch (e) {
+  ok("scenario e completed", false, String(e.message).split("\n")[0]);
+  for (const ctx of (browsers.chromium?.contexts() ?? [])) for (const pg of ctx.pages()) await pg.screenshot({ path: `${out}/error-e.png` }).catch(() => {});
 }
 
 for (const b of Object.values(browsers)) await b.close();
@@ -303,4 +355,5 @@ writeFileSync(`${out}/timings.json`, JSON.stringify(timings, null, 2));
 console.log(results.join("\n"));
 console.log("\nTimings (ms):");
 console.table(timings);
+console.log(`Tour sheet had to be skipped ${tourSkips} times`);
 console.log(`\n${results.filter((r) => r.startsWith("PASS")).length} passed, ${results.filter((r) => r.startsWith("FAIL")).length} failed`);

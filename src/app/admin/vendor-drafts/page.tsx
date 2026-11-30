@@ -176,6 +176,7 @@ export default async function AdminVendorDraftsPage() {
                     businessName={name}
                     code={r.ownership_code}
                     codeSentAt={r.ownership_code_sent_at}
+                    locked={r.ownership_attempts >= 5}
                   />
                 </li>
               );

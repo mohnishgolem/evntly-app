@@ -187,7 +187,7 @@ const verifySchema = z.object({
   channel: z
     .string()
     .trim()
-    .min(5, "Say where you checked (e.g. 'hello@studio.com.au is on studio.com.au/contact').")
+    .min(5, "Say how you confirmed it (e.g. 'hello@studio.com.au is on studio.com.au/contact' or 'confirmed in IG thread with @studio').")
     .max(500),
 });
 
@@ -204,17 +204,20 @@ export async function adminVerifyOwnership(input: { id: string; channel: string 
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  const { data, error } = await db
-    .from("vendor_listing_drafts")
-    .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
-    .eq("id", parsed.data.id)
-    .eq("origin", "assisted")
-    .eq("ownership_method", "email_review")
-    .not("claimed_at", "is", null)
-    .is("ownership_verified_at", null)
-    .is("ownership_rejected_at", null)
-    .select("id");
-  if (error || !data?.length) return { error: "This claim isn't waiting for an email check." };
+  const pending = () =>
+    db
+      .from("vendor_listing_drafts")
+      .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
+      .eq("id", parsed.data.id)
+      .eq("origin", "assisted")
+      .not("claimed_at", "is", null)
+      .is("ownership_verified_at", null)
+      .is("ownership_rejected_at", null);
+  // email_review: always an admin check. channel_code: only once the claimant
+  // is locked out after 5 wrong codes, confirmed in the business's own thread.
+  const { data: a } = await pending().eq("ownership_method", "email_review").select("id");
+  const { data: b } = a?.length ? { data: a } : await pending().eq("ownership_method", "channel_code").gte("ownership_attempts", 5).select("id");
+  if (!b?.length) return { error: "This claim isn't waiting for an admin check." };
   await logDraftEvent(parsed.data.id, "ownership_verified", session.user.id, parsed.data.channel);
   revalidatePath(PATH);
   return { success: true };

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,8 +31,21 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
         e.preventDefault();
         setError(null);
         start(async () => {
-          const res = await saveDraftAsListing({ abn, gstRegistered: gst, acceptedVendorAgreement: agreed, phone, photoHelp });
-          if (res?.error) setError(res.error);
+          try {
+            const res = await saveDraftAsListing({ abn, gstRegistered: gst, acceptedVendorAgreement: agreed, phone, photoHelp });
+            if (res?.error) setError(res.error);
+          } catch (err) {
+            // Redirects (saved → finish page) are Next.js internals: let them through.
+            unstable_rethrow(err);
+            // Dropped connection or server error: keep the form, let them try again.
+            // Saving is safe to repeat: a retry resumes the same claim and never
+            // makes a second listing.
+            setError(
+              typeof navigator !== "undefined" && !navigator.onLine
+                ? "You're offline. Your answers are still here: tap Save again once you're connected."
+                : "We couldn't save just now. Your answers are still here: tap Save again."
+            );
+          }
         });
       }}
     >

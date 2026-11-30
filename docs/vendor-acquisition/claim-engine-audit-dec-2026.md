@@ -126,13 +126,46 @@ Not planned: bulk collection from Google Maps, Instagram or Facebook, or automat
 
 **Cost per live vendor** = (ad spend + API spend + admin hours × rate) / newly live genuine listings. `acquisition_spend` already records spend by channel; R6/R7 adds the listing side.
 
-## 5. Test and security report
+## 5. Test and security report (updated 1 Dec)
+
+### Design after two independent reviews
+
+- **The database owns every claim step.** `prepare_assisted_draft` (advisory lock and unique indexes on business name, normalised Instagram handle and prospect; refuses listed businesses and do-not-contact), `reserve_listing_draft` (row lock, single use, bound to the current link, one open claim per account, idempotent retries), a listing-link trigger in the listing's own transaction, `verify_ownership_code` (5 tries, then locked), and a 2-hour stale-claim sweeper. The app never releases a claim.
+- **Ownership is never assumed from a link.** Only an email the owner *gave us* verifies on its own. A published email needs an admin check. Otherwise Evntly sends a code **into the business's own Instagram/Facebook thread or website email** (the admin pastes a prepared message; nothing is sent automatically), and the claimant types it in. The claimant never sees the code.
+- **Prepared details are frozen.** Email, its source, prospect, permission and a snapshot of the prepared business identity can't change. The admin's check uses the snapshot, not the claimant's edits.
+- **The approval gate** (trigger) covers inserts, status changes and owner changes, by listing or by claimant. Claimed prepared drafts can't be deleted or rewritten, and ownership decisions are one-way.
+- **The rollback keeps the gate, the guard and the audit history**, and revokes open drafts the previous app can't handle safely.
+
+### Results
 
 | Check | Result |
 |---|---|
-| Full unit + SQL suite | 1,049 tests pass (129 files) |
-| New SQL tests (PGlite, offline) | Email-optional permission; claim needs an ownership method; single use (second claim gets 0 rows); revoked and expired can't be claimed; approval blocked until verified (by provider and by claimant); rejected stays blocked; email match and self drafts don't block; audit log and drafts denied to anon/authenticated/admin; rollback |
-| New unit tests | Cookie access rules; email match vs channel code; code alphabet; normalisation ("ev-k7 m2pq"); constant-time compare; finish-page card states |
+| Unit + PGlite SQL suites | 1,054 pass (130 files) |
+| Claim rules (PGlite) | 13 tests: prepare/duplicates/do-not-contact, frozen owner details, single use, replaced/revoked/expired links, one claim per account, code entry and lock, linking, sweeper (skips rejected and locked, no false events), guard, foreign-key cascades, approval gate, previous-app compatibility, legacy backfill, grants, rollback |
+| **Real Postgres 17, separate connections** (`EVNTLY_PG_DOCKER=1`) | 6 race scenarios, passed 3 runs out of 3: 20 simultaneous claims (exactly 1 wins); 10 simultaneous prepares (exactly 1 draft); claim vs revoke/replace/expire (never both); listing insert vs sweeper (never an unlinked listing; this found a real bug, now fixed); same user saving twice; approve vs verify |
+| **Browser, real local Supabase** (Postgres + GoTrue + PostgREST + Mailpit, production schema, no production access) | 43 of 43 checks pass: 4 devices end to end, someone else claims first, wrong codes lock, replaced link, offline then retry, existing account, approval gate, unrelated listings unaffected |
 | Typecheck, lint | Clean |
-| Not covered here | True parallel connections (PGlite is single-connection; the single-use guarantee relies on Postgres row locking under READ COMMITTED, which re-checks the WHERE clause); browser E2E on a seeded staging DB; mobile visual check of the finish-page card |
-| Independent review | `evntly-qa-security` agent: no blockers in what it could read; 4 should-fix items, all fixed (old-app compatibility, rejected claimant blocking a fresh draft, verify check-then-act, insert/owner-change path). Its guard refused `vendor-journey.ts`, `server.ts` and running tests, so claim/release was checked by the author only. **Needs a human review of `saveDraftAsListing`.** |
+
+### Measured times (system time, scripted input; `tests/e2e/real-supabase/claim-journey.mjs`)
+
+| Device profile | Open link → preview | Sign-up + email code | **Open link → listing saved** | Code entry |
+|---|---|---|---|---|
+| iPhone Safari (Chrome engine, iOS UA) | 0.8 s | 1.0 s | **4.1 s** | 0.15 s |
+| Android Chrome | 0.7 s | 0.9 s | **3.8 s** | 0.16 s |
+| Instagram in-app (iOS UA) | 0.7 s | 1.0 s | **4.4 s** | 0.17 s |
+| Facebook in-app (Android) | 0.7 s | 0.9 s | **4.6 s** | 0.14 s |
+| Existing account, owner's email | | | **1.7 s** | none needed |
+
+A person also reads and types. The prepared path asks for 5 fields (name, email, password, email code, ABN) and 2 ticks, over 5 screens (claim → review → sign up → code → save). That's the remaining gap to "under 60 seconds", and workstream B's passwordless and 3-screen PRs target it.
+
+### Found and fixed by testing
+
+- A listing insert racing the sweeper could link to a just-released claim and get past the gate (real-Postgres race). Fixed: the claim is re-checked on the row, and a listing whose claim was released during its insert is refused.
+- The guard blocked account and listing deletion through foreign-key cascades (real Postgres). Fixed.
+- A dropped network on "Save my listing" blanked the page. Fixed: the form stays and shows a retry message. Retrying is safe (exactly one listing).
+- **Open, for workstream B:** the 7-step dashboard tour opens over the claim and save pages for signed-in vendors without a listing (8 skips in one run).
+
+### Not covered
+
+- **Real iOS WebKit.** The cached WebKit build doesn't match this Playwright version, and I didn't download a new one unasked. The iOS profiles ran on Chrome with iOS user agents.
+- **Hosted staging.** The `evntly-staging` project has only 4 migrations, from September, so it needs rebuilding before it can stand in for staging. Its service-role key is also needed to run the app against it.

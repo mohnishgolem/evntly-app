@@ -320,3 +320,44 @@ it("rollback keeps the gate, guard and history; revokes drafts the old app can't
   await db.exec(`update public.service_providers set status='approved' where id='${sp}'`);
   expect(await err(db.query(`select public.verify_ownership_code('${B}', 'K7M2PQ')`))).toMatch(/does not exist/);
 });
+
+it("re-review fixes: handle normalisation, locked claims kept, no false release events, legacy backfill", { timeout: 60_000 }, async () => {
+  const { db } = await setupDb([prereqs, drafts, up]);
+  const norm = async (v: string) => (await db.query(`select public.normalize_instagram(${q(v)}) as h`)).rows[0].h;
+  expect(await norm("@Rosalia.Studio")).toBe("rosalia.studio");
+  expect(await norm("https://m.instagram.com/mtwo/?hl=en")).toBe("mtwo");
+  expect(await norm("http://instagr.am/foo")).toBe("foo");
+  expect(await norm("https://example.com/about")).toBeNull(); // other URLs never collide
+  expect(await norm("http://m.instagram.com/")).toBeNull();
+  await prepare(db, { name: "M One", ig: "https://m.instagram.com/mone" });
+  await prepare(db, { name: "M Two", ig: "https://m.instagram.com/mtwo" }); // no false duplicate
+  await prepare(db, { name: "Site One", ig: "https://one.example.com" });
+  await prepare(db, { name: "Site Two", ig: "https://two.example.com" });
+
+  // A claim locked after 5 wrong codes is never reset by the sweeper.
+  const a = await prepare(db);
+  await reserve(db, a.id, A, "alice@photo.com.au", a.token);
+  for (let i = 0; i < 5; i++) await code(db, A, "AAAAAA");
+  await ageClaim(db, a.id, "3 hours");
+  expect((await db.query(`select public.release_stale_draft_claims() as n`)).rows[0].n).toBe(0);
+  expect(await draftRow(db, a.id)).toMatchObject({ claimed_by: A, ownership_attempts: 5 });
+
+  // The listing trigger only aborts for a release during its own transaction.
+  const b = await prepare(db);
+  await reserve(db, b.id, B, "bob@dj.com.au", b.token);
+  await ageClaim(db, b.id, "3 hours");
+  expect((await db.query(`select public.release_stale_draft_claims() as n`)).rows[0].n).toBe(1);
+  await db.exec(`update public.vendor_listing_draft_events set created_at = now() - interval '5 minutes' where action = 'claim_released'`);
+  await listing(db, B); // an ordinary listing minutes later is fine
+});
+
+it("migration links legacy claims the previous app left unlinked", { timeout: 60_000 }, async () => {
+  const pre = `${prereqs}`;
+  const { db } = await setupDb([pre, drafts]);
+  const sp = (await db.query(`insert into public.service_providers (owner_user_id, name, status) values ('${A}', 'Legacy', 'draft') returning id`)).rows[0].id;
+  for (let i = 0; i < 2; i++) {
+    await db.exec(`insert into public.vendor_listing_drafts (token_hash, claimed_by, claimed_at) values ('${hash()}', '${A}', now())`);
+  }
+  await db.exec(up); // would fail on the unique open-claim index without the backfill
+  expect((await db.query(`select count(*)::int n from public.vendor_listing_drafts where claimed_by='${A}' and provider_id='${sp}'`)).rows[0].n).toBe(2);
+});

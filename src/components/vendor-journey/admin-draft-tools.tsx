@@ -269,6 +269,7 @@ export function OwnershipCheck({
   businessName,
   code,
   codeSentAt,
+  locked = false,
 }: {
   id: string;
   method: "channel_code" | "email_review";
@@ -276,6 +277,7 @@ export function OwnershipCheck({
   businessName: string;
   code?: string | null;
   codeSentAt?: string | null;
+  locked?: boolean;
 }) {
   const [channel, setChannel] = useState("");
   const [copied, setCopied] = useState(false);
@@ -285,7 +287,7 @@ export function OwnershipCheck({
   const message = code ? codeMessage(businessName, code) : "";
   return (
     <div className="mt-3 space-y-2">
-      {method === "channel_code" ? (
+      {method === "channel_code" && !locked ? (
         <>
           <p className="text-xs text-muted-foreground">
             Paste this into the thread with the business&apos;s own account above (not a new account that messages you). They type the code on their page
@@ -324,10 +326,17 @@ export function OwnershipCheck({
             start(async () => setState(await adminVerifyOwnership({ id, channel })));
           }}
         >
-          <p className="text-xs text-muted-foreground">
-            They signed in with <span className="font-medium text-foreground">{email}</span>, an address we found published. Verify only if it&apos;s on the
-            business&apos;s own website (not just a directory) and say where you checked.
-          </p>
+          {locked ? (
+            <p className="text-xs text-muted-foreground">
+              Locked after 5 wrong codes. Confirm it with the owner in the thread with the business&apos;s own account (ask them to confirm they claimed it
+              with <span className="font-medium text-foreground">{email}</span>), then verify and say how.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              They signed in with <span className="font-medium text-foreground">{email}</span>, an address we found published. Verify only if it&apos;s on
+              the business&apos;s own website (not just a directory) and say where you checked.
+            </p>
+          )}
           <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
             <Input
               aria-label="Where you checked"

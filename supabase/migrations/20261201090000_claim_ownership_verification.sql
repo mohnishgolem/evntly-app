@@ -77,7 +77,13 @@ language sql
 immutable
 set search_path to ''
 as $$
-  select nullif(lower(regexp_replace(regexp_replace(btrim(coalesce(v, '')), '^(https?://)?(www\.)?instagram\.com/', '', 'i'), '^@|[/?#].*$', '', 'g')), '');
+  -- Null unless what's left is a real handle (so other URLs never collide).
+  select h from (
+    select lower(regexp_replace(
+      regexp_replace(btrim(coalesce(v, '')), '^(https?://)?((www|m)\.)?(instagram\.com|instagr\.am)/', '', 'i'),
+      '^@|[/?#].*$', '', 'g')) as h
+  ) x
+  where h ~ '^[a-z0-9._]{1,30}$';
 $$;
 
 -- Existing prepared drafts were made with "the email the owner wants to use".
@@ -122,7 +128,12 @@ create unique index if not exists vendor_listing_drafts_open_prospect_uq
   where origin = 'assisted' and claimed_at is null and revoked_at is null and prospect_id is not null;
 create index if not exists vendor_listing_drafts_provider_idx on public.vendor_listing_drafts (provider_id) where provider_id is not null;
 create index if not exists vendor_listing_drafts_claimed_by_idx on public.vendor_listing_drafts (claimed_by) where claimed_by is not null;
--- One open (not yet listed) claim per account.
+-- One open (not yet listed) claim per account. The previous app could leave a
+-- claim unlinked when it couldn't read the new listing back: link those first.
+update public.vendor_listing_drafts d
+set provider_id = (select sp.id from public.service_providers sp where sp.owner_user_id = d.claimed_by order by sp.created_at limit 1)
+where d.claimed_at is not null and d.provider_id is null
+  and exists (select 1 from public.service_providers sp where sp.owner_user_id = d.claimed_by);
 create unique index if not exists vendor_listing_drafts_one_open_claim_uq
   on public.vendor_listing_drafts (claimed_by) where claimed_at is not null and provider_id is null;
 create index if not exists vendor_listing_drafts_ownership_pending_idx on public.vendor_listing_drafts (claimed_at)
@@ -281,11 +292,14 @@ begin
   if d is not null then
     insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action) values (d, new.owner_user_id, 'listing_linked');
   elsif exists (
-    -- This account's claim was released by the sweeper moments ago, while
-    -- this listing was being created: refuse, so it can't exist unlinked.
+    -- This account's claim was released by the sweeper while this listing
+    -- was being created: refuse, so it can't exist unlinked.
     select 1 from public.vendor_listing_draft_events e
     where e.action = 'claim_released' and e.note = 'stale reservation: claimant ' || new.owner_user_id::text
-      and e.created_at > now() - interval '10 minutes'
+      -- Released while this transaction was running. The sweeper's own
+      -- transaction may have started a moment before ours (its timestamp is
+      -- its start), so allow a minute; older releases don't block anything.
+      and e.created_at >= transaction_timestamp() - interval '1 minute'
   ) then
     raise exception 'Your claim on this listing expired while saving. Open the link again to continue.' using errcode = 'P0001';
   end if;
@@ -463,6 +477,7 @@ begin
   for r in
     select d.id, d.claimed_by from public.vendor_listing_drafts d
     where d.claimed_at is not null and d.provider_id is null and d.ownership_rejected_at is null
+      and d.ownership_attempts < 5 -- locked for an admin: never reset by the sweeper
       and d.claimed_at < now() - interval '2 hours'
       and not exists (select 1 from public.service_providers sp where sp.owner_user_id = d.claimed_by)
   loop
@@ -470,7 +485,8 @@ begin
       update public.vendor_listing_drafts
       set claimed_by = null, claimed_at = null, ownership_method = null, ownership_code = null, ownership_verified_at = null,
           ownership_verified_by = null, ownership_note = null, ownership_attempts = 0, ownership_code_sent_at = null, updated_at = now()
-      where id = r.id and provider_id is null;
+      where id = r.id and provider_id is null and claimed_by = r.claimed_by;
+      if not found then continue; end if; -- linked while we waited: not released
       insert into public.vendor_listing_draft_events (draft_id, action, note)
       values (r.id, 'claim_released', 'stale reservation: claimant ' || r.claimed_by::text);
       n := n + 1;
