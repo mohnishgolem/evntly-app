@@ -12,6 +12,7 @@ import { FINISH_PATH } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
 import { claimSaveBeforeAbn } from "@/lib/vendor-journey/paths";
+import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { assistListing } from "@/lib/vendor-journey/assist";
 import { isValidAbn } from "@/lib/abn";
 import { businessEmailVerifyEnabled, EMAIL_CODE_PATTERN, hashEmailCode, maskEmail, newEmailCode } from "@/lib/vendor-journey/business-email";
@@ -19,11 +20,9 @@ import { normaliseCode, newOwnershipCode, OWNERSHIP_CODE_PATTERN } from "@/lib/v
 import { approvedPackages, instagramHandle, parseDraft, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
   clearDraftCookie,
-  draftByToken,
   draftExpiry,
   draftFromCookie,
   draftsDb,
-  logDraftEvent,
   newDraftToken,
   pendingDraftFor,
   resumePath,
@@ -142,15 +141,8 @@ export async function suggestListingCopy(input: unknown, notes: string) {
 
 /** Claim link from our team: open the prepared draft on this browser. */
 export async function openClaimLink(token: string) {
-  const found = await draftByToken(token);
-  if (!found || found.row.origin !== "assisted") redirect("/become-a-vendor?link=expired");
-  const db = draftsDb();
-  if (db && !found.row.claim_opened_at) {
-    await db.from("vendor_listing_drafts").update({ claim_opened_at: new Date().toISOString() }).eq("id", found.row.id);
-  }
-  if (!found.row.claim_opened_at) await logDraftEvent(found.row.id, "link_opened", null);
-  await setDraftCookie(token);
-  await recordFunnelEvent("claim_link_opened", { source: null });
+  // Same bookkeeping as the three-screen claim's confirmClaimLink.
+  if (!(await markClaimLinkOpened(token))) redirect("/become-a-vendor?link=expired");
   redirect("/become-a-vendor/start?review=1");
 }
 
