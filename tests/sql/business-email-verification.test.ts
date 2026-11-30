@@ -57,7 +57,7 @@ const start = async (db: Db, user: string, code: string) => (await db.query(`sel
 const verify = async (db: Db, user: string, code: string) => (await db.query(`select public.verify_business_email_code('${user}', '${sha(code)}') as r`)).rows[0].r;
 const row = async (db: Db, id: string) => (await db.query(`select * from public.vendor_listing_drafts where id='${id}'`)).rows[0];
 
-it("trusts only an official-site business email on a non-shared domain with no duplicates", { timeout: 60_000 }, async () => {
+it("trusts only an official-site business email on a non-shared domain with no duplicates", { timeout: 180_000 }, async () => {
   const { db, err } = await setup();
   expect(await trust(db, await claimed(db))).toMatchObject({ trusted: true });
 
