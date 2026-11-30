@@ -87,6 +87,12 @@ export default async function FinishListingPage() {
             <p className="mt-0.5 text-sm text-muted-foreground">
               It&apos;s private until you submit it and we approve it. {left > 0 ? `${left} thing${left === 1 ? "" : "s"} left on the checklist below.` : "Everything's done: submit it below."}
             </p>
+            {claim?.ownership_method === "channel_code" && !claim.ownership_verified_at && (
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                One more thing from us: we&apos;ll send a short code to your business&apos;s Instagram or Facebook chat. When it arrives, type it in the box below.
+                You don&apos;t need to wait for it to keep going.
+              </p>
+            )}
           </div>
         </div>
       )}

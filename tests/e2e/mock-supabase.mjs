@@ -254,6 +254,11 @@ http
       user.last_sign_in_at = new Date().toISOString();
       return send(200, sessionFor(user));
     }
+    // Stands in for Sai pasting the prepared message into the business's own thread.
+    if (url.pathname === "/__qa/ownership-code") {
+      const d = (store.vendor_listing_drafts ?? []).find((x) => x.id === url.searchParams.get("draft") || x.data?.businessName === url.searchParams.get("name"));
+      return send(200, { code: d?.ownership_code ?? null });
+    }
     if (url.pathname === "/__qa/otp") return send(200, { code: OTP.get(String(url.searchParams.get("email") ?? "").toLowerCase()) ?? null });
     if (url.pathname === "/auth/v1/logout") return send(204);
     if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [] });
@@ -310,6 +315,16 @@ http
         return send(200, [{ status: "claimed", ownership_method: method, ownership_code: d.ownership_code, provider_id: null }]);
       }
       if (name === "release_listing_draft") return send(200, null);
+      if (name === "verify_ownership_code") {
+        const a = (await readBody(req)) ?? {};
+        const d = (store.vendor_listing_drafts ?? []).find((x) => x.claimed_by === a.p_user_id && x.ownership_method === "channel_code" && !x.ownership_verified_at);
+        if (!d) return send(200, "none");
+        d.code_tries = (d.code_tries ?? 0) + 1;
+        if (d.code_tries > 5) return send(200, "locked");
+        if (d.ownership_code !== a.p_code) return send(200, "mismatch");
+        d.ownership_verified_at = new Date().toISOString();
+        return send(200, "verified");
+      }
       const fn = RPC[name];
       const data = fn ? fn() : [];
       return send(200, Array.isArray(data) ? query(data, url.searchParams) : data);

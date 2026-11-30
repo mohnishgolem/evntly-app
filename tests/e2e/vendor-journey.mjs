@@ -121,13 +121,23 @@ async function timeClaim(profile) {
   mark("listing_saved"); screens++;
   await shot(p, `${profile.name}-6-saved`);
   const savedBanner = (await p.getByText(/is saved$/).count()) > 0;
-  const copyButton = (await p.getByRole("button", { name: /Copy code/ }).count()) > 0;
+  // The vendor never sees the ownership code: it is sent to the business's own
+  // channel and typed here. Simulate the message arriving, then type it.
+  const codeBox = (await p.locator("#ownership-code").count()) > 0;
+  const codeShown = /EV-[A-HJ-NP-Z2-9]{6}/.test(await p.locator("main, body").first().innerText());
+  let codeConfirmed = false;
+  if (codeBox) {
+    const { code: ownership } = await (await fetch(`${MOCK}/__qa/ownership-code?name=${encodeURIComponent(`QA Harbour Studio ${tag}`)}`)).json();
+    await p.locator("#ownership-code").fill(`EV-${ownership}`);
+    await p.getByRole("button", { name: "Confirm" }).click();
+    codeConfirmed = await p.getByText(/Confirmed\. Thanks|Business ownership confirmed/).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+  }
   const abnStep = (await p.locator("#finish-abn").count()) > 0;
   await shot(p, `${profile.name}-7-finish-full`, true);
   const drafts = await table("vendor_listing_drafts");
   const claimed = drafts.find((d) => d.data?.businessName === `QA Harbour Studio ${tag}`);
   await ctx.close();
-  return { profile: profile.name, flow: threeScreens ? "3-screen" : "builder", ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null, saved_banner: savedBanner, copy_code: copyButton, abn_on_finish: abnStep };
+  return { profile: profile.name, flow: threeScreens ? "3-screen" : "builder", ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null, saved_banner: savedBanner, code_box: codeBox, code_hidden: !codeShown, code_confirmed: codeConfirmed, abn_on_finish: abnStep };
 }
 if (process.argv.includes("--timing")) {
   const { mkdirSync, writeFileSync } = await import("node:fs");
