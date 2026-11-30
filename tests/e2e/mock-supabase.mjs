@@ -332,7 +332,7 @@ http
       if (req.method === "POST" && u) {
         const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), owner_user_id: u.id, ...(Array.isArray(body) ? body[0] : body), status: "draft" };
         own.push(row);
-        // The claim link trigger (20261201090000): the claimed draft points at the new listing.
+        // The claim link trigger (20261201100000): the claimed draft points at the new listing.
         const d = (store.vendor_listing_drafts ?? []).find((x) => x.claimed_by === u.id && !x.provider_id);
         if (d) d.provider_id = row.id;
         return send(201);
@@ -356,7 +356,7 @@ http
     if (url.pathname.startsWith("/rest/v1/rpc/")) {
       const name = url.pathname.slice("/rest/v1/rpc/".length);
       // Vendor claim QA: each account's own listings, and the claim RPCs from
-      // migration 20261201090000 (same statuses, no concurrency).
+      // migration 20261201100000 (same statuses, no concurrency).
       if (name === "my_service_providers") {
         const u = bearerUser(req);
         const own = (store.own_listings ??= []).filter((l) => u && l.owner_user_id === u.id);

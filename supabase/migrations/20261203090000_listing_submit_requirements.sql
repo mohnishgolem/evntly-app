@@ -14,7 +14,7 @@
 -- 4. Approval gate: no listing becomes 'approved' without a valid ABN and
 --    the owner's current Vendor Service Agreement. It sits beside, and does
 --    not replace, the completeness gate (20261119090000) and the claim
---    ownership gate (enforce_claim_ownership_on_approval, 20261201090000).
+--    ownership gate (enforce_claim_ownership_on_approval, 20261201100000).
 --    Checked when a listing becomes approved (insert or status change), or
 --    an approved listing's owner or ABN changes (an ABN can't be removed
 --    from a live listing). Other updates to live listings are untouched.

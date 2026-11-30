@@ -13,7 +13,7 @@ applied anywhere.
 | `SINGLE_VENDOR_ENTRY` | B3 | B2 on (recommended) | `/vendor-signup`, vendor sign-up and founding CTAs lead to the builder |
 | `CLAIM_THREE_SCREENS` | B4 | `PASSWORDLESS_VENDOR_SIGNIN=on` | claim link: "Looks right: save it as mine" → sign in → confirm & save; step indicator |
 | `CLAIM_SAVE_BEFORE_ABN` | B4 | migration `20261203090000_listing_submit_requirements` | listing saved without ABN; ABN on the finish page; submit/approval gated |
-| `CLAIM_BUSINESS_EMAIL_VERIFY` | #109 (78aec47, not workstream B) | migrations `20261201090000` and `20261205090000` | business-domain email verification of ownership (see #109) |
+| `CLAIM_BUSINESS_EMAIL_VERIFY` | #109 (78aec47, not workstream B) | migrations `20261201100000` and `20261205090000` | business-domain email verification of ownership (see #109) |
 
 Always on (no flag): listing saves geocode the suburb after the response
 (behaviour on failure unchanged); bug fixes and guards that can't change an existing
@@ -24,7 +24,7 @@ without an ABN (none can exist while `CLAIM_SAVE_BEFORE_ABN` is off).
 
 ## Order and checks
 
-0. **#109 merged and its migration `20261201090000` applied** (both new
+0. **#109 merged and its migration `20261201100000` applied** (both new
    migrations build on its columns and gates).
 
 1. **Apply `20261202090000_claim_funnel_events`.** Verify:
@@ -68,7 +68,7 @@ without an ABN (none can exist while `CLAIM_SAVE_BEFORE_ABN` is off).
    Then set `CLAIM_SAVE_BEFORE_ABN=on`.
 
 7. **`CLAIM_BUSINESS_EMAIL_VERIFY`** (from #109, listed here so the order is
-   in one place). Needs `20261201090000` and `20261205090000` applied. Verify:
+   in one place). Needs `20261201100000` and `20261205090000` applied. Verify:
    ```sql
    select to_regproc('public.business_email_trust') is not null as ok;   -- true
    ```
