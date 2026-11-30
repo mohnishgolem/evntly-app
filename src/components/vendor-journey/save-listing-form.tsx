@@ -21,7 +21,9 @@ export function SaveListingForm({ assisted, deferAbn = false }: { assisted: bool
   const [gst, setGst] = useState(false);
   const [phone, setPhone] = useState("");
   const [agreed, setAgreed] = useState(false);
-  const [photoHelp, setPhotoHelp] = useState(assisted);
+  // Unticked by default: it says they SENT us photos and that they are their own
+  // work, so only the owner can tick it (it was pre-ticked before 1 Dec 2026).
+  const [photoHelp, setPhotoHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const abnOk = isValidAbn(abn);
