@@ -53,3 +53,16 @@ describe("journey paths", () => {
     expect(passwordlessVendorSignIn({ PASSWORDLESS_VENDOR_SIGNIN: "on" } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
 });
+
+describe("one vendor entry point", () => {
+  it("leads to the builder keeping only clean link tags", async () => {
+    const { builderPath, tagsFromNext, singleVendorEntry } = await import("@/lib/vendor-journey/paths");
+    expect(builderPath(null)).toBe("/become-a-vendor/start");
+    expect(builderPath({ src: "meta_ads", utm_content: "b_dj", evil: "x" })).toBe("/become-a-vendor/start?src=meta_ads&utm_content=b_dj");
+    expect(builderPath({ src: "<script>", ref: ["ABC123", "x"] })).toBe("/become-a-vendor/start?ref=ABC123");
+    expect(builderPath(tagsFromNext("/founding-vendors/claim?src=instagram_dm&claim=1"))).toBe("/become-a-vendor/start?src=instagram_dm");
+    expect(tagsFromNext(undefined)).toBeNull();
+    expect(singleVendorEntry({} as unknown as NodeJS.ProcessEnv)).toBe(true);
+    expect(singleVendorEntry({ SINGLE_VENDOR_ENTRY: "off" } as unknown as NodeJS.ProcessEnv)).toBe(false);
+  });
+});

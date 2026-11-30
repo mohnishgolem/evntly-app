@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { hashInviteToken, looksLikeInviteToken } from "@/lib/founding/tokens";
 import { campaignFromParams, CLAIM_PATH, FOUNDING_PATH, referralFromParams, sourceFromParams, wantsAutoClaim, withAutoClaim, type FoundingSource } from "@/lib/founding/sources";
 import { MIN_PHOTOS } from "@/lib/profile-completeness";
+import { builderPath, singleVendorEntry, tagsFromNext } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = {
   title: "Claim your founding vendor place",
@@ -120,7 +121,12 @@ function SignedOut({
       <InviteNotice state={inviteState} invitee={invitee} signedIn={false} />
       {full && <FullNotice />}
       <div className="grid gap-2">
-        <Button size="lg" nativeButton={false} render={<Link href={`/signup?role=vendor&next=${next}`}>Create my free vendor account</Link>} />
+        {singleVendorEntry() && !inviteState ? (
+          // One way in: build the listing first, sign in when saving it.
+          <Button size="lg" nativeButton={false} render={<Link href={builderPath(tagsFromNext(returnPath))}>Start my free listing</Link>} />
+        ) : (
+          <Button size="lg" nativeButton={false} render={<Link href={`/signup?role=vendor&next=${next}`}>Create my free vendor account</Link>} />
+        )}
         <Button size="lg" variant="outline" nativeButton={false} render={<Link href={`/login?next=${next}`}>I already have an Evntly account</Link>} />
       </div>
       <p className="mt-4 text-sm text-muted-foreground">

@@ -331,6 +331,15 @@ for (const path of ["/", "/founding-vendors", "/vendor-signup", "/explore", "/pl
   const s = await go(regress.p, path);
   ok(`Existing page still loads: ${path}`, s === 200, String(s));
 }
+// One vendor entry point: old addresses lead to the builder, keeping their source tags.
+await go(regress.p, "/vendor-signup?src=instagram_dm");
+ok("/vendor-signup (signed out) leads to the builder with its source", regress.p.url().endsWith("/become-a-vendor/start?src=instagram_dm"), regress.p.url());
+await go(regress.p, `/signup?role=vendor&next=${encodeURIComponent("/founding-vendors/claim?src=meta_ads&claim=1")}`);
+ok("Vendor sign-up form leads to the builder (founding source kept)", regress.p.url().endsWith("/become-a-vendor/start?src=meta_ads"), regress.p.url());
+await go(regress.p, "/signup");
+ok("Customer sign-up is unchanged", regress.p.url().endsWith("/signup"));
+await go(regress.p, "/founding-vendors?src=meta_ads");
+ok("Founding CTA starts the builder", (await regress.p.locator('a[href^="/become-a-vendor/start?src=meta_ads"]').count()) > 0);
 ok("No page errors", errors.length === 0, errors.join(" | "));
 await b.close();
 console.log(results.join("\n"));

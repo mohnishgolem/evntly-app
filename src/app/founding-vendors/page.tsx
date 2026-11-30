@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { builderPath, singleVendorEntry } from "@/lib/vendor-journey/paths";
 import { Award, CalendarCheck, Camera, Check, FileText, MessageCircle, Search, Store, Users, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FoundingBadge } from "@/components/founding-badge";
@@ -151,7 +152,13 @@ export default async function FoundingVendorsPage({
   // Signed-out visitors go straight to the vendor sign-up form (it returns to
   // the claim page afterwards); the claim page in between was an extra tap
   // that most ad visitors never got past. Signed-in visitors claim directly.
-  const claimHref = session ? claimPage : `/signup?role=vendor&next=${encodeURIComponent(withAutoClaim(claimPage))}`;
+  // With one vendor entry point they start the listing builder instead
+  // (source kept; the founding place is claimed when the listing is saved).
+  const claimHref = session
+    ? claimPage
+    : singleVendorEntry()
+      ? builderPath(claimQuery)
+      : `/signup?role=vendor&next=${encodeURIComponent(withAutoClaim(claimPage))}`;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
