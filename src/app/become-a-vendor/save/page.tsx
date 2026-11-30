@@ -9,7 +9,7 @@ import { draftFromCookie, pendingDraftFor } from "@/lib/vendor-journey/server";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { signOutToClaim } from "@/lib/actions/claim-flow";
 import { readyToSave } from "@/lib/vendor-journey/draft";
-import { claimSaveBeforeAbn, lockedEmailHint, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimSaveBeforeAbn, claimThreeScreens, lockedEmailHint, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = { title: "Save your listing", robots: { index: false, follow: false } };
 
@@ -81,7 +81,7 @@ export default async function SaveListingPage() {
         <div className="min-w-0">
           {abnLater ? (
             <>
-              <ClaimSteps current={3} />
+              {claimThreeScreens() && <ClaimSteps current={3} />}
               <h1 className="text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Confirm and save</h1>
               <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
                 It stays private. Next you&apos;ll add your ABN and a few photos, and a person checks every listing before it goes live.

@@ -92,3 +92,13 @@ export function lockedEmailHint(row: { origin: string; email: string | null; ema
   if (!row || row.origin !== "assisted" || row.email_source !== "owner_provided") return null;
   return maskEmail(row.email);
 }
+
+/**
+ * The three-screen claim (claim link: "Looks right: save it as mine" straight
+ * to sign-in; step indicator). Off unless CLAIM_THREE_SCREENS=on, which needs
+ * PASSWORDLESS_VENDOR_SIGNIN=on too (otherwise "save it" falls back to the
+ * builder review). Off keeps the single "Review and edit my listing" button.
+ */
+export function claimThreeScreens(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CLAIM_THREE_SCREENS === "on";
+}

@@ -28,6 +28,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+process.env.CLAIM_THREE_SCREENS = "on";
+process.env.PASSWORDLESS_VENDOR_SIGNIN = "on";
 const { confirmClaimLink, saveListingAbn } = await import("@/lib/actions/claim-flow");
 const { maskEmail, lockedEmailHint, claimSaveBeforeAbn } = await import("@/lib/vendor-journey/paths");
 const { completionSteps } = await import("@/lib/listing-completion");
@@ -57,6 +59,11 @@ describe("screen 1 → 2: 'Looks right: save it as mine'", () => {
   it("a signed-in owner goes straight to confirm & save", async () => {
     signedIn = { id: "u1", email: "jo@studio.example" };
     expect(await to(confirmClaimLink("tok"))).toBe("/become-a-vendor/save");
+  });
+  it("with the three-screen flag off, 'save it' falls back to the builder review", async () => {
+    process.env.CLAIM_THREE_SCREENS = "";
+    expect(await to(confirmClaimLink("tok"))).toBe("/become-a-vendor/start?review=1");
+    process.env.CLAIM_THREE_SCREENS = "on";
   });
   it("an expired or self-built draft's link shows the expired page", async () => {
     found = null;
@@ -110,6 +117,11 @@ describe("helpers", () => {
     for (const f of ["src/app/become-a-vendor/claim/[token]/page.tsx", "src/app/become-a-vendor/sign-in/page.tsx"]) {
       expect(readFileSync(f, "utf8")).not.toMatch(/maskEmail|lockedEmailHint/);
     }
+  });
+  it("the three-screen claim is off until switched on", async () => {
+    const { claimThreeScreens } = await import("@/lib/vendor-journey/paths");
+    expect(claimThreeScreens({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(claimThreeScreens({ CLAIM_THREE_SCREENS: "on" } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
   it("save-before-ABN is off until switched on (after the migration)", () => {
     expect(claimSaveBeforeAbn({} as unknown as NodeJS.ProcessEnv)).toBe(false);

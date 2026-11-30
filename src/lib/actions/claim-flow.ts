@@ -7,7 +7,7 @@ import { isValidAbn, normalizeAbn } from "@/lib/abn";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
-import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 // The three-screen claim of a prepared listing (workstream B, PR 4):
 //   1. Review  (the claim link page)  → "Yes, it's my business"
@@ -29,7 +29,7 @@ export async function confirmClaimLink(token: string) {
     data: { user },
   } = await supabase.auth.getUser();
   if (user) redirect("/become-a-vendor/save");
-  redirect(passwordlessVendorSignIn() ? "/become-a-vendor/sign-in" : "/become-a-vendor/start?review=1");
+  redirect(claimThreeScreens() && passwordlessVendorSignIn() ? "/become-a-vendor/sign-in" : "/become-a-vendor/start?review=1");
 }
 
 export type BusinessDetailsState = { error?: string; ok?: boolean } | null;

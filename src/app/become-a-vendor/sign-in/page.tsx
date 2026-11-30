@@ -7,7 +7,7 @@ import { FunnelPing } from "@/components/founding/funnel-ping";
 import { createClient } from "@/lib/supabase/server";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
-import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { draftFromCookie } from "@/lib/vendor-journey/server";
 
@@ -31,7 +31,7 @@ export default async function JourneySignInPage() {
     <div className="min-h-full bg-canvas">
       <div className="mx-auto max-w-md px-4 py-8 sm:py-14">
         <FunnelPing event="signup_view" />
-        {stored && <ClaimSteps current={2} />}
+        {stored && claimThreeScreens() && <ClaimSteps current={2} />}
         <p className="text-eyebrow text-primary-text">{stored ? "Save your listing" : "Vendor sign in"}</p>
         <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-tight">
           {name ? <>Sign in to save {name}</> : "Sign in or create your free account"}
