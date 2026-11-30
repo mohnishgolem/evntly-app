@@ -16,6 +16,8 @@ import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { cn } from "@/lib/utils";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import { packageTemplatesFor } from "@/lib/package-templates";
+import { descriptionMinFor } from "@/lib/listing-completion";
+import { plainDescription } from "@/lib/vendor-journey/plain-description";
 import { analyticsVisitorId, trackVendorJourney } from "@/lib/track-client";
 import { emailDraftLink, forgetDraft, saveListingDraft, suggestListingCopy } from "@/lib/actions/vendor-journey";
 import {
@@ -388,7 +390,13 @@ function StepBody({
 
 function AboutStep({ draft, update }: { draft: ListingDraft; update: (p: Partial<ListingDraft>) => void }) {
   const [notes, setNotes] = useState("");
-  const [suggestion, setSuggestion] = useState<string | null>(null);
+  // A prepared description from the answers so far, shown straight away when
+  // there's no description yet: one tap to use it, or edit it.
+  const [suggestion, setSuggestion] = useState<string | null>(() =>
+    draft.bio.trim() ? null : plainDescription({ ...draft, notes: "" }),
+  );
+  const minDescription = descriptionMinFor(draft.serviceType);
+  const descriptionShort = draft.bio.trim().length < minDescription;
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -414,8 +422,11 @@ function AboutStep({ draft, update }: { draft: ListingDraft; update: (p: Partial
           value={draft.bio}
           onChange={(e) => update({ bio: e.target.value, bioSource: "vendor" })}
         />
-        <p className="text-right text-xs text-muted-foreground tabular-nums">
-          {draft.bio.length}/{BIO_MAX}
+        <p className="flex justify-between gap-3 text-xs text-muted-foreground tabular-nums">
+          <span>{descriptionShort ? `At least ${minDescription} characters (${draft.bio.trim().length} so far)` : "Looks good"}</span>
+          <span>
+            {draft.bio.length}/{BIO_MAX}
+          </span>
         </p>
       </div>
 

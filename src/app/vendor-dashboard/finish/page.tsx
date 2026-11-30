@@ -11,7 +11,9 @@ import { Button } from "@/components/ui/button";
 import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
 import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
-import { FINISH_PATH, MIN_PHOTOS, completionSteps, isListingComplete } from "@/lib/listing-completion";
+import { FINISH_PATH, completionSteps, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
+import { QuoteProfileForm, type QuoteProfileValues } from "@/components/quote-profile-form";
+import { moreServiceIdeas, quoteSuggestions } from "@/lib/quote-suggestions";
 
 export const metadata: Metadata = {
   title: "Finish your listing",
@@ -28,7 +30,7 @@ export default async function FinishListingPage() {
 
   const { data: listing, error: listingError } = await supabase
     .rpc("my_service_providers")
-    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at, abn")
+    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at, abn, bio, event_types")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -63,13 +65,34 @@ export default async function FinishListingPage() {
   const businessEmail =
     claim && !claim.ownership_verified_at && !claim.ownership_rejected_at ? await trustedBusinessEmailFor(claim.id) : null;
 
+  // Quote-priced vendors may describe how they quote instead of adding a
+  // priced package (20261206090000, behind LISTING_QUOTE_PROFILE).
+  const quoteOption = quoteProfileEnabled() && listing.pricing_model === "quote";
+  const saved = quoteOption ? await loadQuoteProfile(supabase, listing.id) : null;
+  // Nothing saved yet: pre-fill suggestions for the vendor to confirm or edit.
+  const quote =
+    saved && saved.services.length === 0 && !saved.needs
+      ? (() => {
+          const s = quoteSuggestions(listing.service_type as string | null, {
+            eventTypes: (listing.event_types as string[] | null) ?? [],
+            bio: listing.bio as string | null,
+          });
+          return { ...saved, services: s.services, needs: s.needs, replyHours: s.replyHours, suggested: true };
+        })()
+      : saved;
+  // Only what the vendor SAVED counts (suggestions don't complete anything).
+  const quoteDone = quoteOption && quoteProfileComplete(saved && { services: saved.services, needs: saved.needs, replyHours: saved.replyHours });
+
   const counts = {
     photos: (items ?? []).length,
     packages: ((packages ?? []) as VendorPackageRow[]).filter((p) => p.active).length,
   };
-  const complete = isListingComplete(counts);
+  const category = listing.service_type as string | null;
+  const description = listing.bio as string | null;
+  const minPhotos = minPhotosFor(category);
+  const complete = isListingComplete({ ...counts, quoteProfile: quoteDone, category, description });
   const hasAbn = !!listing.abn;
-  const steps = completionSteps({ ...counts, status: listing.status, hasAbn });
+  const steps = completionSteps({ ...counts, status: listing.status, hasAbn, quoteOption, quoteProfile: quoteDone, category, description });
   const isDraft = listing.status === "draft";
   // Just saved (the claim's last screen lands here): say so plainly, then
   // show what's left. Assumes the server clock; only affects this banner.
@@ -99,7 +122,7 @@ export default async function FinishListingPage() {
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
-          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${MIN_PHOTOS} photos of your work and a package, then submit it for review. You can leave and come back any time.`
+          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${minPhotos === 1 ? "a photo of you at work" : `${minPhotos} photos of your work`}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 
@@ -156,9 +179,25 @@ export default async function FinishListingPage() {
           <PortfolioUploader providerId={listing.id} userId={session.user.id} items={items ?? []} />
         </section>
 
+        {quoteOption && quote && (
+          <section id="quote" aria-labelledby="quote-heading" className="space-y-3">
+            <h2 id="quote-heading" className="text-lg font-semibold">
+              How you quote
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              You price by quote, so you don&apos;t need a fixed package. Tell customers what you offer and what you need to know, and you&apos;re done.
+            </p>
+            <QuoteProfileForm
+              providerId={listing.id}
+              initial={quote}
+              ideas={moreServiceIdeas(listing.service_type as string | null, quote.services)}
+            />
+          </section>
+        )}
+
         <section id="packages" aria-labelledby="packages-heading" className="space-y-3">
           <h2 id="packages-heading" className="text-lg font-semibold">
-            Packages
+            Packages{quoteOption ? " (optional)" : ""}
           </h2>
           <PackageList
             listingId={listing.id}
@@ -221,4 +260,35 @@ function SendUsYourPhotos({ listingName }: { listingName: string }) {
       </div>
     </section>
   );
+}
+
+async function loadQuoteProfile(supabase: Awaited<ReturnType<typeof createClient>>, providerId: string): Promise<QuoteProfileValues> {
+  const { data } = await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>)("my_quote_profile", {
+    p_provider_id: providerId,
+  });
+  const r = (
+    data as
+      | {
+          services: string[] | null;
+          needs: string | null;
+          reply_hours: number | null;
+          range_min: number | null;
+          range_max: number | null;
+          display: string | null;
+          price_from: number | null;
+          range_public: boolean | null;
+        }[]
+      | null
+  )?.[0];
+  const display = (["quote", "from", "range", "packages"] as const).find((d) => d === r?.display) ?? "quote";
+  return {
+    services: r?.services ?? [],
+    needs: r?.needs ?? "",
+    replyHours: r?.reply_hours ?? null,
+    rangeMin: r?.range_min ?? null,
+    rangeMax: r?.range_max ?? null,
+    display,
+    priceFrom: r?.price_from ?? null,
+    rangePublic: r?.range_public === true,
+  };
 }

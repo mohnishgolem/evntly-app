@@ -26,6 +26,11 @@ export type PricedListing = {
   pricing_model?: string | null;
   hourly_rate?: number | string | null;
   base_price?: number | string | null;
+  /** Quote-priced only: what the vendor chose to show (20261206). */
+  price_display?: string | null;
+  price_from?: number | string | null;
+  public_range_min?: number | string | null;
+  public_range_max?: number | string | null;
 };
 
 function positive(value: number | string | null | undefined): number | null {
@@ -70,6 +75,26 @@ export function vendorPrice(v: PricedListing): VendorPrice {
       ? { model, amount, label: `${figure} per event`, figure, suffix: "per event", compact: `${figure}/event`, spoken: `${figure} per event` }
       : { model, amount, label: `From ${figure}`, figure: `From ${figure}`, suffix: "", compact: `From ${figure}`, spoken: `from ${figure}` };
   }
+  // Quote-priced: the vendor chooses what customers see. Only PUBLIC figures
+  // are used here (the private range never reaches this function).
+  if (v.price_display === "from") {
+    const amount = positive(v.price_from);
+    if (amount != null) {
+      const figure = formatAudDollars(amount);
+      return { model, amount, label: `From ${figure}`, figure: `From ${figure}`, suffix: "", compact: `From ${figure}`, spoken: `from ${figure}` };
+    }
+  }
+  if (v.price_display === "range") {
+    const lo = positive(v.public_range_min);
+    const hi = positive(v.public_range_max);
+    if (lo != null && hi != null && lo <= hi) {
+      const range = `${formatAudDollars(lo)}–${formatAudDollars(hi)}`;
+      return { model, amount: lo, label: `${range} (estimate)`, figure: range, suffix: "estimate", compact: `${formatAudDollars(lo)}+`, spoken: `about ${formatAudDollars(lo)} to ${formatAudDollars(hi)}` };
+    }
+  }
+  if (v.price_display === "packages") {
+    return { ...quoteOnly(model), label: "See packages", figure: "See packages", compact: "Packages", spoken: "see packages for prices" };
+  }
   return quoteOnly(model);
 }
 
@@ -94,6 +119,7 @@ export function priceSummary(v: PricedListing): string | null {
   if (p.amount == null) return null;
   if (p.model === "hourly") return `from ${p.label}`;
   if (p.model === "from") return `from ${formatAudDollars(p.amount)}`;
+  if (p.model === "quote") return p.label.startsWith("From") ? `from ${formatAudDollars(p.amount)}` : p.label;
   return p.label;
 }
 

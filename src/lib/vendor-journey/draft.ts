@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, type VendorCategory } from "@/lib/config";
 import { pricingComplete, type PricingDraft } from "@/lib/pricing-model";
+import { descriptionMinFor } from "@/lib/listing-completion";
 
 // The private listing a vendor (or our team, with the owner's permission)
 // builds before an Evntly account exists. Shared by the browser builder, the
@@ -142,7 +143,7 @@ export function stepComplete(step: BuilderStepId, d: ListingDraft): boolean {
     case "pricing":
       return pricingComplete(d);
     case "about":
-      return d.bio.trim().length >= 40;
+      return d.bio.trim().length >= descriptionMinFor(d.serviceType);
     case "packages":
       return approvedPackages(d).length > 0;
     case "review":

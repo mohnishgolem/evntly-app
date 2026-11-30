@@ -155,7 +155,7 @@ function WhatYouNeed() {
     "Your business name and category",
     "Your ABN (don't have one? Applying is free at abr.gov.au)",
     "A short description, your starting rate and the Sydney areas you service",
-    `At least ${MIN_PHOTOS} photos of your work. You add these after you submit, before we approve your listing`,
+    `At least ${MIN_PHOTOS} photos of your work (DJs, MCs, celebrants and event planners: 1 photo and a short description of how you run the day). You add these after you submit, before we approve your listing`,
   ];
   return (
     <div className="surface-raised mt-8 rounded-card p-5">
