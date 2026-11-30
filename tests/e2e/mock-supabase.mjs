@@ -159,6 +159,9 @@ function b64url(s) { return Buffer.from(s).toString("base64url"); }
 // only readable through /__qa/otp, standing in for the person's inbox.
 const AUTH_USERS = new Map([[TEST_USER.id, TEST_USER]]);
 const OTP = new Map(); // email -> code
+const LINKS = new Map(); // email -> { token_hash, redirect_to }
+const OAUTH_CODES = new Map(); // code -> user id
+const OAUTH_AS = { email: null };
 export function testToken(user = TEST_USER) {
   return [b64url(JSON.stringify({ alg: "HS256", typ: "JWT" })), b64url(JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", aal: "aal1", amr: [{ method: "otp", timestamp: Math.floor(Date.now() / 1000) }], exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: user.user_metadata, session_id: "qa" })), "qa-signature"].join(".");
 }
@@ -192,6 +195,19 @@ function matches(row, key, raw) {
   else if (op === "lte") ok = cell != null && cell <= arg;
   else if (op === "gt") ok = cell != null && cell > arg;
   else if (op === "lt") ok = cell != null && cell < arg;
+  else if (op === "ilike" || op === "like") {
+    // PostgREST LIKE: % any, _ one, backslash escapes the next character.
+    let re = "";
+    const src = decodeURIComponent(arg);
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === "\\" && i + 1 < src.length) re += src[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      else if (ch === "%") re += ".*";
+      else if (ch === "_") re += ".";
+      else re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    ok = cell != null && new RegExp(`^${re}$`, op === "ilike" ? "i" : "").test(String(cell));
+  }
   else if (op === "cs") { const want = arg.replace(/^[{[]|[}\]]$/g, "").split(",").map((x) => x.replaceAll('"', "")); ok = Array.isArray(cell) && want.every((w) => cell.includes(w)); }
   else ok = true;
   return neg ? !ok : ok;
@@ -242,14 +258,24 @@ http
         store.users.push({ id, email, role: body?.data?.role === "vendor" ? "vendor" : "customer", saved_providers: [], created_at: new Date().toISOString() });
       }
       OTP.set(email.toLowerCase(), String(Math.floor(100000 + Math.random() * 900000)));
+      // The email's button: a token hash for /auth/confirm, and where it returns to.
+      LINKS.set(email.toLowerCase(), { token_hash: crypto.randomBytes(16).toString("hex"), redirect_to: url.searchParams.get("redirect_to") });
       return send(200, {});
     }
     if (url.pathname === "/auth/v1/verify" && req.method === "POST") {
       const body = await readBody(req);
-      const email = String(body?.email ?? "").toLowerCase();
+      let email = String(body?.email ?? "").toLowerCase();
+      if (body?.token_hash) {
+        // The email's button, opened on any device: one use, shares the code's lifetime.
+        email = [...LINKS.entries()].find(([, l]) => l.token_hash === body.token_hash)?.[0] ?? "";
+        if (!email) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      } else if (!OTP.has(email) || OTP.get(email) !== String(body?.token)) {
+        return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      }
       const user = userByEmail(email);
-      if (!user || !OTP.has(email) || OTP.get(email) !== String(body?.token)) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      if (!user) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
       OTP.delete(email);
+      LINKS.delete(email);
       user.email_confirmed_at ??= new Date().toISOString();
       user.last_sign_in_at = new Date().toISOString();
       return send(200, sessionFor(user));
@@ -259,7 +285,41 @@ http
       const d = (store.vendor_listing_drafts ?? []).find((x) => x.id === url.searchParams.get("draft") || x.data?.businessName === url.searchParams.get("name"));
       return send(200, { code: d?.ownership_code ?? null });
     }
-    if (url.pathname === "/__qa/otp") return send(200, { code: OTP.get(String(url.searchParams.get("email") ?? "").toLowerCase()) ?? null });
+    if (url.pathname === "/__qa/otp") {
+      const e = String(url.searchParams.get("email") ?? "").toLowerCase();
+      return send(200, { code: OTP.get(e) ?? null, ...(LINKS.get(e) ?? {}) });
+    }
+    // Mocked Google: /authorize signs in as the address set by /__qa/oauth-as
+    // and returns to our callback with a one-time code (PKCE exchange below).
+    if (url.pathname === "/__qa/oauth-as") { OAUTH_AS.email = url.searchParams.get("email"); return send(200, {}); }
+    if (url.pathname === "/auth/v1/authorize") {
+      const email = OAUTH_AS.email ?? "qa-google@example.test";
+      let user = userByEmail(email);
+      if (!user) {
+        const id = crypto.randomUUID();
+        user = { id, aud: "authenticated", role: "authenticated", email, user_metadata: { full_name: "QA Google" }, app_metadata: { provider: "google" }, created_at: new Date().toISOString(), email_confirmed_at: new Date().toISOString() };
+        AUTH_USERS.set(id, user);
+        store.users.push({ id, email, role: "customer", saved_providers: [], created_at: new Date().toISOString() });
+      }
+      const code = crypto.randomBytes(12).toString("hex");
+      OAUTH_CODES.set(code, user.id);
+      // The app always names evntlyapp.com (SITE_URL); locally, send it to the QA app instead.
+      const back = new URL(url.searchParams.get("redirect_to"));
+      if (process.env.QA_APP_ORIGIN && back.origin === "https://evntlyapp.com") {
+        const local = new URL(process.env.QA_APP_ORIGIN);
+        back.protocol = local.protocol; back.host = local.host;
+      }
+      back.searchParams.set("code", code);
+      res.writeHead(302, { location: back.toString() });
+      return res.end();
+    }
+    if (url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "pkce") {
+      const body = await readBody(req);
+      const id = OAUTH_CODES.get(body?.auth_code);
+      if (!id) return send(400, { error_code: "flow_state_not_found", msg: "invalid flow state" });
+      OAUTH_CODES.delete(body.auth_code);
+      return send(200, sessionFor(AUTH_USERS.get(id)));
+    }
     if (url.pathname === "/auth/v1/logout") return send(204);
     if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [] });
     if (url.pathname.startsWith("/auth/")) return send(401, { message: "isolated: no auth" });
