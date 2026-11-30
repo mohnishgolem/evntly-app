@@ -1,3 +1,4 @@
+import { hasQuoteProfile } from "@/lib/listing-completion";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -152,13 +153,17 @@ export async function getShareFunnelByVendorForAdmin(days: number): Promise<Shar
  * through RLS. Call only from pages that already checked admin access.
  */
 export async function getListingCompletionCounts(ids: string[]) {
-  const counts = new Map<string, { photos: number; packages: number }>(ids.map((id) => [id, { photos: 0, packages: 0 }]));
+  const counts = new Map<string, { photos: number; packages: number; quoteProfile: boolean }>(
+    ids.map((id) => [id, { photos: 0, packages: 0, quoteProfile: false }])
+  );
   const admin = createAdminClient();
   if (!admin || ids.length === 0) return counts;
-  const [{ data: photos }, { data: packages }] = await Promise.all([
+  const [{ data: photos }, { data: packages }, { data: quotes }] = await Promise.all([
     admin.from("portfolio_items").select("provider_id").in("provider_id", ids),
     admin.from("vendor_packages").select("provider_id").in("provider_id", ids).eq("active", true),
+    admin.from("service_providers").select("id, pricing_model, quote_services, quote_needs, quote_reply_hours").in("id", ids),
   ]);
+  for (const q of quotes ?? []) if (hasQuoteProfile(q)) counts.get(q.id)!.quoteProfile = true;
   for (const r of photos ?? []) counts.get(r.provider_id)!.photos++;
   for (const r of packages ?? []) counts.get(r.provider_id)!.packages++;
   return counts;

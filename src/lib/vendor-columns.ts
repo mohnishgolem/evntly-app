@@ -13,6 +13,11 @@ export type PublicVendor = Omit<
   Database["public"]["Tables"]["service_providers"]["Row"],
   | "owner_email"
   | "owner_user_id"
+  // Quote profile (20261206090000): not in VENDOR_COLUMNS yet. (The private
+  // price range lives in its own owner-only table.)
+  | "quote_services"
+  | "quote_needs"
+  | "quote_reply_hours"
   | "phone"
   | "social_link"
   | "contact_name"

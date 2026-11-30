@@ -1,6 +1,8 @@
 // What a listing needs before it can be submitted for review (and before an
 // admin can approve it): at least 3 photos or videos of the vendor's work and
-// at least 1 active package. The database enforces the same rule
+// at least 1 active package, or, for quote-priced vendors, a complete quote
+// profile instead of the package (20261206090000_quote_profile, approved by
+// Sai 1 Dec 2026; the form is behind LISTING_QUOTE_PROFILE). The database enforces the same rule
 // (listing_completion(), submit_listing_for_review() and the approval gate
 // in supabase/migrations/20261119090000_listing_completion_gate.sql), so
 // keep the numbers in sync.
@@ -19,12 +21,40 @@ export type CompletionStep = {
   done: boolean;
 };
 
-export function isListingComplete(c: { photos: number; packages: number }) {
-  return c.photos >= MIN_PHOTOS && c.packages >= MIN_PACKAGES;
+export type QuoteProfile = { services: string[] | null; needs: string | null; replyHours: number | null };
+
+/** Same rule as public.quote_profile_complete(). */
+export function quoteProfileComplete(q: QuoteProfile | null | undefined): boolean {
+  if (!q) return false;
+  return (q.services?.length ?? 0) >= 3 && (q.needs?.trim().length ?? 0) >= 10 && q.replyHours != null && q.replyHours >= 1 && q.replyHours <= 168;
+}
+
+/** Quote-priced with a complete quote profile (stands in for the package). */
+export function hasQuoteProfile(r: { pricing_model?: string | null; quote_services?: string[] | null; quote_needs?: string | null; quote_reply_hours?: number | null }) {
+  return r.pricing_model === "quote" && quoteProfileComplete({ services: r.quote_services ?? null, needs: r.quote_needs ?? null, replyHours: r.quote_reply_hours ?? null });
+}
+
+export function quoteProfileEnabled(): boolean {
+  return process.env.LISTING_QUOTE_PROFILE === "on";
+}
+
+/**
+ * `quoteProfile`: true when the listing is quote-priced AND its quote profile
+ * is complete (stands in for the package). Same rule as listing_completion().
+ */
+export function isListingComplete(c: { photos: number; packages: number; quoteProfile?: boolean }) {
+  return c.photos >= MIN_PHOTOS && (c.packages >= MIN_PACKAGES || c.quoteProfile === true);
 }
 
 /** The checklist shown on /vendor-dashboard/finish, in order. */
-export function completionSteps(c: { photos: number; packages: number; status: string | null }): CompletionStep[] {
+export function completionSteps(c: {
+  photos: number;
+  packages: number;
+  status: string | null;
+  /** Quote-priced with the quote profile form available: a package OR the profile. */
+  quoteOption?: boolean;
+  quoteProfile?: boolean;
+}): CompletionStep[] {
   const submitted = c.status !== null && c.status !== "draft";
   return [
     { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true },
@@ -34,12 +64,19 @@ export function completionSteps(c: { photos: number; packages: number; status: s
       detail: `${Math.min(c.photos, MIN_PHOTOS)} of ${MIN_PHOTOS} added`,
       done: c.photos >= MIN_PHOTOS,
     },
-    {
-      key: "packages",
-      label: "Add at least one package",
-      detail: c.packages > 0 ? `${c.packages} active` : "What's included and the price",
-      done: c.packages >= MIN_PACKAGES,
-    },
+    c.quoteOption
+      ? {
+          key: "packages",
+          label: "Add your quote details (or a package)",
+          detail: c.quoteProfile ? "Done" : c.packages > 0 ? `${c.packages} active package${c.packages === 1 ? "" : "s"}` : "What you offer and how you quote",
+          done: c.quoteProfile === true || c.packages >= MIN_PACKAGES,
+        }
+      : {
+          key: "packages",
+          label: "Add at least one package",
+          detail: c.packages > 0 ? `${c.packages} active` : "What's included and the price",
+          done: c.packages >= MIN_PACKAGES,
+        },
     {
       key: "submit",
       label: "Submit for review",
@@ -90,7 +127,7 @@ export type DueListingReminder = {
  * been sent. Complete drafts are skipped (the vendor only has to submit).
  */
 export function pickListingReminders(
-  drafts: { id: string; name: string; owner_user_id: string | null; created_at: string }[],
+  drafts: { id: string; name: string; owner_user_id: string | null; created_at: string; quoteProfile?: boolean }[],
   rows: {
     photos: { provider_id: string }[];
     packages: { provider_id: string }[];
@@ -103,7 +140,7 @@ export function pickListingReminders(
   for (const d of drafts) {
     const photos = count(rows.photos, d.id);
     const packages = count(rows.packages, d.id);
-    if (isListingComplete({ photos, packages })) continue;
+    if (isListingComplete({ photos, packages, quoteProfile: d.quoteProfile })) continue;
     const ageHours = (now.getTime() - new Date(d.created_at).getTime()) / 3600_000;
     const sent = rows.sent.filter((s) => s.provider_id === d.id).map((s) => s.kind);
     const kind = dueReminder(ageHours, sent);

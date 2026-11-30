@@ -93,13 +93,14 @@ export default async function AdminApprovalsPage() {
                 <p className="mt-1 text-xs text-muted-foreground">Services: {v.locations_serviced.join(", ")}</p>
               )}
               {(() => {
-                const c = completion.get(v.id) ?? { photos: 0, packages: 0 };
+                const c = completion.get(v.id) ?? { photos: 0, packages: 0, quoteProfile: false };
                 const complete = isListingComplete(c);
                 return (
                   <>
                     <p className={complete ? "mt-2 text-sm text-success" : "mt-2 text-sm font-medium text-warning"}>
                       {c.photos} photo{c.photos === 1 ? "" : "s"} · {c.packages} active package{c.packages === 1 ? "" : "s"}
-                      {complete ? "" : ` · Incomplete: needs ${MIN_PHOTOS}+ photos and 1 package before it can be approved`}
+                      {c.quoteProfile ? " · quote details complete" : ""}
+                      {complete ? "" : ` · Incomplete: needs ${MIN_PHOTOS}+ photos and 1 package (or quote details, if quote-priced) before it can be approved`}
                     </p>
                     <AdminVendorActions vendorId={v.id} canApprove={complete} />
                   </>

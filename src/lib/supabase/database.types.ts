@@ -2759,6 +2759,9 @@ export type Database = {
           portfolio_urls: string[] | null
           postcode: string | null
           pricing_model: string
+          quote_needs: string | null
+          quote_reply_hours: number | null
+          quote_services: string[] | null
           pricing_options: string[] | null
           rating: number | null
           rating_sum: number | null
@@ -2813,6 +2816,9 @@ export type Database = {
           portfolio_urls?: string[] | null
           postcode?: string | null
           pricing_model?: string
+          quote_needs?: string | null
+          quote_reply_hours?: number | null
+          quote_services?: string[] | null
           pricing_options?: string[] | null
           rating?: number | null
           rating_sum?: number | null
@@ -2867,6 +2873,9 @@ export type Database = {
           portfolio_urls?: string[] | null
           postcode?: string | null
           pricing_model?: string
+          quote_needs?: string | null
+          quote_reply_hours?: number | null
+          quote_services?: string[] | null
           pricing_options?: string[] | null
           rating?: number | null
           rating_sum?: number | null

@@ -105,6 +105,7 @@ export type LiveListingCandidate = Account & {
   liveSince: string;
   photos: number;
   packages: number;
+  quoteProfile?: boolean;
 };
 
 export function pickLiveIncompleteReminders(

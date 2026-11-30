@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/email";
-import { FINISH_PATH, REMINDER_MAX_AGE_HOURS, pickListingReminders } from "@/lib/listing-completion";
+import { FINISH_PATH, REMINDER_MAX_AGE_HOURS, pickListingReminders, hasQuoteProfile, quoteProfileEnabled } from "@/lib/listing-completion";
 import {
   LIVE_INCOMPLETE_MAX_AGE_HOURS,
   NO_LISTING_MAX_AGE_HOURS,
@@ -59,7 +59,7 @@ async function sendDraftReminders(admin: Admin, now: Date): Promise<number | nul
   const oldest = new Date(now.getTime() - REMINDER_MAX_AGE_HOURS * 3600_000).toISOString();
   const { data: drafts, error } = await admin
     .from("service_providers")
-    .select("id, name, owner_user_id, created_at")
+    .select("id, name, owner_user_id, created_at, pricing_model, quote_services, quote_needs, quote_reply_hours")
     .eq("status", "draft")
     .eq("is_demo", false)
     .gte("created_at", oldest)
@@ -75,7 +75,9 @@ async function sendDraftReminders(admin: Admin, now: Date): Promise<number | nul
     admin.from("listing_completion_reminders").select("provider_id, kind").in("provider_id", ids),
   ]);
 
-  const due = pickListingReminders(drafts, { photos: photos ?? [], packages: packages ?? [], sent: sentRows ?? [] }, now);
+  const quoteOk = new Set(drafts.filter((d) => hasQuoteProfile(d)).map((d) => d.id));
+  const quotePriced = new Set(drafts.filter((d) => d.pricing_model === "quote").map((d) => d.id));
+  const due = pickListingReminders(drafts.map((d) => ({ ...d, quoteProfile: quoteOk.has(d.id) })), { photos: photos ?? [], packages: packages ?? [], sent: sentRows ?? [] }, now);
   if (!due.length) return 0;
 
   const userIds = [...new Set(due.map((d) => d.ownerUserId).filter((id): id is string => !!id))];
@@ -97,7 +99,11 @@ async function sendDraftReminders(admin: Admin, now: Date): Promise<number | nul
 
     const missing = [
       d.photos < 3 ? `${3 - d.photos} more photo${3 - d.photos === 1 ? "" : "s"} of your work` : null,
-      d.packages < 1 ? "one package (what's included and the price)" : null,
+      d.packages < 1
+        ? quoteProfileEnabled() && quotePriced.has(d.providerId)
+          ? "your quote details (what you offer and how you quote) or a package"
+          : "one package (what's included and the price)"
+        : null,
     ].filter(Boolean);
     notify({
       category: "reminders",
@@ -137,7 +143,7 @@ async function sendOnboardingReminders(admin: Admin, now: Date): Promise<{ noLis
     // C. Live listings (approved) created or approved since the cut-off.
     const { data: listings } = await admin
       .from("service_providers")
-      .select("id, name, owner_user_id, is_demo, created_at")
+      .select("id, name, owner_user_id, is_demo, created_at, pricing_model, quote_services, quote_needs, quote_reply_hours")
       .eq("status", "approved")
       .eq("is_demo", false)
       .not("owner_user_id", "is", null)
@@ -200,6 +206,8 @@ async function sendOnboardingReminders(admin: Admin, now: Date): Promise<{ noLis
           liveSince: d?.decided_at ?? (l.created_at as string),
           photos: count(photos as { provider_id: string }[] | null, l.id as string),
           packages: count(packages as { provider_id: string }[] | null, l.id as string),
+          // A complete quote profile stands in for the package (no "add a package" nudge).
+          quoteProfile: hasQuoteProfile(l as Parameters<typeof hasQuoteProfile>[0]),
         };
       }),
       sentRows,
