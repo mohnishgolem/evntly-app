@@ -18,7 +18,7 @@ const prereqs = `
   create function cron.unschedule(n text) returns boolean language sql as $$ select true $$;
 `;
 const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sql");
-const ownership = readMigration("migrations/20261201090000_claim_ownership_verification.sql");
+const ownership = readMigration("migrations/20261201100000_claim_ownership_verification.sql");
 const up = readMigration("migrations/20261202090000_claim_funnel_events.sql");
 const down = readMigration("rollbacks/20261202090000_claim_funnel_events.down.sql");
 
