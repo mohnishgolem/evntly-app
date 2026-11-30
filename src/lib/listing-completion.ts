@@ -12,10 +12,25 @@ import { MIN_PHOTOS } from "@/lib/profile-completeness";
 export { MIN_PHOTOS };
 export const MIN_PACKAGES = 1;
 
+// Per-category minimum (20261207090000, approved by Sai 1 Dec 2026). Same rule
+// as public.min_photos_for() / description_required(): service-led vendors
+// need 1 photo plus a 150+ character description; everyone else 3 photos.
+export const SERVICE_LED_CATEGORIES = ["dj", "mc", "celebrant", "event_planner"] as const;
+export const DESCRIPTION_MIN = 150;
+export function isServiceLed(category: string | null | undefined): boolean {
+  return (SERVICE_LED_CATEGORIES as readonly string[]).includes(category ?? "");
+}
+export function minPhotosFor(category: string | null | undefined): number {
+  return isServiceLed(category) ? 1 : MIN_PHOTOS;
+}
+export function descriptionOk(category: string | null | undefined, description: string | null | undefined): boolean {
+  return !isServiceLed(category) || (description ?? "").trim().length >= DESCRIPTION_MIN;
+}
+
 export type ListingStatus = "draft" | "pending_review" | "approved" | "rejected" | "suspended";
 
 export type CompletionStep = {
-  key: "details" | "photos" | "packages" | "submit";
+  key: "details" | "photos" | "description" | "packages" | "submit";
   label: string;
   detail: string;
   done: boolean;
@@ -42,8 +57,19 @@ export function quoteProfileEnabled(): boolean {
  * `quoteProfile`: true when the listing is quote-priced AND its quote profile
  * is complete (stands in for the package). Same rule as listing_completion().
  */
-export function isListingComplete(c: { photos: number; packages: number; quoteProfile?: boolean }) {
-  return c.photos >= MIN_PHOTOS && (c.packages >= MIN_PACKAGES || c.quoteProfile === true);
+export function isListingComplete(c: {
+  photos: number;
+  packages: number;
+  quoteProfile?: boolean;
+  /** service_type; without it the 3-photo default applies (and no description rule). */
+  category?: string | null;
+  description?: string | null;
+}) {
+  return (
+    c.photos >= minPhotosFor(c.category) &&
+    (c.category === undefined || descriptionOk(c.category, c.description)) &&
+    (c.packages >= MIN_PACKAGES || c.quoteProfile === true)
+  );
 }
 
 /** The checklist shown on /vendor-dashboard/finish, in order. */
@@ -54,16 +80,30 @@ export function completionSteps(c: {
   /** Quote-priced with the quote profile form available: a package OR the profile. */
   quoteOption?: boolean;
   quoteProfile?: boolean;
+  category?: string | null;
+  description?: string | null;
 }): CompletionStep[] {
   const submitted = c.status !== null && c.status !== "draft";
+  const minPhotos = minPhotosFor(c.category);
+  const descLen = (c.description ?? "").trim().length;
   return [
     { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true },
     {
       key: "photos",
-      label: `Add at least ${MIN_PHOTOS} photos of your work`,
-      detail: `${Math.min(c.photos, MIN_PHOTOS)} of ${MIN_PHOTOS} added`,
-      done: c.photos >= MIN_PHOTOS,
+      label: minPhotos === 1 ? "Add a photo of you at work or your setup" : `Add at least ${minPhotos} photos of your work`,
+      detail: `${Math.min(c.photos, minPhotos)} of ${minPhotos} added`,
+      done: c.photos >= minPhotos,
     },
+    ...(isServiceLed(c.category)
+      ? [
+          {
+            key: "description" as const,
+            label: `Describe how you run the day (${DESCRIPTION_MIN}+ characters)`,
+            detail: descLen >= DESCRIPTION_MIN ? "Done" : `${descLen} of ${DESCRIPTION_MIN} characters`,
+            done: descLen >= DESCRIPTION_MIN,
+          },
+        ]
+      : []),
     c.quoteOption
       ? {
           key: "packages",
@@ -119,6 +159,8 @@ export type DueListingReminder = {
   kind: ReminderKind;
   photos: number;
   packages: number;
+  category?: string | null;
+  description?: string | null;
 };
 
 /**
@@ -127,7 +169,15 @@ export type DueListingReminder = {
  * been sent. Complete drafts are skipped (the vendor only has to submit).
  */
 export function pickListingReminders(
-  drafts: { id: string; name: string; owner_user_id: string | null; created_at: string; quoteProfile?: boolean }[],
+  drafts: {
+    id: string;
+    name: string;
+    owner_user_id: string | null;
+    created_at: string;
+    quoteProfile?: boolean;
+    category?: string | null;
+    description?: string | null;
+  }[],
   rows: {
     photos: { provider_id: string }[];
     packages: { provider_id: string }[];
@@ -140,11 +190,20 @@ export function pickListingReminders(
   for (const d of drafts) {
     const photos = count(rows.photos, d.id);
     const packages = count(rows.packages, d.id);
-    if (isListingComplete({ photos, packages, quoteProfile: d.quoteProfile })) continue;
+    if (isListingComplete({ photos, packages, quoteProfile: d.quoteProfile, category: d.category, description: d.description })) continue;
     const ageHours = (now.getTime() - new Date(d.created_at).getTime()) / 3600_000;
     const sent = rows.sent.filter((s) => s.provider_id === d.id).map((s) => s.kind);
     const kind = dueReminder(ageHours, sent);
-    if (kind) due.push({ providerId: d.id, name: d.name, ownerUserId: d.owner_user_id, kind, photos, packages });
+    if (kind)
+      due.push({
+        providerId: d.id,
+        name: d.name,
+        ownerUserId: d.owner_user_id,
+        kind,
+        photos,
+        packages,
+        ...(d.category !== undefined && { category: d.category, description: d.description ?? null }),
+      });
   }
   return due;
 }

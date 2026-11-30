@@ -153,17 +153,22 @@ export async function getShareFunnelByVendorForAdmin(days: number): Promise<Shar
  * through RLS. Call only from pages that already checked admin access.
  */
 export async function getListingCompletionCounts(ids: string[]) {
-  const counts = new Map<string, { photos: number; packages: number; quoteProfile: boolean }>(
-    ids.map((id) => [id, { photos: 0, packages: 0, quoteProfile: false }])
+  const counts = new Map<string, { photos: number; packages: number; quoteProfile: boolean; category: string | null; description: string | null }>(
+    ids.map((id) => [id, { photos: 0, packages: 0, quoteProfile: false, category: null, description: null }])
   );
   const admin = createAdminClient();
   if (!admin || ids.length === 0) return counts;
   const [{ data: photos }, { data: packages }, { data: quotes }] = await Promise.all([
     admin.from("portfolio_items").select("provider_id").in("provider_id", ids),
     admin.from("vendor_packages").select("provider_id").in("provider_id", ids).eq("active", true),
-    admin.from("service_providers").select("id, pricing_model, quote_services, quote_needs, quote_reply_hours").in("id", ids),
+    admin.from("service_providers").select("id, service_type, bio, pricing_model, quote_services, quote_needs, quote_reply_hours").in("id", ids),
   ]);
-  for (const q of quotes ?? []) if (hasQuoteProfile(q)) counts.get(q.id)!.quoteProfile = true;
+  for (const q of quotes ?? []) {
+    const c = counts.get(q.id)!;
+    c.quoteProfile = hasQuoteProfile(q);
+    c.category = q.service_type ?? null;
+    c.description = q.bio ?? null;
+  }
   for (const r of photos ?? []) counts.get(r.provider_id)!.photos++;
   for (const r of packages ?? []) counts.get(r.provider_id)!.packages++;
   return counts;

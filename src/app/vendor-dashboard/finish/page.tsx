@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
 import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
-import { FINISH_PATH, MIN_PHOTOS, completionSteps, isListingComplete, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
+import { FINISH_PATH, completionSteps, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
 import { QuoteProfileForm, type QuoteProfileValues } from "@/components/quote-profile-form";
 import { moreServiceIdeas, quoteSuggestions } from "@/lib/quote-suggestions";
 
@@ -86,8 +86,11 @@ export default async function FinishListingPage() {
     photos: (items ?? []).length,
     packages: ((packages ?? []) as VendorPackageRow[]).filter((p) => p.active).length,
   };
-  const complete = isListingComplete({ ...counts, quoteProfile: quoteDone });
-  const steps = completionSteps({ ...counts, status: listing.status, quoteOption, quoteProfile: quoteDone });
+  const category = listing.service_type as string | null;
+  const description = listing.bio as string | null;
+  const minPhotos = minPhotosFor(category);
+  const complete = isListingComplete({ ...counts, quoteProfile: quoteDone, category, description });
+  const steps = completionSteps({ ...counts, status: listing.status, quoteOption, quoteProfile: quoteDone, category, description });
   const isDraft = listing.status === "draft";
 
   return (
@@ -95,7 +98,7 @@ export default async function FinishListingPage() {
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
-          ? `${listing.name} is saved. Add ${MIN_PHOTOS} photos of your work and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
+          ? `${listing.name} is saved. Add ${minPhotos === 1 ? "a photo of you at work" : `${minPhotos} photos of your work`}${isServiceLed(category) ? ", a description of how you run the day" : ""} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 

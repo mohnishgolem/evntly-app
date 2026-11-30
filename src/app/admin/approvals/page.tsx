@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PartyPopper } from "lucide-react";
 import { requireAdminPage } from "@/lib/data/user";
 import { getAllVendorsForAdmin, getListingCompletionCounts } from "@/lib/data/admin";
-import { MIN_PHOTOS, isListingComplete } from "@/lib/listing-completion";
+import { isListingComplete, isServiceLed, minPhotosFor } from "@/lib/listing-completion";
 import { categoryLabel } from "@/lib/config";
 import { formatAbn } from "@/lib/abn";
 import { AdminVendorActions } from "@/components/admin-vendor-actions";
@@ -93,14 +93,16 @@ export default async function AdminApprovalsPage() {
                 <p className="mt-1 text-xs text-muted-foreground">Services: {v.locations_serviced.join(", ")}</p>
               )}
               {(() => {
-                const c = completion.get(v.id) ?? { photos: 0, packages: 0, quoteProfile: false };
+                const c = completion.get(v.id) ?? { photos: 0, packages: 0, quoteProfile: false, category: null, description: null };
                 const complete = isListingComplete(c);
                 return (
                   <>
                     <p className={complete ? "mt-2 text-sm text-success" : "mt-2 text-sm font-medium text-warning"}>
                       {c.photos} photo{c.photos === 1 ? "" : "s"} · {c.packages} active package{c.packages === 1 ? "" : "s"}
                       {c.quoteProfile ? " · quote details complete" : ""}
-                      {complete ? "" : ` · Incomplete: needs ${MIN_PHOTOS}+ photos and 1 package (or quote details, if quote-priced) before it can be approved`}
+                      {complete
+                        ? ""
+                        : ` · Incomplete: needs ${minPhotosFor(c.category)}+ photo${minPhotosFor(c.category) === 1 ? "" : "s"}${isServiceLed(c.category) ? `, a ${150}+ character description` : ""} and 1 package (or quote details, if quote-priced) before it can be approved`}
                     </p>
                     <AdminVendorActions vendorId={v.id} canApprove={complete} />
                   </>
