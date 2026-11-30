@@ -56,6 +56,8 @@ export function AdminDraftForm() {
   const [email, setEmail] = useState("");
   const [prospectId, setProspectId] = useState("");
   const [emailSource, setEmailSource] = useState<"owner_provided" | "published" | "">("");
+  const [businessEmail, setBusinessEmail] = useState("");
+  const [evidenceUrl, setEvidenceUrl] = useState("");
   const [permissionNote, setPermissionNote] = useState("");
   const [permissionDate, setPermissionDate] = useState(new Date().toISOString().slice(0, 10));
   const [confirm, setConfirm] = useState(false);
@@ -78,6 +80,8 @@ export function AdminDraftForm() {
             setEmail("");
             setProspectId("");
             setEmailSource("");
+            setBusinessEmail("");
+            setEvidenceUrl("");
           }}
         >
           Prepare another
@@ -92,7 +96,7 @@ export function AdminDraftForm() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, permissionNote, permissionDate, confirmPermission: confirm })));
+          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm })));
         }}
       >
         <fieldset className="space-y-3 rounded-2xl border border-border p-4">
@@ -118,6 +122,15 @@ export function AdminDraftForm() {
               </label>
             </fieldset>
           )}
+          <fieldset className="space-y-1.5 rounded-xl bg-secondary/60 p-3">
+            <legend className="px-1 text-sm font-medium">Business email on their website (optional, for verification only)</legend>
+            <p className="text-xs text-muted-foreground">
+              Lets the owner verify with a code to that address. Only used if it&apos;s on their own website and not Gmail, Outlook, BigPond or similar;
+              otherwise you check it. Never used to contact them.
+            </p>
+            <Input aria-label="Business email" placeholder="hello@theirbusiness.com.au" className="h-10 rounded-xl" value={businessEmail} onChange={(e) => setBusinessEmail(e.target.value)} />
+            <Input aria-label="Page where it's published" placeholder="https://theirbusiness.com.au/contact" className="h-10 rounded-xl" value={evidenceUrl} onChange={(e) => setEvidenceUrl(e.target.value)} />
+          </fieldset>
           <div className="space-y-1.5">
             <Label htmlFor="ad-prospect">Prospect ID (optional, from Admin → Acquisition)</Label>
             <Input id="ad-prospect" className="h-10 rounded-xl font-mono text-xs" value={prospectId} onChange={(e) => setProspectId(e.target.value.trim())} />
@@ -270,6 +283,7 @@ export function OwnershipCheck({
   code,
   codeSentAt,
   locked = false,
+  trust = null,
 }: {
   id: string;
   method: "channel_code" | "email_review";
@@ -278,6 +292,8 @@ export function OwnershipCheck({
   code?: string | null;
   codeSentAt?: string | null;
   locked?: boolean;
+  /** Business-email verification verdict from the database, if a business email was recorded. */
+  trust?: { trusted: boolean; reason: string } | null;
 }) {
   const [channel, setChannel] = useState("");
   const [copied, setCopied] = useState(false);
@@ -287,6 +303,12 @@ export function OwnershipCheck({
   const message = code ? codeMessage(businessName, code) : "";
   return (
     <div className="mt-3 space-y-2">
+      {trust && (
+        <p className="text-xs">
+          <span className="font-medium">Business email:</span>{" "}
+          {trust.trusted ? "trusted: the owner can verify with a code to it." : `checked by hand (${trust.reason}).`}
+        </p>
+      )}
       {method === "channel_code" && !locked ? (
         <>
           <p className="text-xs text-muted-foreground">

@@ -186,3 +186,22 @@ export async function claimOwnershipForProvider(providerId: string) {
     | (Pick<DraftRow, "id" | "ownership_method" | "ownership_verified_at" | "ownership_rejected_at"> & { ownership_attempts: number })
     | null;
 }
+
+/**
+ * The masked trusted business email a claimant may verify with, or null when
+ * the option is off or the address isn't trusted (the database decides:
+ * business_email_trust, migration 20261205090000).
+ */
+export async function trustedBusinessEmailFor(draftId: string): Promise<string | null> {
+  const { businessEmailVerifyEnabled, maskEmail } = await import("@/lib/vendor-journey/business-email");
+  if (!businessEmailVerifyEnabled()) return null;
+  const db = draftsDb();
+  if (!db) return null;
+  const [{ data: t }, { data: d }] = await Promise.all([
+    db.rpc("business_email_trust", { p_draft_id: draftId }),
+    db.from("vendor_listing_drafts").select("business_email").eq("id", draftId).maybeSingle(),
+  ]);
+  const trusted = (t as { trusted: boolean }[] | null)?.[0]?.trusted === true;
+  const email = (d as { business_email: string | null } | null)?.business_email;
+  return trusted && email ? maskEmail(email) : null;
+}

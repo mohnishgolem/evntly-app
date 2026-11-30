@@ -41,6 +41,11 @@ const createSchema = z.object({
   // ownership on its own; one we found published needs an admin check.
   emailSource: z.enum(["owner_provided", "published"]).optional(),
   prospectId: z.union([z.literal(""), z.uuid()]).optional(),
+  // For business-email verification only (never used to contact them): the
+  // address on their OFFICIAL website and the page it's on. The database
+  // decides whether it can be trusted (business_email_trust).
+  businessEmail: z.union([z.literal(""), z.email("That business email doesn't look right.").max(254)]).optional(),
+  businessEmailEvidenceUrl: z.union([z.literal(""), z.url({ protocol: /^https?$/, error: "Paste the page link where the email is published." }).max(500)]).optional(),
   permissionNote: z
     .string()
     .trim()
@@ -59,6 +64,8 @@ export async function adminCreateAssistedDraft(input: {
   email: string;
   emailSource?: "owner_provided" | "published";
   prospectId?: string;
+  businessEmail?: string;
+  businessEmailEvidenceUrl?: string;
   permissionNote: string;
   permissionDate: string;
   confirmPermission: boolean;
@@ -75,11 +82,14 @@ export async function adminCreateAssistedDraft(input: {
 
   const email = parsed.data.email.trim();
   if (email && !parsed.data.emailSource) return { error: "Say where the email came from." };
+  const businessEmail = parsed.data.businessEmail?.trim() ?? "";
+  const evidence = parsed.data.businessEmailEvidenceUrl?.trim() ?? "";
+  if (!!businessEmail !== !!evidence) return { error: "Give the business email and the page it's published on together." };
 
   // Duplicates (business name, Instagram handle, prospect, existing listing)
   // and do-not-contact are refused by the database, atomically.
   const { token, hash } = newDraftToken();
-  const { error } = await db.rpc("prepare_assisted_draft", {
+  const { data: draftId, error } = await db.rpc("prepare_assisted_draft", {
     p_token_hash: hash,
     p_data: draft,
     p_email: email || null,
@@ -102,6 +112,15 @@ export async function adminCreateAssistedDraft(input: {
     if (error.code === "P0001") return { error: error.message };
     console.error("[admin-drafts] prepare failed:", error.message);
     return { error: "Couldn't save the draft." };
+  }
+  if (businessEmail && typeof draftId === "string") {
+    const { error: beError } = await db
+      .from("vendor_listing_drafts")
+      .update({ business_email: businessEmail, business_email_evidence_url: evidence })
+      .eq("id", draftId)
+      .is("claimed_at", null);
+    if (beError) console.error("[admin-drafts] business email not saved:", beError.message);
+    else await logDraftEvent(draftId, "edited", session.user.id, `business email recorded from ${evidence}`);
   }
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };

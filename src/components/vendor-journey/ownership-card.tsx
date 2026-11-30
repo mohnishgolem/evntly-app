@@ -1,4 +1,5 @@
 import { BadgeCheck, ShieldAlert } from "lucide-react";
+import { BusinessEmailForm } from "@/components/vendor-journey/business-email-form";
 import { OwnershipCodeForm } from "@/components/vendor-journey/ownership-code-form";
 
 // Shown on the finish page after someone claims a prepared listing without
@@ -12,11 +13,14 @@ export function OwnershipCodeCard({
   rejected,
   method,
   locked = false,
+  businessEmail = null,
 }: {
   verified: boolean;
   rejected: boolean;
   method: "email_match" | "email_review" | "channel_code" | null;
   locked?: boolean;
+  /** Masked TRUSTED business email (database-checked), when that option is on. */
+  businessEmail?: string | null;
 }) {
   if (verified) {
     return (
@@ -38,10 +42,13 @@ export function OwnershipCodeCard({
   }
   if (method === "email_review") {
     return (
-      <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">
-        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-        We&apos;re checking your email belongs to the business (usually within a day). Keep setting up your listing meanwhile; nothing else is needed from you.
-      </p>
+      <div className="mb-6 rounded-2xl bg-secondary p-4 text-sm">
+        <p className="flex gap-2.5">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+          We&apos;re checking your email belongs to the business (usually within a day). Keep setting up your listing meanwhile.
+        </p>
+        {businessEmail && !locked && <BusinessEmailForm masked={businessEmail} />}
+      </div>
     );
   }
   if (method !== "channel_code") return null;
@@ -64,6 +71,7 @@ export function OwnershipCodeCard({
                 here. Only enter it on evntlyapp.com, and never share it with anyone.
               </p>
               <OwnershipCodeForm />
+              {businessEmail && <BusinessEmailForm masked={businessEmail} />}
             </>
           )}
           <p className="mt-3 text-xs text-muted-foreground">You can keep finishing and submit your listing now. Nobody else can claim it in the meantime.</p>

@@ -95,6 +95,21 @@ async function pendingClaims(): Promise<Pending[]> {
   return (data ?? []) as Pending[];
 }
 
+async function businessEmailTrust(ids: string[]) {
+  const out = new Map<string, { trusted: boolean; reason: string }>();
+  const db = draftsDb();
+  if (!db) return out;
+  await Promise.all(
+    ids.map(async (id) => {
+      const { data } = await db.rpc("business_email_trust", { p_draft_id: id });
+      const t = (data as { trusted: boolean; reason: string }[] | null)?.[0];
+      // "No business email recorded" isn't worth showing.
+      if (t && !/no business email/.test(t.reason)) out.set(id, t);
+    })
+  );
+  return out;
+}
+
 async function claimantEmails(ids: string[]) {
   const db = draftsDb();
   if (!db || ids.length === 0) return new Map<string, string>();
@@ -114,6 +129,7 @@ export default async function AdminVendorDraftsPage() {
   // Every claim waiting for proof, however old (not just the newest 50 drafts).
   const awaiting = await pendingClaims();
   const claimants = await claimantEmails(awaiting.map((r) => r.claimed_by).filter((v): v is string => !!v));
+  const trusts = await businessEmailTrust(awaiting.map((r) => r.id));
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -177,6 +193,7 @@ export default async function AdminVendorDraftsPage() {
                     code={r.ownership_code}
                     codeSentAt={r.ownership_code_sent_at}
                     locked={r.ownership_attempts >= 5}
+                    trust={trusts.get(r.id) ?? null}
                   />
                 </li>
               );

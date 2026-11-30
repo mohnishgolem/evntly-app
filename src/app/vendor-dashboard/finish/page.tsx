@@ -8,7 +8,7 @@ import { PackageList, type VendorPackageRow } from "@/components/vendor-pricing"
 import { CompletionChecklist, SetupRequestForm, SubmitForReviewButton } from "@/components/listing-completion";
 import { Button } from "@/components/ui/button";
 import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
-import { claimOwnershipForProvider } from "@/lib/vendor-journey/server";
+import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
 import { FINISH_PATH, MIN_PHOTOS, completionSteps, isListingComplete } from "@/lib/listing-completion";
 
@@ -58,6 +58,10 @@ export default async function FinishListingPage() {
     claimOwnershipForProvider(listing.id),
   ]);
 
+  // Only while ownership is pending, and only when the database trusts the address.
+  const businessEmail =
+    claim && !claim.ownership_verified_at && !claim.ownership_rejected_at ? await trustedBusinessEmailFor(claim.id) : null;
+
   const counts = {
     photos: (items ?? []).length,
     packages: ((packages ?? []) as VendorPackageRow[]).filter((p) => p.active).length,
@@ -81,6 +85,7 @@ export default async function FinishListingPage() {
           verified={!!claim.ownership_verified_at}
           rejected={!!claim.ownership_rejected_at}
           locked={claim.ownership_attempts >= 5}
+          businessEmail={businessEmail}
         />
       )}
 

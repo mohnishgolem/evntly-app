@@ -13,6 +13,7 @@ import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
 import { assistListing } from "@/lib/vendor-journey/assist";
 import { isValidAbn } from "@/lib/abn";
+import { businessEmailVerifyEnabled, EMAIL_CODE_PATTERN, hashEmailCode, maskEmail, newEmailCode } from "@/lib/vendor-journey/business-email";
 import { normaliseCode, newOwnershipCode, OWNERSHIP_CODE_PATTERN } from "@/lib/vendor-journey/ownership";
 import { approvedPackages, instagramHandle, parseDraft, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
@@ -260,6 +261,14 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   // the approval gate still blocks every listing of this account by claimant.
   if ((await reserve()) !== "saved") console.error("[vendor-journey] listing created but claim not linked", row.id);
 
+  // Signed up with exactly the trusted business email (the sign-up code already
+  // proved they read its mail): the database verifies ownership if, and only
+  // if, that address is trusted (business_email_trust). Off until migrated.
+  if (row.origin === "assisted" && businessEmailVerifyEnabled() && user.email_confirmed_at) {
+    const { error } = await db.rpc("verify_by_business_email_login", { p_user_id: user.id, p_login_email: user.email });
+    if (error) console.error("[vendor-journey] business email login check failed:", error.message);
+  }
+
   // 3. Extras (packages, photo help). Idempotent, so a retry finishes them.
   await finishSavedListing(supabase, row, draft, parsed.data.photoHelp);
   await clearDraftCookie();
@@ -355,4 +364,74 @@ export async function submitOwnershipCode(_: OwnershipCodeState, form: FormData)
   if (data === "locked") return { error: "Too many tries. We'll check it with you ourselves: reply in the chat where we messaged you." };
   if (data === "none") return { error: "There's nothing waiting for a code on this account." };
   return { error: "That code doesn't match. Check the message we sent to your business's Instagram, Facebook or website email." };
+}
+
+export type BusinessEmailState = { sent?: string; ok?: boolean; error?: string } | null;
+
+/**
+ * Send a one-time code to the TRUSTED business email of the claim this account
+ * holds. The database refuses unless the address is trusted, the claim isn't
+ * locked and fewer than 3 codes were sent. Only the hash is stored.
+ */
+export async function requestBusinessEmailCode(): Promise<BusinessEmailState> {
+  if (!businessEmailVerifyEnabled()) return { error: "This option isn't available yet." };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Log in again to continue." };
+  if (!(await checkRateLimit("ownershipCode", user.id))) return { error: RATE_LIMIT_ERROR };
+  const db = draftsDb();
+  if (!db) return { error: "This isn't available right now. Try again shortly." };
+  const code = newEmailCode();
+  const { data, error } = await db.rpc("start_business_email_challenge", { p_user_id: user.id, p_code_hash: hashEmailCode(code) });
+  if (error) {
+    console.error("[vendor-journey] business email challenge failed:", error.message);
+    return { error: "We couldn't send the code just now. Please try again." };
+  }
+  const r = (data as { status: string; email: string | null }[] | null)?.[0];
+  if (r?.status === "too_many") return { error: "We've already sent 3 codes. Use the latest one, or we'll check it with you ourselves." };
+  if (r?.status === "locked") return { error: "Too many tries. We'll confirm it with you ourselves." };
+  if (r?.status !== "sent" || !r.email) return { error: "We'll confirm this one with you ourselves." };
+  await sendEmail({
+    to: r.email,
+    subject: `Your Evntly verification code: ${code}`,
+    heading: "Confirm this is your business",
+    lines: [
+      `Someone is claiming the free Evntly listing for your business and asked us to send a code to this address. If that's you, enter ${code} on your Evntly listing page. It works for 30 minutes.`,
+      "If it wasn't you, ignore this email: nothing changes without the code. Never share it with anyone.",
+    ],
+    // Signed-in only: the claimant enters the code on their own finish page.
+    cta: { label: "Enter the code", path: FINISH_PATH },
+    footer: "You're getting this one email because someone asked to verify your business on Evntly. We won't email this address again unless you reply.",
+  });
+  return { sent: maskEmail(r.email) };
+}
+
+export async function submitBusinessEmailCode(_: BusinessEmailState, form: FormData): Promise<BusinessEmailState> {
+  if (!businessEmailVerifyEnabled()) return { error: "This option isn't available yet." };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Log in again to continue." };
+  if (!(await checkRateLimit("ownershipCode", user.id))) return { error: RATE_LIMIT_ERROR };
+  const code = String(form.get("code") ?? "").replace(/[\s-]/g, "");
+  if (!EMAIL_CODE_PATTERN.test(code)) return { error: "The code is 6 digits." };
+  const db = draftsDb();
+  if (!db) return { error: "Checking isn't available right now. Try again shortly." };
+  const { data, error } = await db.rpc("verify_business_email_code", { p_user_id: user.id, p_code_hash: hashEmailCode(code) });
+  if (error) {
+    console.error("[vendor-journey] business email code check failed:", error.message);
+    return { error: "We couldn't check the code just now. Please try again." };
+  }
+  if (data === "verified") {
+    revalidatePath(FINISH_PATH);
+    return { ok: true };
+  }
+  if (data === "expired") return { error: "That code has expired. Send a new one." };
+  if (data === "locked") return { error: "Too many tries. We'll confirm it with you ourselves." };
+  if (data === "untrusted") return { error: "We'll confirm this one with you ourselves." };
+  if (data === "none") return { error: "There's nothing waiting for a code on this account." };
+  return { error: "That code doesn't match. Check the latest email we sent." };
 }

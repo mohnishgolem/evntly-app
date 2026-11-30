@@ -125,7 +125,7 @@ async function fillSave(p) {
 
 const ADMIN = sql(`select id from auth.users order by created_at limit 1`);
 /** A prepared draft without an email (owner known by Instagram), as the admin RPC makes it. */
-function prepare(name, email = null) {
+function prepare(name, email = null, website = "") {
   const token = randomBytes(32).toString("base64url");
   const data = JSON.stringify({
     serviceType: "photographer",
@@ -137,6 +137,7 @@ function prepare(name, email = null) {
     instagram: `qa_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
     bio: "Relaxed, documentary-style wedding and party photography across Western Sydney.",
     bioSource: "assisted",
+    website,
   }).replace(/'/g, "''");
   const id = sql(
     `select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${data}'::jsonb, ${email ? `'${email}'` : "null"}, ${email ? "'owner_provided'" : "null"}, null, '${ADMIN}', 'QA: owner said yes in an Instagram DM', now(), now() + interval '30 days')`
@@ -331,6 +332,79 @@ try { // scenario d
 } catch (e) {
   ok("scenario d completed", false, String(e.message).split("\n")[0]);
   for (const ctx of (browsers.chromium?.contexts() ?? [])) for (const pg of ctx.pages()) await pg.screenshot({ path: `${out}/error-d.png` }).catch(() => {});
+}
+
+// f) Business-domain email verification (migration 20261205, flag CLAIM_BUSINESS_EMAIL_VERIFY=on
+//    on the local server only). Skipped automatically when the migration isn't applied.
+const hasBusinessEmail = sql(`select to_regproc('public.business_email_trust') is not null`) === "t";
+async function claimToFinish(p, token, email) {
+  await go(p, `/become-a-vendor/claim/${token}`);
+  await skipTour(p);
+  await p.getByRole("button", { name: /Review and edit my listing/ }).click();
+  await p.waitForURL("**/become-a-vendor/start**");
+  await go(p, "/signup?role=vendor");
+  await signUp(p, email);
+  if (!p.url().endsWith("/become-a-vendor/save")) await go(p, "/become-a-vendor/save");
+  await fillSave(p);
+  await p.getByRole("button", { name: /Save my listing/ }).click();
+  await p.waitForURL("**/vendor-dashboard/finish", { timeout: 25000 }).catch(() => {});
+}
+function withBusinessEmail(d, email, evidence) {
+  sql(`update public.vendor_listing_drafts set business_email='${email}', business_email_evidence_url='${evidence}' where id='${d.id}'`);
+}
+if (hasBusinessEmail) {
+  const site = `rosalia-${run}.com.au`;
+  // f1) Owner signs up with exactly the trusted business email: verified, no code step.
+  try {
+    const d = prepare(`QA Biz Login ${run}`, null, `https://www.${site}`);
+    withBusinessEmail(d, `hello@${site}`, `https://${site}/contact`);
+    const F = await device("instagram-ios");
+    await claimToFinish(F.p, d.token, `hello@${site}`);
+    const r = sql(`select ownership_verified_at is not null, ownership_note from public.vendor_listing_drafts where id='${d.id}'`).split("|");
+    ok("Signed up with the trusted business email: verified automatically", r[0] === "t" && /trusted business email/.test(r[1]), r.join("|"));
+    ok("…and no code step is shown", (await F.p.locator("#ownership-code").count()) === 0);
+    await F.p.screenshot({ path: `${out}/biz-email-1-login-verified.png`, fullPage: true });
+    await F.ctx.close();
+  } catch (e) {
+    ok("scenario f1 completed", false, String(e.message).split("\n")[0]);
+  }
+  // f2) Another sign-up email: offered "Email a code to h•••@site", verifies with the code.
+  try {
+    const site2 = `bloom-${run}.com.au`;
+    const d = prepare(`QA Biz Code ${run}`, null, `https://${site2}`);
+    withBusinessEmail(d, `hello@${site2}`, `https://www.${site2}/about`);
+    const G = await device("android-chrome");
+    await claimToFinish(G.p, d.token, `claim-bizcode-${run}@example.test`);
+    const offer = G.p.getByRole("button", { name: new RegExp(`Email a code to h•••@${site2.replace(/\./g, "\\.")}`) });
+    ok("Trusted business email offered on the finish page (masked)", await offer.waitFor({ timeout: 10000 }).then(() => true).catch(() => false));
+    await G.p.screenshot({ path: `${out}/biz-email-2-offer.png`, fullPage: true });
+    await offer.click();
+    await G.p.locator("#business-email-code").waitFor({ timeout: 10000 });
+    // No email provider locally: stand in for reading the inbox by setting a known code's hash.
+    const known = "246810";
+    sql(`update public.vendor_listing_drafts set business_email_challenge_hash='${createHash("sha256").update(known).digest("hex")}' where id='${d.id}'`);
+    await G.p.locator("#business-email-code").fill(known);
+    await G.p.getByRole("button", { name: "Confirm" }).last().click();
+    await G.p.getByText(/Confirmed|ownership confirmed/i).first().waitFor({ timeout: 10000 }).catch(() => {});
+    ok("Business email code verifies ownership", sql(`select ownership_verified_at is not null from public.vendor_listing_drafts where id='${d.id}'`) === "t");
+    await G.p.screenshot({ path: `${out}/biz-email-3-confirmed.png`, fullPage: true });
+    await G.ctx.close();
+  } catch (e) {
+    ok("scenario f2 completed", false, String(e.message).split("\n")[0]);
+  }
+  // f3) A Gmail address is never offered (checked by hand instead).
+  try {
+    const d = prepare(`QA Biz Gmail ${run}`, null, `https://gmailbiz-${run}.com.au`);
+    withBusinessEmail(d, `gmailbiz${run}@gmail.com`, `https://gmailbiz-${run}.com.au/contact`);
+    const H = await device("facebook-android");
+    await claimToFinish(H.p, d.token, `claim-gmail-${run}@example.test`);
+    const box = await H.p.locator("#ownership-code").waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
+    await H.p.screenshot({ path: `${out}/biz-email-4-gmail-not-offered.png`, fullPage: true });
+    ok("Shared-provider business email is never offered (channel code instead)", box && (await H.p.getByText(/Email a code to/).count()) === 0, `code box: ${box}`);
+    await H.ctx.close();
+  } catch (e) {
+    ok("scenario f3 completed", false, String(e.message).split("\n")[0]);
+  }
 }
 
 // e) Existing self-serve journey unaffected: an ordinary listing can still be approved.
