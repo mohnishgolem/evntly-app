@@ -113,6 +113,26 @@ it("a listing claimed from a prepared draft can't be approved until ownership is
   await db.exec(`update public.vendor_listing_drafts set claimed_by='${A}', claimed_at=now(), provider_id='${spA}' where id='${self}'`);
 });
 
+it("stays compatible with the previous app version and closes insert / owner-change paths", { timeout: 60_000 }, async () => {
+  const { db, err } = await setupDb([prereqs, drafts, up]);
+  // Old app claims an email-bound draft without ownership_method: filled in as an email match.
+  const d = (await db.query(assisted(`email='jess@studio.com.au'`))).rows[0].id;
+  await db.exec(`update public.vendor_listing_drafts set claimed_by='${A}', claimed_at=now() where id='${d}'`);
+  const row = (await db.query(`select ownership_method, ownership_verified_at from public.vendor_listing_drafts where id='${d}'`)).rows[0];
+  expect(row.ownership_method).toBe("email_match");
+  expect(row.ownership_verified_at).not.toBeNull();
+
+  // Email-less drafts are never auto-verified this way.
+  const e = (await db.query(assisted())).rows[0].id;
+  expect(await err(db.query(`update public.vendor_listing_drafts set claimed_by='${B}', claimed_at=now() where id='${e}'`))).toMatch(/claim_ownership/);
+
+  // Unverified claimant: can't insert an approved listing, can't be handed an approved one.
+  await db.query(claimSql(e, B));
+  expect(await err(db.query(`insert into public.service_providers (owner_user_id, name, status) values ('${B}', 'X', 'approved')`))).toMatch(/proven they own/);
+  const live = (await db.query(`insert into public.service_providers (owner_user_id, name, status) values ('${ADMIN}', 'Y', 'approved') returning id`)).rows[0].id;
+  expect(await err(db.query(`update public.service_providers set owner_user_id='${B}' where id='${live}'`))).toMatch(/proven they own/);
+});
+
 it("the audit log is service-role only", { timeout: 60_000 }, async () => {
   const { db, as, err } = await setupDb([prereqs, drafts, up]);
   const id = (await db.query(assisted())).rows[0].id;

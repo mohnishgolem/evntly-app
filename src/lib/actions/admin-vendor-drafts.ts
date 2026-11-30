@@ -173,7 +173,8 @@ type Db = NonNullable<ReturnType<typeof draftsDb>>;
 /** One open prepared draft per business; none for a business already listed. */
 async function duplicateFor(db: Db, businessName: string): Promise<string | null> {
   const name = businessName.trim();
-  const like = name.replace(/[\\%_]/g, (c) => `\\${c}`);
+  // PostgREST also reads * as a wildcard in like patterns.
+  const like = name.replace(/[\\%_*]/g, (c) => `\\${c}`);
   const [{ data: drafts }, { data: listings }] = await Promise.all([
     db
       .from("vendor_listing_drafts")
@@ -184,9 +185,22 @@ async function duplicateFor(db: Db, businessName: string): Promise<string | null
       .is("revoked_at", null)
       .gt("expires_at", new Date().toISOString())
       .limit(1),
-    db.from("service_providers").select("id").ilike("name", like).eq("is_demo", false).limit(1),
+    db.from("service_providers").select("id").ilike("name", like).eq("is_demo", false).limit(20),
   ]);
-  if (listings?.length) return `"${name}" already has an Evntly listing. Check Admin → Vendors before preparing another.`;
+  // A listing someone claimed from a prepared draft and we rejected as not
+  // the owner doesn't count: it stays private and unapprovable, and must not
+  // stop us preparing a fresh draft for the real owner.
+  let real = listings ?? [];
+  if (real.length) {
+    const { data: rejected } = await db
+      .from("vendor_listing_drafts")
+      .select("provider_id")
+      .in("provider_id", real.map((l) => l.id as string))
+      .not("ownership_rejected_at", "is", null);
+    const squatted = new Set((rejected ?? []).map((r) => r.provider_id as string));
+    real = real.filter((l) => !squatted.has(l.id as string));
+  }
+  if (real.length) return `"${name}" already has an Evntly listing. Check Admin → Vendors before preparing another.`;
   if (drafts?.length) return `There's already an open prepared draft for "${name}". Send that link again, or revoke it first.`;
   return null;
 }
@@ -216,7 +230,7 @@ export async function adminVerifyOwnership(input: { id: string; code: string; ch
   if (!db) return { error: "Not configured." };
   const { data: row } = await db
     .from("vendor_listing_drafts")
-    .select("id, ownership_code")
+    .select("id, ownership_code, claimed_by")
     .eq("id", parsed.data.id)
     .eq("origin", "assisted")
     .eq("ownership_method", "channel_code")
@@ -232,6 +246,10 @@ export async function adminVerifyOwnership(input: { id: string; code: string; ch
     .from("vendor_listing_drafts")
     .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
     .eq("id", parsed.data.id)
+    // The same claim whose code was checked above, not one made since.
+    .eq("ownership_method", "channel_code")
+    .eq("ownership_code", row.ownership_code as string)
+    .eq("claimed_by", row.claimed_by as string)
     .is("ownership_verified_at", null)
     .is("ownership_rejected_at", null)
     .select("id");

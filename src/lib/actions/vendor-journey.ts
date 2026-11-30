@@ -196,7 +196,12 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   // listing can't be approved until an admin confirms it (DB trigger).
   const db = draftsDb();
   if (!db) return { error: "Saving isn't available right now. Try again shortly." };
-  const ownership = row.origin === "assisted" ? ownershipFor(row, user.email) : null;
+  let ownership: ReturnType<typeof ownershipFor> | null = null;
+  try {
+    ownership = row.origin === "assisted" ? ownershipFor(row, user.email) : null;
+  } catch {
+    return { error: "This draft was prepared for a different email address. Log in with that email, or email hello@evntlyapp.com." };
+  }
   const claimedAt = new Date().toISOString();
   const { data: reserved, error: reserveError } = await db
     .from("vendor_listing_drafts")

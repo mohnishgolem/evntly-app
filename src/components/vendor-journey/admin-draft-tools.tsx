@@ -230,7 +230,7 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
 }
 
 /** A claim waiting for the owner's code from the business's own channel. */
-export function OwnershipCheck({ id, expectedCode }: { id: string; expectedCode: string }) {
+export function OwnershipCheck({ id }: { id: string }) {
   const [code, setCode] = useState("");
   const [channel, setChannel] = useState("");
   const [state, setState] = useState<AdminDraftState>(null);
@@ -245,7 +245,7 @@ export function OwnershipCheck({ id, expectedCode }: { id: string; expectedCode:
       }}
     >
       <p className="text-xs text-muted-foreground">
-        Look for <span className="font-mono font-semibold text-foreground">EV-{expectedCode}</span> arriving in the thread where we contacted the business (its Instagram or
+        Type the <span className="font-mono font-semibold text-foreground">EV-…</span> code exactly as it arrived in the thread where we contacted the business (its Instagram or
         Facebook account) or from the email on its website. A look-alike account or a personal email is not proof.
       </p>
       <div className="grid gap-2 sm:grid-cols-[140px_1fr_auto]">

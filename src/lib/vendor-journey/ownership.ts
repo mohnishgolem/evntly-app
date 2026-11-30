@@ -37,9 +37,14 @@ export type Ownership =
   | { method: "email_match"; verifiedAt: string; code: null }
   | { method: "channel_code"; verifiedAt: null; code: string };
 
-/** How this claimant will prove ownership of an assisted draft. */
+/**
+ * How this claimant will prove ownership of an assisted draft. A draft tied
+ * to an email can only ever be claimed by that email (throws otherwise, as a
+ * second line of defence behind canContinueFromCookie).
+ */
 export function ownershipFor(row: DraftAccessRow, userEmail: string, now = new Date()): Ownership {
-  if (row.email && norm(row.email) === norm(userEmail)) {
+  if (row.email) {
+    if (norm(row.email) !== norm(userEmail)) throw new Error("This prepared draft belongs to a different email address.");
     return { method: "email_match", verifiedAt: now.toISOString(), code: null };
   }
   return { method: "channel_code", verifiedAt: null, code: newOwnershipCode() };

@@ -34,13 +34,14 @@ describe("how ownership is proven", () => {
     const o = ownershipFor({ origin: "assisted", email: "jess@studio.com.au" }, " JESS@studio.com.au ", new Date("2026-12-01T00:00:00Z"));
     expect(o).toEqual({ method: "email_match", verifiedAt: "2026-12-01T00:00:00.000Z", code: null });
   });
-  it("no email, or a different email: a channel code, not verified", () => {
-    for (const email of [null, "jess@studio.com.au"]) {
-      const o = ownershipFor({ origin: "assisted", email }, "imposter@gmail.com");
-      expect(o.method).toBe("channel_code");
-      expect(o.verifiedAt).toBeNull();
-      expect(o.code).toMatch(OWNERSHIP_CODE_PATTERN);
-    }
+  it("no email: a channel code, not verified", () => {
+    const o = ownershipFor({ origin: "assisted", email: null }, "owner@gmail.com");
+    expect(o.method).toBe("channel_code");
+    expect(o.verifiedAt).toBeNull();
+    expect(o.code).toMatch(OWNERSHIP_CODE_PATTERN);
+  });
+  it("an email-bound draft can never be claimed by another email", () => {
+    expect(() => ownershipFor({ origin: "assisted", email: "jess@studio.com.au" }, "imposter@gmail.com")).toThrow();
   });
 });
 

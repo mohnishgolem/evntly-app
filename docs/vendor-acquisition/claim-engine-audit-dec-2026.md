@@ -96,7 +96,7 @@ After
 | Existing data | 1 unclaimed assisted draft (has an email): unaffected. 2 claimed self drafts: unaffected (checks only apply to `assisted`) | |
 | Rollback | `supabase/rollbacks/20261201090000_…down.sql`: deletes unclaimed email-less drafts, then restores the old constraint | Tested |
 
-Deploy order: **migration first, then app**. The new app code writes the new columns, so it must not deploy before the migration. The old app keeps working on the migrated database.
+Deploy order: **migration first, then app**. The new app code writes the new columns, so it must not deploy before the migration. The old app keeps working on the migrated database: a trigger fills in `email_match` for claims it makes (it only ever lets the owner's own email claim), and the migration backfills any made before it runs.
 
 ## 3. Roadmap: remaining phases, in order of impact on live listings
 
@@ -130,9 +130,9 @@ Not planned: bulk collection from Google Maps, Instagram or Facebook, or automat
 
 | Check | Result |
 |---|---|
-| Full unit + SQL suite | 1,045 tests pass (129 files) |
+| Full unit + SQL suite | 1,049 tests pass (129 files) |
 | New SQL tests (PGlite, offline) | Email-optional permission; claim needs an ownership method; single use (second claim gets 0 rows); revoked and expired can't be claimed; approval blocked until verified (by provider and by claimant); rejected stays blocked; email match and self drafts don't block; audit log and drafts denied to anon/authenticated/admin; rollback |
 | New unit tests | Cookie access rules; email match vs channel code; code alphabet; normalisation ("ev-k7 m2pq"); constant-time compare; finish-page card states |
 | Typecheck, lint | Clean |
 | Not covered here | True parallel connections (PGlite is single-connection; the single-use guarantee relies on Postgres row locking under READ COMMITTED, which re-checks the WHERE clause); browser E2E on a seeded staging DB; mobile visual check of the finish-page card |
-| Independent review | See the PR description |
+| Independent review | `evntly-qa-security` agent: no blockers in what it could read; 4 should-fix items, all fixed (old-app compatibility, rejected claimant blocking a fresh draft, verify check-then-act, insert/owner-change path). Its guard refused `vendor-journey.ts`, `server.ts` and running tests, so claim/release was checked by the author only. **Needs a human review of `saveDraftAsListing`.** |

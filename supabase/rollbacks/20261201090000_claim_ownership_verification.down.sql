@@ -3,9 +3,13 @@
 -- needs an email), so their links stop working; claimed ones get a
 -- placeholder email so the old constraint holds. Listings already created
 -- from them are untouched ordinary service_providers rows; check their
--- ownership by hand before approving any (the gate goes away).
+-- ownership by hand before approving any (the gate goes away). Find them first:
+--   select provider_id, claimed_by from public.vendor_listing_drafts
+--   where origin = 'assisted' and claimed_at is not null and ownership_verified_at is null;
 drop trigger if exists trg_service_providers_claim_ownership_gate on public.service_providers;
 drop function if exists public.enforce_claim_ownership_on_approval();
+drop trigger if exists trg_vendor_listing_drafts_legacy_claim on public.vendor_listing_drafts;
+drop function if exists public.vendor_listing_drafts_legacy_claim();
 drop table if exists public.vendor_listing_draft_events;
 
 alter table public.vendor_listing_drafts drop constraint if exists vendor_listing_drafts_claim_ownership;

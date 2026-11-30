@@ -24,7 +24,6 @@ type Row = {
   created_at: string;
   claimed_by: string | null;
   ownership_method: "email_match" | "channel_code" | null;
-  ownership_code: string | null;
   ownership_verified_at: string | null;
   ownership_rejected_at: string | null;
   ownership_note: string | null;
@@ -52,7 +51,7 @@ async function loadDrafts() {
       ? db
           .from("vendor_listing_drafts")
           .select(
-            "id, origin, data, email, permission_note, permission_at, link_sent_at, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, claimed_by, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at, ownership_note"
+            "id, origin, data, email, permission_note, permission_at, link_sent_at, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, claimed_by, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_note"
           )
           .eq("origin", "assisted")
           .order("created_at", { ascending: false })
@@ -134,7 +133,7 @@ export default async function AdminVendorDraftsPage() {
                   <p className="mt-1 text-xs text-muted-foreground">
                     Claimed {fmt(r.claimed_at)} by {(r.claimed_by && claimants.get(r.claimed_by)) || "an account"}
                   </p>
-                  {r.ownership_code && <OwnershipCheck id={r.id} expectedCode={r.ownership_code} />}
+                  <OwnershipCheck id={r.id} />
                 </li>
               );
             })}

@@ -54,6 +54,35 @@ alter table public.vendor_listing_drafts
   add column if not exists ownership_note text check (ownership_note is null or char_length(ownership_note) between 5 and 500),
   add column if not exists ownership_rejected_at timestamptz;
 
+-- Compatibility with the app version before this one (deploy order: this
+-- migration, then the app). The old app only lets the owner's own verified
+-- email claim an email-bound draft and doesn't know about ownership_method,
+-- so a claim it makes is an email match. Backfill any such claim already
+-- made, and fill it in for claims made before the new app is live.
+update public.vendor_listing_drafts
+set ownership_method = 'email_match', ownership_verified_at = claimed_at
+where origin = 'assisted' and claimed_at is not null and ownership_method is null and email is not null;
+
+create or replace function public.vendor_listing_drafts_legacy_claim()
+returns trigger
+language plpgsql
+set search_path to ''
+as $$
+begin
+  if new.origin = 'assisted' and new.claimed_at is not null and old.claimed_at is null
+     and new.ownership_method is null and new.email is not null then
+    new.ownership_method := 'email_match';
+    new.ownership_verified_at := new.claimed_at;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.vendor_listing_drafts_legacy_claim() from public, anon, authenticated;
+drop trigger if exists trg_vendor_listing_drafts_legacy_claim on public.vendor_listing_drafts;
+create trigger trg_vendor_listing_drafts_legacy_claim
+  before update of claimed_at on public.vendor_listing_drafts
+  for each row execute function public.vendor_listing_drafts_legacy_claim();
+
 alter table public.vendor_listing_drafts drop constraint if exists vendor_listing_drafts_claim_ownership;
 alter table public.vendor_listing_drafts add constraint vendor_listing_drafts_claim_ownership check (
   origin <> 'assisted' or claimed_at is null or (
@@ -79,12 +108,17 @@ security definer
 set search_path to ''
 as $$
 begin
+  -- Inserts too: a listing created already approved is checked the same way.
+  -- Also re-checked when an approved listing changes owner.
   if new.status = 'approved'
-     and old.status is distinct from 'approved'
+     and (tg_op = 'INSERT' or old.status is distinct from 'approved' or old.owner_user_id is distinct from new.owner_user_id)
      and exists (
        select 1 from public.vendor_listing_drafts d
        where d.origin = 'assisted' and d.claimed_at is not null and d.ownership_verified_at is null
          -- By claimant too, in case the draft was never linked to the listing.
+         -- (This blocks approving ANY listing of an account holding an
+         -- unverified or rejected claim, which is intended: one listing per
+         -- account, and a rejected claimant shouldn't go live.)
          and (d.provider_id = new.id or d.claimed_by = new.owner_user_id)
      ) then
     raise exception 'This listing can''t be approved yet: it was claimed from a prepared draft and the owner hasn''t proven they own the business. Check it in Admin → Vendor drafts.'
@@ -97,7 +131,7 @@ revoke all on function public.enforce_claim_ownership_on_approval() from public,
 
 drop trigger if exists trg_service_providers_claim_ownership_gate on public.service_providers;
 create trigger trg_service_providers_claim_ownership_gate
-  before update of status on public.service_providers
+  before insert or update of status, owner_user_id on public.service_providers
   for each row execute function public.enforce_claim_ownership_on_approval();
 
 -- 4 ---------------------------------------------------------------------------
