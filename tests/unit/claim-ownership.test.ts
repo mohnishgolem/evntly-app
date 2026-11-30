@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   canContinueFromCookie,
-  codesMatch,
-  displayCode,
   newOwnershipCode,
   normaliseCode,
 } from "@/lib/vendor-journey/ownership";
@@ -34,14 +32,15 @@ describe("ownership codes", () => {
     for (const c of codes) expect(c).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
   });
   it("match what people actually type back", () => {
-    expect(displayCode("K7M2PQ")).toBe("EV-K7M2PQ");
     expect(normaliseCode("ev-k7m2pq")).toBe("K7M2PQ");
     expect(normaliseCode(" k7 m2 pq ")).toBe("K7M2PQ");
     expect(normaliseCode("EVABCD")).toBe("EVABCD"); // a code that starts with EV stays whole
-    expect(codesMatch("EV-k7m2pq", "K7M2PQ")).toBe(true);
-    expect(codesMatch("K7M2PR", "K7M2PQ")).toBe(false);
-    expect(codesMatch("K7M2PQ", null)).toBe(false);
-    expect(codesMatch("", "K7M2PQ")).toBe(false);
+  });
+  it("the code message names the claiming account, masked", async () => {
+    const { maskEmail } = await import("@/lib/vendor-journey/ownership");
+    expect(maskEmail("jess@gmail.com")).toBe("j***@gmail.com");
+    expect(maskEmail("")).toBe("an account");
+    expect(maskEmail("not-an-email")).toBe("an account");
   });
 });
 
@@ -69,10 +68,13 @@ describe("ownership card on the finish page", async () => {
     expect(html({ method: "channel_code", verified: true, rejected: false })).toContain("confirmed");
     expect(html({ method: "channel_code", verified: false, rejected: true })).toContain("stays private");
   });
-  it("the admin's message carries the code and a do-not-share warning", () => {
-    const m = codeMessage("Rosalia Studio", "K7M2PQ");
+  it("the admin's message carries the code, the masked claimant, the expiry and a do-not-share warning", () => {
+    const m = codeMessage("Rosalia Studio", "K7M2PQ", "j***@gmail.com");
     expect(m).toContain("EV-K7M2PQ");
     expect(m).toContain("evntlyapp.com");
-    expect(m).toMatch(/don't share/i);
+    expect(m).toContain("claimed by j***@gmail.com");
+    expect(m).toContain("72 hours");
+    expect(m).toMatch(/never send it to anyone/i);
+    expect(m).toMatch(/not me/);
   });
 });

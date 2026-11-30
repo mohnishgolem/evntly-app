@@ -11,8 +11,17 @@
 --             claim/prepare/code RPCs and the stale-claim sweeper are removed.
 --   Claims waiting for a channel code can then only be verified by hand.
 -- Listings claimed without email stay unapprovable until verified. To verify
--- one after rolling back, set ownership_verified_at/_by/_note on its draft
--- with the service role (the guard allows null → value once).
+-- one after rolling back (only after confirming with the owner in the
+-- business's own thread), in ONE transaction with the service role:
+--   begin;
+--   select set_config('evntly.ownership_override', '<draft id>', true);
+--   update public.vendor_listing_drafts set ownership_verified_at = now(),
+--     ownership_verified_by = '<admin user id>', ownership_note = '<how you confirmed it>'
+--   where id = '<draft id>';
+--   insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note)
+--   values ('<draft id>', '<admin user id>', 'ownership_verified', 'manual override after rollback: <how>');
+--   commit;
+-- The guard allows null → value once and requires who and a note.
 --
 -- Find claims still waiting:
 --   select provider_id, claimed_by, ownership_method from public.vendor_listing_drafts
@@ -28,6 +37,7 @@ end
 $$;
 drop function if exists public.release_stale_draft_claims();
 drop function if exists public.release_listing_draft(uuid, uuid, text);
+drop function if exists public.admin_ownership_action(uuid, uuid, text, text, text);
 drop function if exists public.verify_ownership_code(uuid, text);
 drop function if exists public.reserve_listing_draft(uuid, uuid, text, text, text);
 drop function if exists public.prepare_assisted_draft(text, jsonb, text, text, uuid, uuid, text, timestamptz, timestamptz);

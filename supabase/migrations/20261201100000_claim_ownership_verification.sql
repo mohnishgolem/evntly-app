@@ -58,9 +58,10 @@ alter table public.vendor_listing_drafts
   add column if not exists prospect_id uuid references public.vendor_prospects (id) on delete set null,
   add column if not exists email_source text check (email_source in ('owner_provided', 'published')),
   add column if not exists ownership_method text check (ownership_method in ('email_match', 'email_review', 'channel_code')),
-  -- Shown to the claimant so they can send it from the business's channel.
-  -- Only meaningful when it ARRIVES from the business's own account, which a
-  -- person checks; service role only.
+  -- We send it into the business's OWN existing thread (never to the
+  -- claimant, never in the claim link); the claimant types it in. Service
+  -- role only, never returned to the claimant's request path. Valid only
+  -- once marked sent, for 72 hours; an admin can replace it.
   add column if not exists ownership_code text check (ownership_code ~ '^[A-HJ-NP-Z2-9]{6}$'),
   add column if not exists ownership_verified_at timestamptz,
   add column if not exists ownership_verified_by uuid references auth.users (id) on delete set null,
@@ -147,7 +148,7 @@ create table if not exists public.vendor_listing_draft_events (
   actor_user_id uuid references auth.users (id) on delete set null,
   action text not null check (action in (
     'prepared', 'edited', 'link_issued', 'link_revoked', 'link_opened', 'claimed', 'claim_resumed',
-    'claim_released', 'listing_linked', 'code_sent', 'code_failed', 'ownership_verified', 'ownership_rejected', 'removal_requested'
+    'claim_released', 'listing_linked', 'code_sent', 'code_failed', 'code_replaced', 'ownership_verified', 'ownership_rejected', 'removal_requested'
   )),
   note text check (note is null or char_length(note) <= 500),
   created_at timestamptz not null default now()
@@ -192,6 +193,9 @@ begin
   if new.origin is distinct from old.origin then
     raise exception 'A draft can''t change origin.' using errcode = 'P0001';
   end if;
+  if old.revoked_at is not null and new.revoked_at is distinct from old.revoked_at then
+    raise exception 'A revoked link can''t be restored. Prepare a new draft.' using errcode = 'P0001';
+  end if;
   if new.provider_id is not null and new.claimed_at is null then
     raise exception 'Only a claimed draft can be linked to a listing.' using errcode = 'P0001';
   end if;
@@ -219,7 +223,9 @@ begin
          and not (new.claimed_by is null and not exists (select 1 from auth.users u where u.id = old.claimed_by)))
        or new.claimed_at is distinct from old.claimed_at
        or new.ownership_method is distinct from old.ownership_method
-       or new.ownership_code is distinct from old.ownership_code
+       -- …a code changes only through admin_ownership_action('replace_code').
+       or (new.ownership_code is distinct from old.ownership_code
+           and coalesce(current_setting('evntly.replacing_code', true), '') <> new.id::text)
        or (old.provider_id is not null and new.provider_id is distinct from old.provider_id
            -- …except the foreign key clearing it because the listing was deleted.
            and not (new.provider_id is null and not exists (select 1 from public.service_providers sp where sp.id = old.provider_id))) then
@@ -228,6 +234,29 @@ begin
     if (old.ownership_verified_at is not null and new.ownership_verified_at is distinct from old.ownership_verified_at)
        or (old.ownership_rejected_at is not null and new.ownership_rejected_at is distinct from old.ownership_rejected_at) then
       raise exception 'An ownership decision can''t be changed or undone.' using errcode = 'P0001';
+    end if;
+    -- Every decision on a code or review claim names who made it and why.
+    if new.ownership_method in ('channel_code', 'email_review')
+       and ((new.ownership_verified_at is not null and old.ownership_verified_at is null)
+            or (new.ownership_rejected_at is not null and old.ownership_rejected_at is null))
+       and (new.ownership_note is null
+            or (new.ownership_verified_at is not null and new.ownership_verified_by is null)) then
+      raise exception 'An ownership decision needs who made it and a note.' using errcode = 'P0001';
+    end if;
+    -- A code claim is verified by the claimant typing the code, or by an
+    -- admin only after the claimant is locked out (5 wrong codes). The only
+    -- other way is the documented manual override (rollback file), which
+    -- still records who and why.
+    if new.ownership_method = 'channel_code' and new.ownership_verified_at is not null and old.ownership_verified_at is null
+       and new.ownership_verified_by is distinct from new.claimed_by and old.ownership_attempts < 5
+       and coalesce(current_setting('evntly.ownership_override', true), '') <> new.id::text then
+      raise exception 'A code claim is verified by the claimant''s code, or by an admin after lockout.' using errcode = 'P0001';
+    end if;
+    -- Wrong tries only ever go up one at a time (reset only with a new code).
+    if new.ownership_attempts > old.ownership_attempts + 1
+       or (new.ownership_attempts < old.ownership_attempts
+           and coalesce(current_setting('evntly.replacing_code', true), '') <> new.id::text) then
+      raise exception 'Code tries can''t be rewritten.' using errcode = 'P0001';
     end if;
   end if;
   return new;
@@ -383,10 +412,12 @@ grant execute on function public.prepare_assisted_draft(text, jsonb, text, text,
 -- p_code: a fresh code from the app, used only for a channel_code claim.
 -- Returns status: claimed | resumed | saved | taken | closed | replaced | forbidden
 --                 | has_listing | other_claim | not_found
-create or replace function public.reserve_listing_draft(
+-- The code is never returned: it goes to the business's own channel only.
+drop function if exists public.reserve_listing_draft(uuid, uuid, text, text, text);
+create function public.reserve_listing_draft(
   p_draft_id uuid, p_user_id uuid, p_user_email text, p_token_hash text, p_code text
 )
-returns table (status text, ownership_method text, ownership_code text, provider_id text)
+returns table (status text, ownership_method text, provider_id text)
 language plpgsql
 security definer
 set search_path to ''
@@ -398,39 +429,39 @@ declare
   v timestamptz;
 begin
   select * into d from public.vendor_listing_drafts where id = p_draft_id for update;
-  if not found then return query select 'not_found', null::text, null::text, null::text; return; end if;
+  if not found then return query select 'not_found', null::text, null::text; return; end if;
 
   if d.claimed_at is not null then
     if d.claimed_by = p_user_id and d.provider_id is null then
       insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action) values (d.id, p_user_id, 'claim_resumed');
-      return query select 'resumed', d.ownership_method, d.ownership_code, null::text;
+      return query select 'resumed', d.ownership_method, null::text;
     elsif d.claimed_by = p_user_id then
-      return query select 'saved', d.ownership_method, d.ownership_code, d.provider_id;
+      return query select 'saved', d.ownership_method, d.provider_id;
     else
-      return query select 'taken', null::text, null::text, null::text;
+      return query select 'taken', null::text, null::text;
     end if;
     return;
   end if;
 
   if d.revoked_at is not null or d.expires_at <= now() then
-    return query select 'closed', null::text, null::text, null::text; return;
+    return query select 'closed', null::text, null::text; return;
   end if;
   if p_token_hash is not null and p_token_hash <> d.token_hash then
-    return query select 'replaced', null::text, null::text, null::text; return;
+    return query select 'replaced', null::text, null::text; return;
   end if;
   -- Found by email (no link): only that email. Prepared drafts tied to an
   -- email: only that email, link or not. Self drafts: whoever holds the link.
   if em = ''
      or (p_token_hash is null and (d.email is null or lower(btrim(d.email)) <> em))
      or (d.origin = 'assisted' and d.email is not null and lower(btrim(d.email)) <> em) then
-    return query select 'forbidden', null::text, null::text, null::text; return;
+    return query select 'forbidden', null::text, null::text; return;
   end if;
   -- One listing per account; one open claim per account.
   if exists (select 1 from public.service_providers sp where sp.owner_user_id = p_user_id) then
-    return query select 'has_listing', null::text, null::text, null::text; return;
+    return query select 'has_listing', null::text, null::text; return;
   end if;
   if exists (select 1 from public.vendor_listing_drafts x where x.claimed_by = p_user_id and x.provider_id is null and x.id <> d.id) then
-    return query select 'other_claim', null::text, null::text, null::text; return;
+    return query select 'other_claim', null::text, null::text; return;
   end if;
 
   if d.origin = 'assisted' then
@@ -454,7 +485,7 @@ begin
     insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note)
     values (d.id, p_user_id, 'ownership_verified', 'claimant''s verified email is the one the owner gave us');
   end if;
-  return query select 'claimed', m, case when m = 'channel_code' then p_code end, null::text;
+  return query select 'claimed', m, null::text;
 end;
 $$;
 revoke all on function public.reserve_listing_draft(uuid, uuid, text, text, text) from public, anon, authenticated;
@@ -501,7 +532,8 @@ revoke all on function public.release_stale_draft_claims() from public, anon, au
 
 -- ── Code check (2) ───────────────────────────────────────────────────────
 -- The claimant types the code we sent to the business's channel.
--- Returns: verified | wrong | locked | none
+-- Returns: verified | wrong | locked | not_sent | expired | none
+-- not_sent / expired don't use up a try.
 create or replace function public.verify_ownership_code(p_user_id uuid, p_code text)
 returns text
 language plpgsql
@@ -518,6 +550,8 @@ begin
   for update;
   if not found then return 'none'; end if;
   if d.ownership_attempts >= 5 then return 'locked'; end if;
+  if d.ownership_code_sent_at is null then return 'not_sent'; end if;
+  if d.ownership_code_sent_at < now() - interval '72 hours' then return 'expired'; end if;
   if p_code is null or upper(p_code) <> d.ownership_code then
     update public.vendor_listing_drafts set ownership_attempts = ownership_attempts + 1, updated_at = now() where id = d.id;
     insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action) values (d.id, p_user_id, 'code_failed');
@@ -534,4 +568,68 @@ end;
 $$;
 revoke all on function public.verify_ownership_code(uuid, text) from public, anon, authenticated;
 grant execute on function public.verify_ownership_code(uuid, text) to service_role;
+
+-- ── Admin decisions (S2/S3 of the 1 Dec independent review) ──────────────
+-- One call per admin decision: the row change and its audit event commit
+-- together, or neither does. Actions:
+--   code_sent    the admin pasted THIS code (p_code must match) into the
+--                business's own thread; starts the 72-hour window
+--   replace_code a new code (p_code), e.g. the old one went to the wrong
+--                thread or expired; resets tries and "sent"
+--   verify       email_review claims; channel_code only after lockout
+--   reject       not the owner (permanent; blocks approval)
+-- Returns: done | not_waiting | wrong_code | bad_input
+create or replace function public.admin_ownership_action(
+  p_draft_id uuid, p_admin uuid, p_action text, p_note text, p_code text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  d public.vendor_listing_drafts;
+  note text := btrim(coalesce(p_note, ''));
+begin
+  if p_admin is null or p_action not in ('code_sent', 'replace_code', 'verify', 'reject')
+     or char_length(note) not between 5 and 500 then
+    return 'bad_input';
+  end if;
+  select * into d from public.vendor_listing_drafts
+  where id = p_draft_id and origin = 'assisted' and claimed_at is not null
+    and ownership_verified_at is null and ownership_rejected_at is null
+  for update;
+  if not found then return 'not_waiting'; end if;
+
+  if p_action = 'code_sent' then
+    if d.ownership_method <> 'channel_code' then return 'not_waiting'; end if;
+    if p_code is distinct from d.ownership_code then return 'wrong_code'; end if;
+    update public.vendor_listing_drafts set ownership_code_sent_at = now(), updated_at = now() where id = d.id;
+    insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note) values (d.id, p_admin, 'code_sent', note);
+  elsif p_action = 'replace_code' then
+    if d.ownership_method <> 'channel_code' then return 'not_waiting'; end if;
+    if p_code is null or p_code !~ '^[A-HJ-NP-Z2-9]{6}$' or p_code = d.ownership_code then return 'bad_input'; end if;
+    perform set_config('evntly.replacing_code', d.id::text, true);
+    update public.vendor_listing_drafts
+    set ownership_code = p_code, ownership_code_sent_at = null, ownership_attempts = 0, updated_at = now()
+    where id = d.id;
+    perform set_config('evntly.replacing_code', '', true);
+    insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note) values (d.id, p_admin, 'code_replaced', note);
+  elsif p_action = 'verify' then
+    if not (d.ownership_method = 'email_review' or (d.ownership_method = 'channel_code' and d.ownership_attempts >= 5)) then
+      return 'not_waiting';
+    end if;
+    update public.vendor_listing_drafts
+    set ownership_verified_at = now(), ownership_verified_by = p_admin, ownership_note = note, updated_at = now()
+    where id = d.id;
+    insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note) values (d.id, p_admin, 'ownership_verified', note);
+  else
+    update public.vendor_listing_drafts set ownership_rejected_at = now(), ownership_note = note, updated_at = now() where id = d.id;
+    insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note) values (d.id, p_admin, 'ownership_rejected', note);
+  end if;
+  return 'done';
+end;
+$$;
+revoke all on function public.admin_ownership_action(uuid, uuid, text, text, text) from public, anon, authenticated;
+grant execute on function public.admin_ownership_action(uuid, uuid, text, text, text) to service_role;
 select cron.schedule('release-stale-draft-claims', '*/30 * * * *', $$select public.release_stale_draft_claims()$$);

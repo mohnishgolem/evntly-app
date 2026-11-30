@@ -6,6 +6,7 @@ import { getAdminSession } from "@/lib/data/user";
 import { SITE_URL } from "@/lib/config";
 import { parseDraft } from "@/lib/vendor-journey/draft";
 import { claimPath, draftExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
+import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
 
 // Assisted listing drafts: our team prepares a PRIVATE draft for a business
 // owner who has said yes to us doing so (in person, by phone, by DM or by
@@ -17,8 +18,8 @@ import { claimPath, draftExpiry, draftsDb, logDraftEvent, newDraftToken } from "
 //   * the owner's email is optional. With it, only that verified email can
 //     claim (ownership proven at claim time). Without it (owners we only know
 //     by Instagram or website), any verified account can claim, but the
-//     listing can't be approved until they send the code they're shown from
-//     the business's own channel and an admin confirms it here;
+//     listing can't be approved until they type the code an admin pasted
+//     into the business's OWN thread (never into the claim link);
 //   * duplicates and do-not-contact are refused by the database
 //     (prepare_assisted_draft, unique indexes), not just here;
 //   * every action is written to vendor_listing_draft_events;
@@ -210,81 +211,65 @@ const verifySchema = z.object({
     .max(500),
 });
 
+type OwnershipAction = "code_sent" | "replace_code" | "verify" | "reject";
+
 /**
- * email_review claims: the claimant signed in with an email we found
- * published. The admin confirms it's on the business's OWN website (not just
- * a directory) and says where. channel_code claims are confirmed by the
- * claimant typing the code we sent to the business's channel (no admin step).
+ * Every admin ownership decision is ONE database call (admin_ownership_action):
+ * the change and its audit event commit together, and the database enforces
+ * who may decide what (see migration 20261201100000).
  */
-export async function adminVerifyOwnership(input: { id: string; channel: string }): Promise<AdminDraftState> {
+async function ownershipAction(id: string, action: OwnershipAction, note: string, code?: string): Promise<AdminDraftState> {
   const session = await requireAdmin();
   if (!session) return { error: "Not authorized." };
-  const parsed = verifySchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
+  const why = note.trim();
+  if (why.length < 5 || why.length > 500) return { error: "Add a short note (5–500 characters): where, or why." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  const pending = () =>
-    db
-      .from("vendor_listing_drafts")
-      .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
-      .eq("id", parsed.data.id)
-      .eq("origin", "assisted")
-      .not("claimed_at", "is", null)
-      .is("ownership_verified_at", null)
-      .is("ownership_rejected_at", null);
-  // email_review: always an admin check. channel_code: only once the claimant
-  // is locked out after 5 wrong codes, confirmed in the business's own thread.
-  const { data: a } = await pending().eq("ownership_method", "email_review").select("id");
-  const { data: b } = a?.length ? { data: a } : await pending().eq("ownership_method", "channel_code").gte("ownership_attempts", 5).select("id");
-  if (!b?.length) return { error: "This claim isn't waiting for an admin check." };
-  await logDraftEvent(parsed.data.id, "ownership_verified", session.user.id, parsed.data.channel);
+  const { data, error } = await db.rpc("admin_ownership_action", {
+    p_draft_id: id,
+    p_admin: session.user.id,
+    p_action: action,
+    p_note: why,
+    p_code: code ?? null,
+  });
+  if (error) {
+    console.error("[admin-drafts] ownership action failed:", error.message);
+    return { error: "That didn't save. Nothing changed; try again." };
+  }
+  if (data === "wrong_code") return { error: "The code changed since this page loaded. Reload and send the current one." };
+  if (data !== "done") return { error: "This claim isn't waiting for that step (reload the page)." };
   revalidatePath(PATH);
   return { success: true };
 }
 
-/** The admin pasted the code message into the business's own thread. */
-export async function adminMarkCodeSent(id: string, channel: string): Promise<AdminDraftState> {
-  const session = await requireAdmin();
-  if (!session) return { error: "Not authorized." };
-  if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
-  const where = channel.trim();
-  if (where.length < 5 || where.length > 300) return { error: "Say where you sent it (e.g. 'IG thread with @studio_name')." };
-  const db = draftsDb();
-  if (!db) return { error: "Not configured." };
-  const { data } = await db
-    .from("vendor_listing_drafts")
-    .update({ ownership_code_sent_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("ownership_method", "channel_code")
-    .is("ownership_verified_at", null)
-    .is("ownership_rejected_at", null)
-    .select("id");
-  if (!data?.length) return { error: "This claim isn't waiting for a code." };
-  await logDraftEvent(id, "code_sent", session.user.id, where);
-  revalidatePath(PATH);
-  return { success: true };
+/**
+ * email_review claims: the claimant signed in with an email we found
+ * published. The admin confirms it's on the business's OWN website (not just
+ * a directory) and says where. channel_code claims are verified by the
+ * claimant typing the code we sent to the business's own thread; an admin
+ * can verify one only after the claimant is locked out (5 wrong codes), and
+ * only after confirming with the owner in that same thread. A code that
+ * ARRIVES from someone in a DM is never proof.
+ */
+export async function adminVerifyOwnership(input: { id: string; channel: string }): Promise<AdminDraftState> {
+  const parsed = verifySchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  return ownershipAction(parsed.data.id, "verify", parsed.data.channel);
+}
+
+/** The admin pasted THIS code's message into the business's own thread (starts its 72 hours). */
+export async function adminMarkCodeSent(id: string, channel: string, code: string): Promise<AdminDraftState> {
+  if (channel.trim().length < 5) return { error: "Say where you sent it (e.g. 'IG thread with @studio_name')." };
+  return ownershipAction(id, "code_sent", channel, code);
+}
+
+/** A fresh code (the old one expired or went to the wrong thread). Resets tries; send the new one. */
+export async function adminReplaceOwnershipCode(id: string, reason: string): Promise<AdminDraftState> {
+  return ownershipAction(id, "replace_code", reason, newOwnershipCode());
 }
 
 /** Not the owner (or can't prove it). The listing stays private and can't be approved. */
 export async function adminRejectOwnership(id: string, note: string): Promise<AdminDraftState> {
-  const session = await requireAdmin();
-  if (!session) return { error: "Not authorized." };
-  if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
-  const reason = note.trim();
-  if (reason.length < 5 || reason.length > 500) return { error: "Say why (5–500 characters)." };
-  const db = draftsDb();
-  if (!db) return { error: "Not configured." };
-  const { data } = await db
-    .from("vendor_listing_drafts")
-    .update({ ownership_rejected_at: new Date().toISOString(), ownership_note: reason })
-    .eq("id", id)
-    .eq("origin", "assisted")
-    .not("claimed_at", "is", null)
-    .is("ownership_verified_at", null)
-    .is("ownership_rejected_at", null)
-    .select("id");
-  if (!data?.length) return { error: "This claim isn't waiting for verification." };
-  await logDraftEvent(id, "ownership_rejected", session.user.id, reason);
-  revalidatePath(PATH);
-  return { success: true };
+  return ownershipAction(id, "reject", note);
 }

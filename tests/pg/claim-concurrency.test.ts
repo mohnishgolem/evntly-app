@@ -189,7 +189,7 @@ describe.skipIf(!RUN)("claims on real Postgres with separate connections", () =>
       const sp = await one(`insert into public.service_providers (owner_user_id, name, status) values ('${u.id}', 'Approve ${i}', 'pending_review') returning id;`);
       const [approve] = await race([
         `update public.service_providers set status='approved' where id='${sp}';`,
-        `update public.vendor_listing_drafts set ownership_verified_at = now(), ownership_note = 'IG DM from @biz' where id='${d.id}';`,
+        `select public.admin_ownership_action('${d.id}', '${ADMIN}', 'code_sent', 'IG thread with @biz', (select ownership_code from public.vendor_listing_drafts where id='${d.id}')); select public.verify_ownership_code('${u.id}', (select ownership_code from public.vendor_listing_drafts where id='${d.id}'));`,
       ]);
       const status = await one(`select status from public.service_providers where id='${sp}'`);
       if (approve.code === 0) {
@@ -201,5 +201,20 @@ describe.skipIf(!RUN)("claims on real Postgres with separate connections", () =>
         expect(status).toBe("pending_review");
       }
     }
+  });
+
+  it("parallel wrong codes: at most 5 tries are ever counted, then locked (independent review)", { timeout: 120_000 }, async () => {
+    const u = USERS[44];
+    const d = await prepare("Brute Force");
+    await one(claimSql(d.id, u, d.token));
+    await one(`select public.admin_ownership_action('${d.id}', '${ADMIN}', 'code_sent', 'IG thread with @biz', (select ownership_code from public.vendor_listing_drafts where id='${d.id}'));`);
+    const r = await race(Array.from({ length: 12 }, () => `select public.verify_ownership_code('${u.id}', 'AAAAAA');`));
+    const outs = r.map((x) => x.out.split("\n").pop());
+    expect(outs.filter((o) => o === "wrong").length).toBe(4);
+    expect(outs.filter((o) => o === "locked").length).toBe(8);
+    expect(await one(`select ownership_attempts from public.vendor_listing_drafts where id='${d.id}'`)).toBe("5");
+    expect(await one(`select count(*) from public.vendor_listing_draft_events where draft_id='${d.id}' and action='code_failed'`)).toBe("5");
+    // Even the right code is refused once locked.
+    expect(await one(`select public.verify_ownership_code('${u.id}', (select ownership_code from public.vendor_listing_drafts where id='${d.id}'))`)).toBe("locked");
   });
 });

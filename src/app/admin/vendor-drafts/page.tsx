@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { categoryLabel } from "@/lib/config";
 import { draftsDb } from "@/lib/vendor-journey/server";
 import { parseDraft } from "@/lib/vendor-journey/draft";
+import { codeExpired } from "@/lib/vendor-journey/mask";
 
 export const metadata: Metadata = { title: "Vendor drafts", robots: { index: false, follow: false } };
 
@@ -194,6 +195,8 @@ export default async function AdminVendorDraftsPage() {
                     codeSentAt={r.ownership_code_sent_at}
                     locked={r.ownership_attempts >= 5}
                     trust={trusts.get(r.id) ?? null}
+                    claimantEmail={(r.claimed_by && claimants.get(r.claimed_by)) || null}
+                    expired={codeExpired(r.ownership_code_sent_at)}
                   />
                 </li>
               );

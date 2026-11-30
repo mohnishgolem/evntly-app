@@ -363,6 +363,8 @@ export async function submitOwnershipCode(_: OwnershipCodeState, form: FormData)
   }
   if (data === "locked") return { error: "Too many tries. We'll check it with you ourselves: reply in the chat where we messaged you." };
   if (data === "none") return { error: "There's nothing waiting for a code on this account." };
+  if (data === "not_sent") return { error: "We haven't sent your code yet. It'll arrive in your business's own Instagram, Facebook or website email shortly." };
+  if (data === "expired") return { error: "That code has expired. Reply in the chat where we messaged you and we'll send a new one." };
   return { error: "That code doesn't match. Check the message we sent to your business's Instagram, Facebook or website email." };
 }
 
@@ -433,5 +435,7 @@ export async function submitBusinessEmailCode(_: BusinessEmailState, form: FormD
   if (data === "locked") return { error: "Too many tries. We'll confirm it with you ourselves." };
   if (data === "untrusted") return { error: "We'll confirm this one with you ourselves." };
   if (data === "none") return { error: "There's nothing waiting for a code on this account." };
+  if (data === "not_sent") return { error: "We haven't sent your code yet. It'll arrive in your business's own Instagram, Facebook or website email shortly." };
+  if (data === "expired") return { error: "That code has expired. Reply in the chat where we messaged you and we'll send a new one." };
   return { error: "That code doesn't match. Check the latest email we sent." };
 }

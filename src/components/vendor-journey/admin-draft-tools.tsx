@@ -16,11 +16,13 @@ import {
   adminMarkLinkSent,
   adminNewClaimLink,
   adminRejectOwnership,
+  adminReplaceOwnershipCode,
   adminRevokeDraft,
   adminVerifyOwnership,
   type AdminDraftState,
 } from "@/lib/actions/admin-vendor-drafts";
 import { EMPTY_DRAFT, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { maskEmail } from "@/lib/vendor-journey/mask";
 
 const categories = VENDOR_CATEGORIES.filter((c) => LAUNCH_CATEGORIES.includes(c.value));
 
@@ -45,7 +47,7 @@ function OneTimeLink({ link }: { link: string }) {
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days and can be claimed once.
-        Without an owner email, the claimant must send a code from the business&apos;s own account before the listing can be approved.
+        Without an owner email, the listing can&apos;t be approved until the claimant types a code you send to the business&apos;s own thread.
       </p>
     </div>
   );
@@ -106,7 +108,7 @@ export function AdminDraftForm() {
             <Input id="ad-email" type="email" className="h-10 rounded-xl" value={email} onChange={(e) => setEmail(e.target.value)} />
             <p className="text-xs text-muted-foreground">
               With an email, only that verified address can claim it. Leave blank if you only have their Instagram or website: they&apos;ll prove ownership with
-              a code sent from the business&apos;s account.
+              a code you send to the business&apos;s own thread.
             </p>
           </div>
           {email.trim() && (
@@ -258,12 +260,16 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
   );
 }
 
-/** The message the admin pastes into the business's own thread. */
-export function codeMessage(businessName: string, code: string) {
+/**
+ * The message the admin pastes into the business's own thread. It names the
+ * claiming account (masked) so the owner can tell their own claim from
+ * someone else's (independent review S1, 1 Dec 2026).
+ */
+export function codeMessage(businessName: string, code: string, claimant: string) {
   return [
     `Hi ${businessName}, it's Sai from Evntly.`,
-    `Someone just claimed your free Evntly listing. If that was you, enter this code on your listing page at evntlyapp.com: EV-${code}`,
-    `Only type it on evntlyapp.com and don't share it with anyone. If it wasn't you, reply "not me" and we'll remove the claim.`,
+    `Your free Evntly listing was just claimed by ${claimant}. If that's you, enter this code on your listing page at evntlyapp.com: EV-${code} (it works for 72 hours).`,
+    `Only type it on evntlyapp.com and never send it to anyone, including us. If you don't recognise that account, reply "not me" and we'll remove the claim.`,
   ].join("\n\n");
 }
 
@@ -284,6 +290,8 @@ export function OwnershipCheck({
   codeSentAt,
   locked = false,
   trust = null,
+  claimantEmail = null,
+  expired = false,
 }: {
   id: string;
   method: "channel_code" | "email_review";
@@ -292,6 +300,10 @@ export function OwnershipCheck({
   code?: string | null;
   codeSentAt?: string | null;
   locked?: boolean;
+  /** The claimant's email, masked in the code message. */
+  claimantEmail?: string | null;
+  /** Sent more than 72 hours ago (worked out on the server). */
+  expired?: boolean;
   /** Business-email verification verdict from the database, if a business email was recorded. */
   trust?: { trusted: boolean; reason: string } | null;
 }) {
@@ -300,7 +312,8 @@ export function OwnershipCheck({
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
   if (state?.success) return <p className="mt-2 text-sm font-medium text-success-text">Done.</p>;
-  const message = code ? codeMessage(businessName, code) : "";
+  const message = code ? codeMessage(businessName, code, maskEmail(claimantEmail)) : "";
+
   return (
     <div className="mt-3 space-y-2">
       {trust && (
@@ -312,8 +325,10 @@ export function OwnershipCheck({
       {method === "channel_code" && !locked ? (
         <>
           <p className="text-xs text-muted-foreground">
-            Paste this into the thread with the business&apos;s own account above (not a new account that messages you). They type the code on their page
-            and it&apos;s confirmed automatically.{codeSentAt ? " Sent already: only resend if they ask." : ""}
+            First check in that thread that the owner started a claim. Then paste this into the thread with the business&apos;s own account above (not
+            a new account that messages you) and press Mark sent: the code only works once marked sent, for 72 hours. They type it on their page and
+            it&apos;s confirmed automatically. A code someone sends <em>to</em> us is never proof.
+            {expired ? " This code has expired: make a new one." : codeSentAt ? " Sent already: only resend if they ask." : ""}
           </p>
           <Textarea readOnly rows={5} value={message} className="rounded-xl font-mono text-xs" onFocus={(e) => e.target.select()} />
           <div className="flex flex-wrap items-center gap-2">
@@ -335,8 +350,25 @@ export function OwnershipCheck({
               value={channel}
               onChange={(e) => setChannel(e.target.value)}
             />
-            <Button size="sm" type="button" disabled={pending || channel.trim().length < 5} onClick={() => start(async () => setState(await adminMarkCodeSent(id, channel)))}>
+            <Button
+              size="sm"
+              type="button"
+              disabled={pending || channel.trim().length < 5 || !code}
+              onClick={() => start(async () => setState(await adminMarkCodeSent(id, channel, code ?? "")))}
+            >
               Mark sent
+            </Button>
+            <Button
+              size="sm"
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                const why = prompt("Why a new code? (e.g. expired, sent to the wrong thread). The old code stops working.");
+                if (why) start(async () => setState(await adminReplaceOwnershipCode(id, why)));
+              }}
+            >
+              New code
             </Button>
           </div>
         </>

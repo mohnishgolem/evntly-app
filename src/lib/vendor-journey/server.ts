@@ -33,7 +33,6 @@ export type DraftRow = {
   prospect_id: string | null;
   email_source: "owner_provided" | "published" | null;
   ownership_method: "email_match" | "email_review" | "channel_code" | null;
-  ownership_code: string | null;
   ownership_verified_at: string | null;
   ownership_rejected_at: string | null;
 };
@@ -45,7 +44,7 @@ export type StoredDraft = {
   tokenHash: string | null;
 };
 
-const COLUMNS = "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, prospect_id, email_source, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at";
+const COLUMNS = "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, prospect_id, email_source, ownership_method, ownership_verified_at, ownership_rejected_at";
 
 /** The service-role client, untyped for this table (not in generated types yet). */
 export function draftsDb(): SupabaseClient | null {

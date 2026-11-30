@@ -130,6 +130,12 @@ begin
   if new.business_email is distinct from old.business_email and new.origin <> 'assisted' then
     raise exception 'Only prepared drafts carry a business email.' using errcode = 'P0001';
   end if;
+  -- A released claim starts clean: the next claimant gets their own sends.
+  if old.claimed_at is not null and new.claimed_at is null then
+    new.business_email_challenge_hash := null;
+    new.business_email_challenge_expires_at := null;
+    new.business_email_challenge_sends := 0;
+  end if;
   return new;
 end;
 $$;

@@ -51,6 +51,9 @@ const reserve = async (db: Db, id: string, user: string, email: string, token: s
 const listing = async (db: Db, owner: string, status = "draft") =>
   (await db.query(`insert into public.service_providers (owner_user_id, name, status) values ('${owner}', 'L', '${status}') returning id`)).rows[0].id as string;
 const draftRow = async (db: Db, id: string) => (await db.query(`select * from public.vendor_listing_drafts where id='${id}'`)).rows[0];
+const act = async (db: Db, id: string, action: string, note = "IG thread with @studio", c: string | null = null) =>
+  (await db.query(`select public.admin_ownership_action('${id}', '${ADMIN}', '${action}', ${q(note)}, ${q(c)}) as r`)).rows[0].r;
+const sendCode = (db: Db, id: string) => act(db, id, "code_sent", "IG thread with @studio", "K7M2PQ");
 const code = async (db: Db, user: string, c: string) => (await db.query(`select public.verify_ownership_code('${user}', '${c}') as r`)).rows[0].r;
 const ageClaim = (db: Db, id: string, interval: string) =>
   db.exec(`alter table public.vendor_listing_drafts disable trigger trg_vendor_listing_drafts_guard;
@@ -111,9 +114,12 @@ it("claim: single use, bound to the current link, one per account, ownership dec
   const a = await prepare(db);
   expect(await reserve(db, a.id, B, "bob@dj.com.au", "f".repeat(64))).toMatchObject({ status: "replaced" });
   expect(await reserve(db, a.id, B, "bob@dj.com.au", null)).toMatchObject({ status: "forbidden" });
-  expect(await reserve(db, a.id, B, "bob@dj.com.au", a.token)).toMatchObject({ status: "claimed", ownership_method: "channel_code", ownership_code: "K7M2PQ" });
+  expect(await reserve(db, a.id, B, "bob@dj.com.au", a.token)).toMatchObject({ status: "claimed", ownership_method: "channel_code" });
+  expect(Object.keys(await reserve(db, a.id, B, "bob@dj.com.au", null))).not.toContain("ownership_code"); // S4: never returned
+  expect((await draftRow(db, a.id)).ownership_code).toBe("K7M2PQ");
   expect(await reserve(db, a.id, A, "alice@photo.com.au", a.token)).toMatchObject({ status: "taken" });
-  expect(await reserve(db, a.id, B, "bob@dj.com.au", null, "ZZZZZZ")).toMatchObject({ status: "resumed", ownership_code: "K7M2PQ" }); // retry, no link needed
+  expect(await reserve(db, a.id, B, "bob@dj.com.au", null, "ZZZZZZ")).toMatchObject({ status: "resumed", ownership_method: "channel_code" }); // retry, no link needed
+  expect((await draftRow(db, a.id)).ownership_code).toBe("K7M2PQ"); // the retry's code doesn't replace it
   // One open claim per account.
   const a2 = await prepare(db);
   expect(await reserve(db, a2.id, B, "bob@dj.com.au", a2.token)).toMatchObject({ status: "other_claim" });
@@ -160,6 +166,9 @@ it("the claimant proves ownership by typing the code sent to the business's chan
   const { db } = await setupDb([prereqs, drafts, up]);
   const a = await prepare(db);
   await reserve(db, a.id, B, "bob@dj.com.au", a.token);
+  expect(await code(db, B, "K7M2PQ")).toBe("not_sent"); // only once we've sent it
+  expect((await draftRow(db, a.id)).ownership_attempts).toBe(0);
+  expect(await sendCode(db, a.id)).toBe("done");
   expect(await code(db, A, "K7M2PQ")).toBe("none"); // not their claim
   expect(await code(db, B, "AAAAAA")).toBe("wrong");
   expect(await code(db, B, "k7m2pq")).toBe("verified");
@@ -168,6 +177,7 @@ it("the claimant proves ownership by typing the code sent to the business's chan
 
   const b = await prepare(db);
   await reserve(db, b.id, A, "alice@photo.com.au", b.token);
+  await sendCode(db, b.id);
   for (let i = 0; i < 4; i++) expect(await code(db, A, "AAAAAA")).toBe("wrong");
   expect(await code(db, A, "AAAAAA")).toBe("locked");
   expect(await code(db, A, "K7M2PQ")).toBe("locked"); // even the right code, once locked
@@ -225,7 +235,7 @@ it("claimed prepared drafts can't be deleted, rewritten or un-decided", { timeou
 
   await db.exec(`update public.vendor_listing_drafts set ownership_rejected_at = now(), ownership_note = 'look-alike account' where id='${a.id}'`);
   expect(await err(db.query(`update public.vendor_listing_drafts set ownership_rejected_at = null where id='${a.id}'`))).toMatch(/can't be changed or undone/);
-  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_verified_at = now() where id='${a.id}'`))).toMatch(/verified_xor_rejected/);
+  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_verified_at = now() where id='${a.id}'`))).toMatch(/needs who made it|verified_xor_rejected/);
 });
 
 it("deleting the listing or the account still works (foreign keys clear the claim fields)", { timeout: 60_000 }, async () => {
@@ -255,6 +265,7 @@ it("approval gate: update, insert and owner change, by listing or claimant; only
   const live = await listing(db, ADMIN, "approved");
   expect(await err(db.query(`update public.service_providers set owner_user_id='${B}' where id='${live}'`))).toMatch(/proven they own/);
 
+  await sendCode(db, a.id);
   expect(await code(db, B, "K7M2PQ")).toBe("verified");
   await db.exec(`update public.service_providers set status='approved' where id='${sp}'`);
 
@@ -316,7 +327,9 @@ it("rollback keeps the gate, guard and history; revokes drafts the old app can't
   expect(
     await err(db.query(`insert into public.vendor_listing_drafts (token_hash, origin, created_by, permission_note, permission_at) values ('${hash()}', 'assisted', '${ADMIN}', 'IG DM reply: yes please', now())`))
   ).toMatch(/need the owner's email/);
-  await db.exec(`update public.vendor_listing_drafts set ownership_verified_at=now(), ownership_note='IG DM from @studio' where id='${claimed.id}'`);
+  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_verified_at=now(), ownership_verified_by='${ADMIN}', ownership_note='IG DM from @studio' where id='${claimed.id}'`))).toMatch(/after lockout/);
+  await db.exec(`begin; select set_config('evntly.ownership_override', '${claimed.id}', true);
+    update public.vendor_listing_drafts set ownership_verified_at=now(), ownership_verified_by='${ADMIN}', ownership_note='IG DM from @studio' where id='${claimed.id}'; commit;`);
   await db.exec(`update public.service_providers set status='approved' where id='${sp}'`);
   expect(await err(db.query(`select public.verify_ownership_code('${B}', 'K7M2PQ')`))).toMatch(/does not exist/);
 });
@@ -337,6 +350,7 @@ it("re-review fixes: handle normalisation, locked claims kept, no false release 
   // A claim locked after 5 wrong codes is never reset by the sweeper.
   const a = await prepare(db);
   await reserve(db, a.id, A, "alice@photo.com.au", a.token);
+  await sendCode(db, a.id);
   for (let i = 0; i < 5; i++) await code(db, A, "AAAAAA");
   await ageClaim(db, a.id, "3 hours");
   expect((await db.query(`select public.release_stale_draft_claims() as n`)).rows[0].n).toBe(0);
@@ -360,4 +374,71 @@ it("migration links legacy claims the previous app left unlinked", { timeout: 60
   }
   await db.exec(up); // would fail on the unique open-claim index without the backfill
   expect((await db.query(`select count(*)::int n from public.vendor_listing_drafts where claimed_by='${A}' and provider_id='${sp}'`)).rows[0].n).toBe(2);
+});
+
+it("independent review (1 Dec): codes expire, can be replaced, admin decisions are atomic and enforced", { timeout: 60_000 }, async () => {
+  const { db, as, err } = await setupDb([prereqs, drafts, up]);
+  const C3 = "00000000-0000-0000-0000-0000000000c3";
+  await db.exec(`insert into auth.users (id, email) values ('${C3}', 'imp@x.com')`);
+  const ev = async (id: string, action: string) =>
+    (await db.query(`select count(*)::int n from public.vendor_listing_draft_events where draft_id='${id}' and action='${action}' and actor_user_id='${ADMIN}'`)).rows[0].n;
+  const a = await prepare(db);
+  await reserve(db, a.id, B, "bob@dj.com.au", a.token);
+
+  // "Sent" must name the current code; a note is required.
+  expect(await act(db, a.id, "code_sent", "IG thread with @studio", "ZZZZZZ")).toBe("wrong_code");
+  expect(await act(db, a.id, "code_sent", "IG", "K7M2PQ")).toBe("bad_input");
+  expect(await act(db, a.id, "code_sent", "IG thread with @studio", "K7M2PQ")).toBe("done");
+  expect(await ev(a.id, "code_sent")).toBe(1);
+
+  // Expired after 72 hours: no try used.
+  await db.exec(`update public.vendor_listing_drafts set ownership_code_sent_at = now() - interval '73 hours' where id='${a.id}'`);
+  expect(await code(db, B, "K7M2PQ")).toBe("expired");
+  expect((await draftRow(db, a.id)).ownership_attempts).toBe(0);
+
+  // Admin verify before lockout is refused (RPC and direct write).
+  expect(await act(db, a.id, "verify", "seemed fine")).toBe("not_waiting");
+  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_verified_at=now(), ownership_verified_by='${ADMIN}', ownership_note='direct write' where id='${a.id}'`))).toMatch(/after lockout/);
+  // A decision with no actor or note is refused.
+  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_rejected_at=now() where id='${a.id}'`))).toMatch(/needs who made it/);
+  // Tries can't be faked into a lockout or reset by hand.
+  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_attempts=5 where id='${a.id}'`))).toMatch(/can't be rewritten/);
+  await db.exec(`update public.vendor_listing_drafts set ownership_code_sent_at = now() where id='${a.id}'`);
+  await code(db, B, "AAAAAA");
+  expect(await err(db.query(`update public.vendor_listing_drafts set ownership_attempts=0 where id='${a.id}'`))).toMatch(/can't be rewritten/);
+
+  // Replace: new code, tries and "sent" reset, old code dead, logged.
+  expect(await act(db, a.id, "replace_code", "sent to the wrong thread", "K7M2PQ")).toBe("bad_input"); // same code
+  expect(await act(db, a.id, "replace_code", "sent to the wrong thread", "M3N4P5")).toBe("done");
+  expect(await draftRow(db, a.id)).toMatchObject({ ownership_code: "M3N4P5", ownership_attempts: 0, ownership_code_sent_at: null });
+  expect(await ev(a.id, "code_replaced")).toBe(1);
+  expect(await code(db, B, "M3N4P5")).toBe("not_sent");
+  await act(db, a.id, "code_sent", "IG thread with @studio", "M3N4P5");
+  expect(await code(db, B, "K7M2PQ")).toBe("wrong");
+  expect(await code(db, B, "M3N4P5")).toBe("verified");
+  expect(await act(db, a.id, "reject", "too late")).toBe("not_waiting"); // decisions are final
+
+  // Locked: admin verify allowed, atomic with its event.
+  const b = await prepare(db);
+  await reserve(db, b.id, A, "alice@photo.com.au", b.token);
+  await sendCode(db, b.id);
+  for (let i = 0; i < 5; i++) await code(db, A, "AAAAAA");
+  expect(await act(db, b.id, "verify", "owner confirmed in IG thread with @studio")).toBe("done");
+  expect(await draftRow(db, b.id)).toMatchObject({ ownership_verified_by: ADMIN, ownership_note: "owner confirmed in IG thread with @studio" });
+  expect(await ev(b.id, "ownership_verified")).toBe(1);
+
+  // Reject: final, logged, by RPC.
+  const c = await prepare(db);
+  await reserve(db, c.id, C3, "imp@x.com", c.token);
+  expect(await act(db, c.id, "reject", "owner said not me")).toBe("done");
+  expect(await ev(c.id, "ownership_rejected")).toBe(1);
+
+  // A revoked link stays revoked.
+  const d = await prepare(db);
+  await db.exec(`update public.vendor_listing_drafts set revoked_at = now() where id='${d.id}'`);
+  expect(await err(db.query(`update public.vendor_listing_drafts set revoked_at = null where id='${d.id}'`))).toMatch(/can't be restored/);
+
+  // Service role only.
+  for (const who of ["anon", A])
+    expect(await as(who, () => err(act(db, a.id, "verify", "trying it")))).toMatch(/permission denied/);
 });

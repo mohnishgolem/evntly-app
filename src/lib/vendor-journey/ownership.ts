@@ -1,4 +1,4 @@
-import { randomInt, timingSafeEqual } from "node:crypto";
+import { randomInt } from "node:crypto";
 
 // Who may continue a private draft, and how a claimant proves they own the
 // business (migration 20261201100000). Pure functions, so the rules are
@@ -11,9 +11,11 @@ import { randomInt, timingSafeEqual } from "node:crypto";
 //                   conversation: verified at once;
 //   * email_review: their verified email is one we found published (website,
 //                   directory): an admin checks it belongs to the business;
-//   * channel_code: no email on file: they send a code from the business's
-//                   own Instagram/Facebook thread or website email, and an
-//                   admin confirms where it came from.
+//   * channel_code: no email on file: an admin pastes a one-time code into
+//                   the business's OWN existing thread (Instagram/Facebook
+//                   or official email), separate from the claim link, and
+//                   the claimant types it in (5 tries, 72 h once sent).
+//                   A code that ARRIVES from someone is never proof.
 // Until verified, the listing can't be approved (DB trigger).
 
 export type DraftAccessRow = { origin: "self" | "assisted"; email: string | null };
@@ -51,14 +53,4 @@ export function normaliseCode(input: string): string {
   return input.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^EV(?=[A-Z0-9]{6}$)/, "");
 }
 
-export function codesMatch(received: string, expected: string | null | undefined): boolean {
-  if (!expected) return false;
-  const a = Buffer.from(normaliseCode(received));
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/** Shown to the claimant: "EV-K7M2PQ" reads as ours in a DM thread. */
-export function displayCode(code: string): string {
-  return `EV-${code}`;
-}
+export { maskEmail } from "@/lib/vendor-journey/mask";

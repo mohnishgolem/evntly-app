@@ -27,7 +27,7 @@ export function OwnershipCodeForm() {
           inputMode="text"
           autoCapitalize="characters"
           autoComplete="one-time-code"
-          placeholder="EV-A1B2C3"
+          placeholder="EV-______"
           className="h-11 w-44 rounded-xl font-mono text-lg tracking-widest uppercase"
           required
         />
