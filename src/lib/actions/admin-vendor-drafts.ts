@@ -5,7 +5,6 @@ import { z } from "zod";
 import { getAdminSession } from "@/lib/data/user";
 import { SITE_URL } from "@/lib/config";
 import { parseDraft } from "@/lib/vendor-journey/draft";
-import { codesMatch } from "@/lib/vendor-journey/ownership";
 import { claimPath, draftExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
 
 // Assisted listing drafts: our team prepares a PRIVATE draft for a business
@@ -120,12 +119,15 @@ export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
   const { token, hash } = newDraftToken();
   const { data, error } = await db
     .from("vendor_listing_drafts")
-    .update({ token_hash: hash, revoked_at: null, expires_at: draftExpiry(Date.now() + 30 * 86_400_000), updated_at: new Date().toISOString() })
+    // Rotates the link of an OPEN draft. A revoked draft stays revoked:
+    // prepare a new one (which re-runs the duplicate and do-not-contact checks).
+    .update({ token_hash: hash, expires_at: draftExpiry(Date.now() + 30 * 86_400_000), updated_at: new Date().toISOString() })
     .eq("id", id)
     .eq("origin", "assisted")
     .is("claimed_at", null)
+    .is("revoked_at", null)
     .select("id");
-  if (error || !data?.length) return { error: "Only unclaimed drafts prepared by the team can get a new link." };
+  if (error || !data?.length) return { error: "Only open, unclaimed drafts get a new link. For a revoked one, prepare a new draft." };
   await logDraftEvent(id, "link_issued", session.user.id, "replaced previous link");
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };
@@ -182,55 +184,61 @@ export async function adminRevokeDraft(id: string): Promise<AdminDraftState> {
 
 const verifySchema = z.object({
   id: z.uuid(),
-  // Required for channel_code claims; not used for email_review.
-  code: z.string().trim().max(20).catch(""),
   channel: z
     .string()
     .trim()
-    .min(5, "Say where the code came from (e.g. 'Instagram DM from @studio_name, the account we contacted').")
+    .min(5, "Say where you checked (e.g. 'hello@studio.com.au is on studio.com.au/contact').")
     .max(500),
 });
 
 /**
- * The claimant sent their code from the business's own channel. The admin
- * types the code they received and where it came from; only then can the
- * listing be approved (DB trigger). Check the sender is the business's real
- * account (the one we contacted), not a look-alike.
+ * email_review claims: the claimant signed in with an email we found
+ * published. The admin confirms it's on the business's OWN website (not just
+ * a directory) and says where. channel_code claims are confirmed by the
+ * claimant typing the code we sent to the business's channel (no admin step).
  */
-export async function adminVerifyOwnership(input: { id: string; code: string; channel: string }): Promise<AdminDraftState> {
+export async function adminVerifyOwnership(input: { id: string; channel: string }): Promise<AdminDraftState> {
   const session = await requireAdmin();
   if (!session) return { error: "Not authorized." };
   const parsed = verifySchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  const { data: row } = await db
-    .from("vendor_listing_drafts")
-    .select("id, ownership_method, ownership_code, claimed_by, email")
-    .eq("id", parsed.data.id)
-    .eq("origin", "assisted")
-    .in("ownership_method", ["channel_code", "email_review"])
-    .not("claimed_at", "is", null)
-    .is("ownership_verified_at", null)
-    .is("ownership_rejected_at", null)
-    .maybeSingle();
-  if (!row) return { error: "This claim isn't waiting for verification." };
-  if (row.ownership_method === "channel_code" && !codesMatch(parsed.data.code, row.ownership_code as string | null)) {
-    return { error: "That code doesn't match. Don't verify: ask them to send the code shown on their Evntly page, from the business's account." };
-  }
-  // The same claim that was checked above, not one made since.
-  let update = db
+  const { data, error } = await db
     .from("vendor_listing_drafts")
     .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
     .eq("id", parsed.data.id)
-    .eq("ownership_method", row.ownership_method as string)
-    .eq("claimed_by", row.claimed_by as string)
+    .eq("origin", "assisted")
+    .eq("ownership_method", "email_review")
+    .not("claimed_at", "is", null)
     .is("ownership_verified_at", null)
-    .is("ownership_rejected_at", null);
-  if (row.ownership_method === "channel_code") update = update.eq("ownership_code", row.ownership_code as string);
-  const { data, error } = await update.select("id");
-  if (error || !data?.length) return { error: "Couldn't verify. Refresh and try again." };
+    .is("ownership_rejected_at", null)
+    .select("id");
+  if (error || !data?.length) return { error: "This claim isn't waiting for an email check." };
   await logDraftEvent(parsed.data.id, "ownership_verified", session.user.id, parsed.data.channel);
+  revalidatePath(PATH);
+  return { success: true };
+}
+
+/** The admin pasted the code message into the business's own thread. */
+export async function adminMarkCodeSent(id: string, channel: string): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
+  const where = channel.trim();
+  if (where.length < 5 || where.length > 300) return { error: "Say where you sent it (e.g. 'IG thread with @studio_name')." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .update({ ownership_code_sent_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("ownership_method", "channel_code")
+    .is("ownership_verified_at", null)
+    .is("ownership_rejected_at", null)
+    .select("id");
+  if (!data?.length) return { error: "This claim isn't waiting for a code." };
+  await logDraftEvent(id, "code_sent", session.user.id, where);
   revalidatePath(PATH);
   return { success: true };
 }

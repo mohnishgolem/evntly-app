@@ -49,18 +49,30 @@ describe("ownership card on the finish page", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { createElement } = await import("react");
   const { OwnershipCodeCard } = await import("@/components/vendor-journey/ownership-card");
-  const html = (p: { code: string | null; verified: boolean; rejected: boolean }) => renderToStaticMarkup(createElement(OwnershipCodeCard, p));
+  const { codeMessage } = await import("@/components/vendor-journey/admin-draft-tools");
+  type Props = Parameters<typeof OwnershipCodeCard>[0];
+  const html = (p: Props) => renderToStaticMarkup(createElement(OwnershipCodeCard, p));
 
-  it("shows the code and where to send it while waiting", () => {
-    const out = html({ code: "K7M2PQ", verified: false, rejected: false });
-    expect(out).toContain("EV-K7M2PQ");
+  it("channel code: asks for the code we send to the business's channel, never shows one", () => {
+    const out = html({ method: "channel_code", verified: false, rejected: false });
     expect(out).toContain("Instagram or Facebook");
-    expect(out).toContain("address on your website");
+    expect(out).toContain('name="code"');
+    expect(out).not.toMatch(/EV-[A-HJ-NP-Z2-9]{6}/);
   });
-  it("never shows the code once verified or rejected", () => {
-    expect(html({ code: "K7M2PQ", verified: true, rejected: false })).not.toContain("K7M2PQ");
-    const rejected = html({ code: "K7M2PQ", verified: false, rejected: true });
-    expect(rejected).not.toContain("K7M2PQ");
-    expect(rejected).toContain("stays private");
+  it("locked after too many tries: no form", () => {
+    expect(html({ method: "channel_code", verified: false, rejected: false, locked: true })).not.toContain('name="code"');
+  });
+  it("published email: tells them we're checking, no action needed", () => {
+    expect(html({ method: "email_review", verified: false, rejected: false })).toContain("checking your email");
+  });
+  it("verified and rejected states", () => {
+    expect(html({ method: "channel_code", verified: true, rejected: false })).toContain("confirmed");
+    expect(html({ method: "channel_code", verified: false, rejected: true })).toContain("stays private");
+  });
+  it("the admin's message carries the code and a do-not-share warning", () => {
+    const m = codeMessage("Rosalia Studio", "K7M2PQ");
+    expect(m).toContain("EV-K7M2PQ");
+    expect(m).toContain("evntlyapp.com");
+    expect(m).toMatch(/don't share/i);
   });
 });

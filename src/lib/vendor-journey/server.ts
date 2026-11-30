@@ -100,20 +100,32 @@ export async function draftFromCookie(): Promise<(StoredDraft & { token: string 
  * on their phone, or prepared by our team). Assisted drafts are only ever
  * returned for the email the owner gave permission with.
  */
-export async function pendingDraftFor(user: { email?: string | null; emailVerified: boolean }): Promise<StoredDraft | null> {
+export async function pendingDraftFor(user: { id?: string; email?: string | null; emailVerified: boolean }): Promise<StoredDraft | null> {
+  const db = draftsDb();
+  // A claim this account already holds (a retry after a lost reply or a
+  // failed save): continue it, whatever link or cookie this browser has.
+  if (user.id && db) {
+    const { data: held } = await db
+      .from("vendor_listing_drafts")
+      .select(COLUMNS)
+      .eq("claimed_by", user.id)
+      .is("provider_id", null)
+      .not("claimed_at", "is", null)
+      .maybeSingle();
+    if (held) return { row: held as DraftRow, draft: parseDraft((held as DraftRow).data), tokenHash: null };
+  }
   const own = await draftFromCookie();
   const email = user.email?.trim().toLowerCase() ?? "";
   // Prepared drafts without an email (owner known by Instagram or website)
   // only reach a verified account through the cookie their claim link set;
   // that claim then needs a channel code before approval (ownership.ts).
   if (own && canContinueFromCookie(own.row, user)) return own;
-  if (!user.emailVerified || !email) return null;
-  const db = draftsDb();
-  if (!db) return null;
+  if (!user.emailVerified || !email || !db) return null;
   const { data } = await db
     .from("vendor_listing_drafts")
     .select(COLUMNS)
-    .ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`))
+    // PostgREST also reads * as a wildcard.
+    .ilike("email", email.replace(/[\\%_*]/g, (c) => `\\${c}`))
     .is("claimed_at", null)
     .is("revoked_at", null)
     .gt("expires_at", new Date().toISOString())
@@ -143,6 +155,8 @@ export type DraftEventAction =
   | "claim_resumed"
   | "claim_released"
   | "listing_linked"
+  | "code_sent"
+  | "code_failed"
   | "ownership_verified"
   | "ownership_rejected"
   | "removal_requested";
@@ -163,9 +177,12 @@ export async function claimOwnershipForProvider(providerId: string) {
   if (!db) return null;
   const { data } = await db
     .from("vendor_listing_drafts")
-    .select("id, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at")
+    // Never the code: it's sent to the business's channel, not shown to the claimant.
+    .select("id, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_attempts")
     .eq("provider_id", providerId)
     .eq("origin", "assisted")
     .maybeSingle();
-  return (data ?? null) as Pick<DraftRow, "id" | "ownership_method" | "ownership_code" | "ownership_verified_at" | "ownership_rejected_at"> | null;
+  return (data ?? null) as
+    | (Pick<DraftRow, "id" | "ownership_method" | "ownership_verified_at" | "ownership_rejected_at"> & { ownership_attempts: number })
+    | null;
 }

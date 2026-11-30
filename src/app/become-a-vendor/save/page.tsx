@@ -23,7 +23,7 @@ export default async function SaveListingPage() {
   if (existing) redirect("/vendor-dashboard");
 
   const verified = !!user.email_confirmed_at;
-  const pending = verified ? await pendingDraftFor({ email: user.email, emailVerified: true }) : null;
+  const pending = verified ? await pendingDraftFor({ id: user.id, email: user.email, emailVerified: true }) : null;
 
   if (!verified) {
     return (

@@ -163,7 +163,9 @@ describe("draft access", () => {
     // Who may continue is unit-tested in claim-ownership.test.ts.
     const src = read("src/lib/vendor-journey/server.ts");
     expect(src).toMatch(/if \(own && canContinueFromCookie\(own\.row, user\)\) return own;/);
-    expect(src).toMatch(/if \(!user\.emailVerified \|\| !email\) return null;/);
+    expect(src).toMatch(/if \(!user\.emailVerified \|\| !email \|\| !db\) return null;/);
+    // A held claim is only ever returned to the account that holds it.
+    expect(src).toMatch(/\.eq\("claimed_by", user\.id\)/);
     const action = read("src/lib/actions/vendor-journey.ts");
     expect(action).toMatch(/if \(!user\.email_confirmed_at\) return \{ error: "Confirm your email address first/);
   });

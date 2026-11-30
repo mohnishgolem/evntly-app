@@ -16,6 +16,7 @@ const NAME = `evntly-claim-race-${process.pid}`;
 
 const prereqs = `
   alter table auth.users add column email_confirmed_at timestamptz, add column raw_user_meta_data jsonb default '{}'::jsonb;
+  alter table public.service_providers add column social_link text;
   create table public.page_views (id bigserial primary key, created_at timestamptz default now(), kind text, visitor_id text, user_id uuid,
     constraint page_views_kind_check check (kind in ('home')));
   create table public.funnel_events (id bigserial primary key, created_at timestamptz default now(), event text, visitor_id text,
@@ -24,7 +25,7 @@ const prereqs = `
   create table public.portfolio_items (id bigserial primary key, provider_id text);
   create table public.vendor_packages (id bigserial primary key, provider_id text, active boolean default true);
   create table public.quote_requests (id text primary key default gen_random_uuid()::text, vendor_id text, client_user_id uuid);
-  create table public.vendor_prospects (id uuid primary key default gen_random_uuid(), do_not_contact boolean not null default false);
+  create table public.vendor_prospects (id uuid primary key default gen_random_uuid(), instagram text, do_not_contact boolean not null default false);
   create schema cron;
   create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ select 1::bigint $$;
 `;
@@ -56,7 +57,8 @@ async function race(statements: string[]) {
   return results;
 }
 
-const USERS = Array.from({ length: 20 }, (_, i) => ({ id: `00000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`, email: `u${i + 1}@race.test` }));
+// Each test has its own users: a claim left open in one test would show up as "other_claim" in the next.
+const USERS = Array.from({ length: 70 }, (_, i) => ({ id: `00000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`, email: `u${i + 1}@race.test` }));
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 let seq = 0;
 const tok = () => String(++seq).padStart(64, "0");
@@ -104,11 +106,11 @@ describe.skipIf(!RUN)("claims on real Postgres with separate connections", () =>
 
   it("20 accounts claim one draft at the same moment: exactly one wins", { timeout: 60_000 }, async () => {
     const d = await prepare("Race Studio");
-    const results = await race(USERS.map((u) => claimSql(d.id, u, d.token)));
+    const results = await race(USERS.slice(0, 20).map((u) => claimSql(d.id, u, d.token)));
     const statuses = results.map((r) => (r.code === 0 ? r.out.split("\n").pop() : `error: ${r.err}`));
     expect(statuses.filter((s) => s === "claimed")).toHaveLength(1);
     expect(statuses.filter((s) => s === "taken")).toHaveLength(19);
-    const winner = USERS[statuses.indexOf("claimed")];
+    const winner = USERS.slice(0, 20)[statuses.indexOf("claimed")];
     expect(await one(`select claimed_by from public.vendor_listing_drafts where id='${d.id}'`)).toBe(winner.id);
     expect(await one(`select count(*) from public.vendor_listing_draft_events where draft_id='${d.id}' and action='claimed'`)).toBe("1");
   });
@@ -133,11 +135,11 @@ describe.skipIf(!RUN)("claims on real Postgres with separate connections", () =>
       expire: (id: string) =>
         `update public.vendor_listing_drafts set expires_at = now() - interval '1 second' where id='${id}' and claimed_at is null returning 1;`,
     };
-    for (const [kind, sql] of Object.entries(actions)) {
+    for (const [k, [kind, sql]] of Object.entries(actions).entries()) {
       for (let i = 0; i < 6; i++) {
         const d = await prepare(`${kind} ${i}`);
         // Alternate which side holds its lock longer, to hit both orders.
-        const [claim, admin] = await race([claimSql(d.id, USERS[i], d.token, i % 2 ? 150 : 0), (i % 2 ? "" : "select pg_sleep(0.05);") + sql(d.id)]);
+        const [claim, admin] = await race([claimSql(d.id, USERS[48 + k * 6 + i], d.token, i % 2 ? 150 : 0), (i % 2 ? "" : "select pg_sleep(0.05);") + sql(d.id)]);
         const status = claim.out.split("\n").pop();
         const adminWon = admin.out.split("\n").pop() === "1";
         if (status === "claimed") expect(adminWon, `${kind}: admin change applied to a claimed draft`).toBe(false);
@@ -146,29 +148,42 @@ describe.skipIf(!RUN)("claims on real Postgres with separate connections", () =>
     }
   });
 
-  it("listing created vs claim released at the same moment: a released claim never keeps a listing", { timeout: 120_000 }, async () => {
+  it("listing created vs stale-claim sweeper at the same moment: never an unlinked listing", { timeout: 120_000 }, async () => {
     for (let i = 0; i < 8; i++) {
-      const u = USERS[i];
-      const d = await prepare(`Release ${i}`);
+      const u = USERS[20 + i];
+      const d = await prepare(`Sweep ${i}`);
       await one(claimSql(d.id, u, d.token));
-      const [, rel] = await race([
-        `insert into public.service_providers (owner_user_id, name, status) values ('${u.id}', 'Release ${i}', 'draft');`,
-        `select public.release_listing_draft('${d.id}', '${u.id}', 'race');`,
+      await one(`alter table public.vendor_listing_drafts disable trigger trg_vendor_listing_drafts_guard;
+                 update public.vendor_listing_drafts set claimed_at = now() - interval '3 hours' where id='${d.id}';
+                 alter table public.vendor_listing_drafts enable trigger trg_vendor_listing_drafts_guard;`);
+      const [ins] = await race([
+        `insert into public.service_providers (owner_user_id, name, status) values ('${u.id}', 'Sweep ${i}', 'draft');`,
+        `select public.release_stale_draft_claims();`,
       ]);
-      const released = rel.out.split("\n").pop() === "t";
+      const listings = await one(`select count(*) from public.service_providers where owner_user_id='${u.id}'`);
       const row = (await one(`select coalesce(claimed_by::text,'') || '|' || coalesce(provider_id,'') from public.vendor_listing_drafts where id='${d.id}'`)).split("|");
-      if (released) expect(row, "released claim kept a listing").toEqual(["", ""]);
-      else {
-        expect(row[0]).toBe(u.id);
+      if (listings === "1") {
+        expect(row[0], "listing exists but its claim was released").toBe(u.id);
         expect(row[1]).not.toBe("");
+      } else {
+        expect(ins.err).toMatch(/expired while saving/);
+        expect(row).toEqual(["", ""]);
       }
-      await one(`delete from public.service_providers where owner_user_id='${u.id}';`);
     }
+  });
+
+  it("the same account saving twice at once: one claim, resumed, one linked listing", { timeout: 60_000 }, async () => {
+    const u = USERS[30];
+    const d = await prepare("Double Tap");
+    const r = await race([claimSql(d.id, u, d.token), claimSql(d.id, u, d.token)]);
+    expect(r.map((x) => x.out.split("\n").pop()).sort()).toEqual(["claimed", "resumed"]);
+    await one(`insert into public.service_providers (owner_user_id, name, status) values ('${u.id}', 'Double Tap', 'draft');`);
+    expect(await one(`select provider_id is not null from public.vendor_listing_drafts where id='${d.id}'`)).toBe("t");
   });
 
   it("approve vs verify at the same moment: approval only succeeds after verification", { timeout: 120_000 }, async () => {
     for (let i = 0; i < 6; i++) {
-      const u = USERS[10 + i];
+      const u = USERS[36 + i];
       const d = await prepare(`Approve ${i}`);
       await one(claimSql(d.id, u, d.token));
       const sp = await one(`insert into public.service_providers (owner_user_id, name, status) values ('${u.id}', 'Approve ${i}', 'pending_review') returning id;`);

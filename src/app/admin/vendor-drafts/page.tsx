@@ -29,6 +29,18 @@ type Row = {
   ownership_note: string | null;
 };
 
+type Pending = {
+  id: string;
+  email: string | null;
+  claimed_by: string | null;
+  claimed_at: string;
+  ownership_method: "channel_code" | "email_review";
+  ownership_code: string | null;
+  ownership_code_sent_at: string | null;
+  ownership_attempts: number;
+  prepared_identity: { businessName?: string; instagram?: string; website?: string } | null;
+};
+
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) : "—");
 
 function status(r: Row) {
@@ -67,6 +79,22 @@ async function loadDrafts() {
   ]);
 }
 
+async function pendingClaims(): Promise<Pending[]> {
+  const db = draftsDb();
+  if (!db) return [];
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .select("id, email, claimed_by, claimed_at, ownership_method, ownership_code, ownership_code_sent_at, ownership_attempts, prepared_identity")
+    .eq("origin", "assisted")
+    .in("ownership_method", ["channel_code", "email_review"])
+    .not("claimed_at", "is", null)
+    .is("ownership_verified_at", null)
+    .is("ownership_rejected_at", null)
+    .order("claimed_at", { ascending: true })
+    .limit(200);
+  return (data ?? []) as Pending[];
+}
+
 async function claimantEmails(ids: string[]) {
   const db = draftsDb();
   if (!db || ids.length === 0) return new Map<string, string>();
@@ -83,7 +111,8 @@ export default async function AdminVendorDraftsPage() {
   const [assisted, selfCount, funnel] = await loadDrafts();
   const notMigrated = !!assisted.error || !!funnel.error;
   const rows = (assisted.data ?? []) as Row[];
-  const awaiting = rows.filter((r) => r.claimed_at && (r.ownership_method === "channel_code" || r.ownership_method === "email_review") && !r.ownership_verified_at && !r.ownership_rejected_at);
+  // Every claim waiting for proof, however old (not just the newest 50 drafts).
+  const awaiting = await pendingClaims();
   const claimants = await claimantEmails(awaiting.map((r) => r.claimed_by).filter((v): v is string => !!v));
 
   return (
@@ -121,19 +150,33 @@ export default async function AdminVendorDraftsPage() {
       {awaiting.length > 0 && (
         <section className="mb-10">
           <h2 className="mb-1 text-lg font-semibold">Claims waiting for an ownership check ({awaiting.length})</h2>
-          <p className="mb-3 text-sm text-muted-foreground">These listings stay private and can&apos;t be approved until you verify the owner.</p>
+          <p className="mb-3 text-sm text-muted-foreground">These listings stay private and can&apos;t be approved until the owner is confirmed. For a code: paste the message into the business&apos;s own thread; they type it in and it confirms itself.</p>
           <ul className="space-y-3">
             {awaiting.map((r) => {
-              const d = parseDraft(r.data);
+              // What the admin checked when preparing, not the claimant's edits.
+              const who = r.prepared_identity ?? {};
+              const name = who.businessName || "this business";
               return (
                 <li key={r.id} className="rounded-2xl border-2 border-warning/60 p-4">
                   <p className="font-semibold">
-                    {d.businessName} <span className="font-normal text-muted-foreground">· {d.instagram || d.website || "no link on file"}</span>
+                    {name}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      · prepared with {who.instagram ? `Instagram ${who.instagram}` : who.website ? `website ${who.website}` : "no link on file"}
+                    </span>
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Claimed {fmt(r.claimed_at)} by {(r.claimed_by && claimants.get(r.claimed_by)) || "an account"}
+                    {r.ownership_method === "channel_code" && ` · code ${r.ownership_code_sent_at ? `sent ${fmt(r.ownership_code_sent_at)}` : "not sent yet"}`}
+                    {r.ownership_attempts > 0 && ` · ${r.ownership_attempts} wrong ${r.ownership_attempts === 1 ? "try" : "tries"}${r.ownership_attempts >= 5 ? " (locked)" : ""}`}
                   </p>
-                  <OwnershipCheck id={r.id} method={r.ownership_method as "channel_code" | "email_review"} email={(r.claimed_by && claimants.get(r.claimed_by)) || r.email} />
+                  <OwnershipCheck
+                    id={r.id}
+                    method={r.ownership_method}
+                    email={(r.claimed_by && claimants.get(r.claimed_by)) || r.email}
+                    businessName={name}
+                    code={r.ownership_code}
+                    codeSentAt={r.ownership_code_sent_at}
+                  />
                 </li>
               );
             })}

@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
@@ -11,7 +12,8 @@ import { FINISH_PATH } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
 import { assistListing } from "@/lib/vendor-journey/assist";
-import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
+import { isValidAbn } from "@/lib/abn";
+import { normaliseCode, newOwnershipCode, OWNERSHIP_CODE_PATTERN } from "@/lib/vendor-journey/ownership";
 import { approvedPackages, instagramHandle, parseDraft, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
   clearDraftCookie,
@@ -48,7 +50,8 @@ export async function saveListingDraft(input: unknown, visitorId?: string): Prom
   if (existing) {
     const { error } = await db
       .from("vendor_listing_drafts")
-      .update({ data: draft, updated_at: now, expires_at: draftExpiry() })
+      // A prepared draft's expiry is set by our team; a link holder can't extend it.
+      .update({ data: draft, updated_at: now, ...(existing.row.origin === "self" && { expires_at: draftExpiry() }) })
       .eq("id", existing.row.id)
       .is("claimed_at", null);
     if (error) return { ok: false, error: "We couldn't save to our server. Your answers are still saved on this device." };
@@ -91,6 +94,8 @@ export async function emailDraftLink(input: { email: string; consent: boolean })
   const email = parsed.data.email.trim();
   const existing = await draftFromCookie();
   if (!existing) return { ok: false, message: "Answer the first two questions so there's something to save." };
+  // A draft our team prepared keeps the owner details it was prepared with.
+  if (existing.row.origin !== "self") return { ok: false, message: "This listing was prepared for you. Use the link we sent you to come back to it." };
   if (!(await checkRateLimit("listingDraftEmailIp", await clientIp())) || !(await checkRateLimit("listingDraftEmail", email))) {
     return { ok: false, message: RATE_LIMIT_ERROR };
   }
@@ -101,6 +106,7 @@ export async function emailDraftLink(input: { email: string; consent: boolean })
     .from("vendor_listing_drafts")
     .update({ token_hash: hash, email, updated_at: new Date().toISOString(), expires_at: draftExpiry() })
     .eq("id", existing.row.id)
+    .eq("origin", "self")
     .is("claimed_at", null);
   if (error) return { ok: false, message: "We couldn't send the link. Please try again." };
   await setDraftCookie(token);
@@ -184,41 +190,45 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   if (!user?.email) return { error: "Log in to save your listing." };
   if (!user.email_confirmed_at) return { error: "Confirm your email address first. We sent you a code when you signed up." };
 
-  const pending = await pendingDraftFor({ email: user.email, emailVerified: true });
+  const pending = await pendingDraftFor({ id: user.id, email: user.email, emailVerified: true });
   if (!pending) return { error: "We couldn't find your draft. It may have expired; start again from Become a vendor." };
   const { row, draft } = pending;
   if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
 
+  // Check what we can BEFORE claiming, so a typo doesn't hold the claim.
+  if (!isValidAbn(parsed.data.abn)) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
+  if (parsed.data.acceptedVendorAgreement !== true) return { error: "Please agree to the Vendor Service Agreement to save your listing." };
+
   // 1. Claim it in the database (reserve_listing_draft, migration
   //    20261201090000): row-locked, single use, bound to the link this browser
-  //    holds (a replaced or revoked link stops working), and idempotent for
-  //    the same user, so a retry after a network failure resumes the claim.
-  //    The database also decides how ownership is proven.
+  //    holds (a replaced or revoked link stops working), one open claim per
+  //    account, and idempotent for the same user. The database also decides
+  //    how ownership is proven. The app never releases a claim: a parallel
+  //    request might still be creating the listing. A retry resumes it; an
+  //    abandoned one is released by the database after 2 hours.
   const db = draftsDb();
   if (!db) return { error: "Saving isn't available right now. Try again shortly." };
-  const { data: claimRows, error: claimError } = await db.rpc("reserve_listing_draft", {
-    p_draft_id: row.id,
-    p_user_id: user.id,
-    p_user_email: user.email,
-    p_token_hash: pending.tokenHash,
-    p_code: newOwnershipCode(),
-  });
-  if (claimError) {
-    console.error("[vendor-journey] claim failed:", claimError.message);
-    return { error: "We couldn't save your listing just now. Please try again." };
-  }
-  const claim = (claimRows as { status: string }[] | null)?.[0]?.status ?? "not_found";
+  const reserve = async () => {
+    const { data, error } = await db.rpc("reserve_listing_draft", {
+      p_draft_id: row.id,
+      p_user_id: user.id,
+      p_user_email: user.email,
+      p_token_hash: pending.tokenHash,
+      p_code: newOwnershipCode(),
+    });
+    if (error) console.error("[vendor-journey] claim failed:", error.message);
+    return error ? null : ((data as { status: string }[] | null)?.[0]?.status ?? "not_found");
+  };
+  const claim = await reserve();
+  if (!claim) return { error: "We couldn't save your listing just now. Please try again." };
   if (claim === "saved") {
     // Saved on an earlier attempt (the reply was lost): finish the extras.
     await finishSavedListing(supabase, row, draft, parsed.data.photoHelp);
     await clearDraftCookie();
     redirect(FINISH_PATH);
   }
+  if (claim === "has_listing") redirect("/vendor-dashboard");
   if (claim !== "claimed" && claim !== "resumed") return { error: CLAIM_ERRORS[claim] ?? CLAIM_ERRORS.not_found };
-  const release = async (why: string) => {
-    const { error } = await db.rpc("release_listing_draft", { p_draft_id: row.id, p_user_id: user.id, p_reason: why });
-    if (error) console.error("[vendor-journey] release failed (the sweeper will retry):", error.message);
-  };
 
   // Founding place first (same RPC as the claim page). Never blocks saving.
   try {
@@ -228,38 +238,27 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     console.error("[vendor-journey] founding claim failed:", e instanceof Error ? e.message : e);
   }
 
-  // 2. Create the listing. The database links it to the claimed draft in the
-  //    same transaction (trigger), so the ownership gate can always find it.
-  //    If anything fails before the listing exists, the claim is released;
-  //    release refuses once a listing exists, so it's always safe to call.
-  let result: Awaited<ReturnType<typeof createVendorListing>>;
-  try {
-    result = await createVendorListing(
-      supabase,
-      user,
-      {
-        ...draft,
-        locationsServiced: draft.city ? [draft.city] : [],
-        phone: parsed.data.phone,
-        abn: parsed.data.abn,
-        gstRegistered: parsed.data.gstRegistered,
-        socialLink: socialLink(draft),
-      },
-      { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement }
-    );
-  } catch (e) {
-    await release("error while creating the listing");
-    throw e;
-  }
-  if ("error" in result) {
-    await release("listing not created");
-    return { error: result.error };
-  }
-  if ("existing" in result) {
-    // An account that already had a listing before this claim.
-    await release("account already has a listing");
-    redirect("/vendor-dashboard");
-  }
+  // 2. Create the listing. The database links it to the claim in the same
+  //    transaction (trigger), so the ownership gate can always find it. On an
+  //    error the claim stays held by this account; trying again resumes it.
+  const result = await createVendorListing(
+    supabase,
+    user,
+    {
+      ...draft,
+      locationsServiced: draft.city ? [draft.city] : [],
+      phone: parsed.data.phone,
+      abn: parsed.data.abn,
+      gstRegistered: parsed.data.gstRegistered,
+      socialLink: socialLink(draft),
+    },
+    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement }
+  );
+  if ("error" in result) return { error: result.error };
+  if ("existing" in result) redirect("/vendor-dashboard");
+  // The claim must now read as saved (linked to this listing). If not, say so loudly:
+  // the approval gate still blocks every listing of this account by claimant.
+  if ((await reserve()) !== "saved") console.error("[vendor-journey] listing created but claim not linked", row.id);
 
   // 3. Extras (packages, photo help). Idempotent, so a retry finishes them.
   await finishSavedListing(supabase, row, draft, parsed.data.photoHelp);
@@ -269,6 +268,7 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
 }
 
 const CLAIM_ERRORS: Record<string, string> = {
+  other_claim: "You're already claiming another listing with this account. Finish that one first, or email hello@evntlyapp.com.",
   taken: "This listing has already been claimed. If it's your business, email hello@evntlyapp.com and we'll sort it out.",
   closed: "This link has expired or been cancelled. Email hello@evntlyapp.com and we'll send you a new one.",
   replaced: "We've sent you a newer link for this listing. Please open the latest one.",
@@ -324,4 +324,35 @@ async function finishSavedListing(
       });
     }
   }
+}
+
+export type OwnershipCodeState = { ok?: boolean; error?: string } | null;
+
+/**
+ * The claimant types the code we sent to their business's own Instagram,
+ * Facebook or website email. Checked in the database (5 tries).
+ */
+export async function submitOwnershipCode(_: OwnershipCodeState, form: FormData): Promise<OwnershipCodeState> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Log in again to continue." };
+  if (!(await checkRateLimit("ownershipCode", user.id))) return { error: RATE_LIMIT_ERROR };
+  const code = normaliseCode(String(form.get("code") ?? ""));
+  if (!OWNERSHIP_CODE_PATTERN.test(code)) return { error: "Codes look like EV-K7M2PQ: 6 letters and numbers after EV-." };
+  const db = draftsDb();
+  if (!db) return { error: "Checking isn't available right now. Try again shortly." };
+  const { data, error } = await db.rpc("verify_ownership_code", { p_user_id: user.id, p_code: code });
+  if (error) {
+    console.error("[vendor-journey] code check failed:", error.message);
+    return { error: "We couldn't check the code just now. Please try again." };
+  }
+  if (data === "verified") {
+    revalidatePath(FINISH_PATH);
+    return { ok: true };
+  }
+  if (data === "locked") return { error: "Too many tries. We'll check it with you ourselves: reply in the chat where we messaged you." };
+  if (data === "none") return { error: "There's nothing waiting for a code on this account." };
+  return { error: "That code doesn't match. Check the message we sent to your business's Instagram, Facebook or website email." };
 }

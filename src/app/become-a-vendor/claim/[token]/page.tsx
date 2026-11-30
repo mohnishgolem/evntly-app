@@ -64,7 +64,7 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
                 <span className="font-semibold">You&apos;re in control.</span> To save it you&apos;ll confirm your email, add your ABN and accept
                 the vendor agreement, the same as every Evntly vendor.
                 {!found.row.email && (
-                  <> Then send us a short code from your business&apos;s Instagram, Facebook or website email, so we know it&apos;s really you.</>
+                  <> Then we&apos;ll send a short code to your business&apos;s Instagram, Facebook or website email for you to type in, so we know it&apos;s really you.</>
                 )}
               </span>
             </li>

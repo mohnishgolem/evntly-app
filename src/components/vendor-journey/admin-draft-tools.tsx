@@ -12,6 +12,7 @@ import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import {
   adminCreateAssistedDraft,
+  adminMarkCodeSent,
   adminMarkLinkSent,
   adminNewClaimLink,
   adminRejectOwnership,
@@ -244,47 +245,103 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
   );
 }
 
-/** A claim waiting for the owner's code from the business's own channel. */
-export function OwnershipCheck({ id, method, email }: { id: string; method: "channel_code" | "email_review"; email?: string | null }) {
-  const [code, setCode] = useState("");
+/** The message the admin pastes into the business's own thread. */
+export function codeMessage(businessName: string, code: string) {
+  return [
+    `Hi ${businessName}, it's Sai from Evntly.`,
+    `Someone just claimed your free Evntly listing. If that was you, enter this code on your listing page at evntlyapp.com: EV-${code}`,
+    `Only type it on evntlyapp.com and don't share it with anyone. If it wasn't you, reply "not me" and we'll remove the claim.`,
+  ].join("\n\n");
+}
+
+/**
+ * A claim waiting for ownership proof.
+ *  channel_code: paste the prepared message (with the code) into the thread we
+ *    already have with the business's OWN account (the one in the prepared
+ *    snapshot, not whatever the claimant typed), then mark it sent. The
+ *    claimant confirms by typing the code: no further admin step.
+ *  email_review: confirm the claimant's email is on the business's own website.
+ */
+export function OwnershipCheck({
+  id,
+  method,
+  email,
+  businessName,
+  code,
+  codeSentAt,
+}: {
+  id: string;
+  method: "channel_code" | "email_review";
+  email?: string | null;
+  businessName: string;
+  code?: string | null;
+  codeSentAt?: string | null;
+}) {
   const [channel, setChannel] = useState("");
+  const [copied, setCopied] = useState(false);
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
-  if (state?.success) return <p className="text-sm font-medium text-success-text">Done.</p>;
+  if (state?.success) return <p className="mt-2 text-sm font-medium text-success-text">Done.</p>;
+  const message = code ? codeMessage(businessName, code) : "";
   return (
-    <form
-      className="mt-3 space-y-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => setState(await adminVerifyOwnership({ id, code, channel })));
-      }}
-    >
+    <div className="mt-3 space-y-2">
       {method === "channel_code" ? (
-        <p className="text-xs text-muted-foreground">
-          Type the <span className="font-mono font-semibold text-foreground">EV-…</span> code exactly as it arrived in the thread where we contacted the
-          business (its Instagram or Facebook account) or from the email on its website. A look-alike account or a personal email is not proof.
-        </p>
+        <>
+          <p className="text-xs text-muted-foreground">
+            Paste this into the thread with the business&apos;s own account above (not a new account that messages you). They type the code on their page
+            and it&apos;s confirmed automatically.{codeSentAt ? " Sent already: only resend if they ask." : ""}
+          </p>
+          <Textarea readOnly rows={5} value={message} className="rounded-xl font-mono text-xs" onFocus={(e) => e.target.select()} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              type="button"
+              variant="raised"
+              onClick={async () => {
+                await navigator.clipboard.writeText(message);
+                setCopied(true);
+              }}
+            >
+              <Copy aria-hidden /> {copied ? "Copied" : "Copy message"}
+            </Button>
+            <Input
+              aria-label="Where you sent it"
+              placeholder="Where you sent it, e.g. IG thread with @studio_name"
+              className="h-9 max-w-xs rounded-xl"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value)}
+            />
+            <Button size="sm" type="button" disabled={pending || channel.trim().length < 5} onClick={() => start(async () => setState(await adminMarkCodeSent(id, channel)))}>
+              Mark sent
+            </Button>
+          </div>
+        </>
       ) : (
-        <p className="text-xs text-muted-foreground">
-          They signed in with <span className="font-medium text-foreground">{email}</span>, an address we found published. Verify only if it&apos;s on the
-          business&apos;s own website (not just a directory) and say where you checked.
-        </p>
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(async () => setState(await adminVerifyOwnership({ id, channel })));
+          }}
+        >
+          <p className="text-xs text-muted-foreground">
+            They signed in with <span className="font-medium text-foreground">{email}</span>, an address we found published. Verify only if it&apos;s on the
+            business&apos;s own website (not just a directory) and say where you checked.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+            <Input
+              aria-label="Where you checked"
+              placeholder="e.g. on studio.com.au/contact"
+              className="h-9 rounded-xl"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value)}
+            />
+            <Button size="sm" type="submit" disabled={pending || channel.trim().length < 5}>
+              Verify owner
+            </Button>
+          </div>
+        </form>
       )}
-      <div className={method === "channel_code" ? "grid gap-2 sm:grid-cols-[140px_1fr_auto]" : "grid gap-2 sm:grid-cols-[1fr_auto]"}>
-        {method === "channel_code" && (
-          <Input aria-label="Code received" placeholder="Code received" className="h-9 rounded-xl font-mono" value={code} onChange={(e) => setCode(e.target.value)} />
-        )}
-        <Input
-          aria-label="Where it came from"
-          placeholder="Where it came from, e.g. IG DM from @studio_name"
-          className="h-9 rounded-xl"
-          value={channel}
-          onChange={(e) => setChannel(e.target.value)}
-        />
-        <Button size="sm" type="submit" disabled={pending || (method === "channel_code" && !code) || !channel}>
-          Verify owner
-        </Button>
-      </div>
       <Button
         size="sm"
         type="button"
@@ -302,6 +359,6 @@ export function OwnershipCheck({ id, method, email }: { id: string; method: "cha
           {state.error}
         </p>
       )}
-    </form>
+    </div>
   );
 }

@@ -37,7 +37,7 @@ export default async function VendorSignupPage() {
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    const draft = await pendingDraftFor({ email: user?.email, emailVerified: !!user?.email_confirmed_at });
+    const draft = await pendingDraftFor({ id: user?.id, email: user?.email, emailVerified: !!user?.email_confirmed_at });
     if (draft) redirect("/become-a-vendor/save");
   }
 

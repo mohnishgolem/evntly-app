@@ -1,21 +1,22 @@
 import { BadgeCheck, ShieldAlert } from "lucide-react";
-import { displayCode } from "@/lib/vendor-journey/ownership";
+import { OwnershipCodeForm } from "@/components/vendor-journey/ownership-code-form";
 
 // Shown on the finish page after someone claims a prepared listing without
-// a matching verified email. They prove it's their business by sending the
-// code from the business's own Instagram/Facebook or website email: the channel we
-// contacted them through. A person checks it; until then the listing can be
-// finished and submitted, but not approved.
+// the email the owner gave us. We send a code INTO the business's own
+// Instagram/Facebook thread or website email (the channel we contacted them
+// through) and they type it here: proof they can read that channel. The code
+// is never shown on this page. They can keep setting up meanwhile; the
+// listing can't be approved until it's confirmed.
 export function OwnershipCodeCard({
-  code,
   verified,
   rejected,
-  method = "channel_code",
+  method,
+  locked = false,
 }: {
-  code: string | null;
   verified: boolean;
   rejected: boolean;
-  method?: "email_match" | "email_review" | "channel_code" | null;
+  method: "email_match" | "email_review" | "channel_code" | null;
+  locked?: boolean;
 }) {
   if (verified) {
     return (
@@ -43,7 +44,7 @@ export function OwnershipCodeCard({
       </p>
     );
   }
-  if (!code) return null;
+  if (method !== "channel_code") return null;
   return (
     <section aria-labelledby="ownership-heading" className="mb-6 rounded-2xl border-2 border-primary/40 p-4 sm:p-5">
       <div className="flex gap-2.5">
@@ -52,14 +53,20 @@ export function OwnershipCodeCard({
           <h2 id="ownership-heading" className="font-semibold">
             One quick check: confirm it&apos;s your business
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Reply with this code in the chat where we messaged you (Instagram or Facebook), from your business&apos;s account, or email it to
-            hello@evntlyapp.com from the address on your website.
-          </p>
-          <p className="mt-3 inline-block rounded-xl bg-secondary px-4 py-2 font-mono text-xl font-bold tracking-widest select-all">{displayCode(code)}</p>
-          <p className="mt-3 text-xs text-muted-foreground">
-            You can keep finishing and submit your listing now. We confirm codes within a day, and nobody else can claim this listing in the meantime.
-          </p>
+          {locked ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Too many tries. We&apos;ll confirm it with you directly in the chat where we messaged you. Keep setting up your listing meanwhile.
+            </p>
+          ) : (
+            <>
+              <p className="mt-1 text-sm text-muted-foreground">
+                We&apos;ll send a short code to your business&apos;s Instagram or Facebook (the chat where we messaged you), usually within a few hours. Type it
+                here. Only enter it on evntlyapp.com, and never share it with anyone.
+              </p>
+              <OwnershipCodeForm />
+            </>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">You can keep finishing and submit your listing now. Nobody else can claim it in the meantime.</p>
         </div>
       </div>
     </section>

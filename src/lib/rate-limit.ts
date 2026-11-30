@@ -61,6 +61,8 @@ export const RATE_LIMITS = {
   // flood someone's inbox).
   listingDraftIp: { max: 60, windowSeconds: 60 * 60 },
   listingAssistIp: { max: 15, windowSeconds: 60 * 60 },
+  // Ownership codes: the database also locks after 5 wrong tries.
+  ownershipCode: { max: 10, windowSeconds: 60 * 60 },
   listingDraftEmailIp: { max: 5, windowSeconds: 60 * 60 },
   listingDraftEmail: { max: 3, windowSeconds: 24 * 60 * 60 },
 } satisfies Record<string, RateLimitRule>;

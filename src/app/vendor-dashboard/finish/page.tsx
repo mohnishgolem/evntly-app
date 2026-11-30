@@ -78,9 +78,9 @@ export default async function FinishListingPage() {
       {(claim?.ownership_method === "channel_code" || claim?.ownership_method === "email_review") && (
         <OwnershipCodeCard
           method={claim.ownership_method}
-          code={claim.ownership_code}
           verified={!!claim.ownership_verified_at}
           rejected={!!claim.ownership_rejected_at}
+          locked={claim.ownership_attempts >= 5}
         />
       )}
 

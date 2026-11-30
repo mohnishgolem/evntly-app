@@ -6,9 +6,10 @@
 --             link trigger, all ownership columns and decisions, and the
 --             audit log (vendor_listing_draft_events);
 --   reverted: email-less prepared drafts can no longer be CREATED (new rows
---             need an email again); unclaimed email-less drafts are revoked
---             (not deleted, so their history stays); the claim/prepare RPCs
---             and the stale-claim sweeper are removed.
+--             need an email again); unclaimed drafts with no email or a
+--             published email are revoked (not deleted, history stays); the
+--             claim/prepare/code RPCs and the stale-claim sweeper are removed.
+--   Claims waiting for a channel code can then only be verified by hand.
 -- Listings claimed without email stay unapprovable until verified. To verify
 -- one after rolling back, set ownership_verified_at/_by/_note on its draft
 -- with the service role (the guard allows null → value once).
@@ -20,14 +21,18 @@
 select cron.unschedule('release-stale-draft-claims');
 drop function if exists public.release_stale_draft_claims();
 drop function if exists public.release_listing_draft(uuid, uuid, text);
+drop function if exists public.verify_ownership_code(uuid, text);
 drop function if exists public.reserve_listing_draft(uuid, uuid, text, text, text);
 drop function if exists public.prepare_assisted_draft(text, jsonb, text, text, uuid, uuid, text, timestamptz, timestamptz);
 
+-- Unclaimed drafts the previous app can't handle safely: no email, or a
+-- PUBLISHED email (the previous app would treat it as proof of ownership).
 update public.vendor_listing_drafts set revoked_at = now(), updated_at = now()
-where origin = 'assisted' and email is null and claimed_at is null and revoked_at is null;
+where origin = 'assisted' and claimed_at is null and revoked_at is null
+  and (email is null or email_source = 'published');
 insert into public.vendor_listing_draft_events (draft_id, action, note)
 select id, 'link_revoked', 'rollback of 20261201090000' from public.vendor_listing_drafts
-where origin = 'assisted' and email is null and claimed_at is null and revoked_at = now();
+where origin = 'assisted' and claimed_at is null and revoked_at = now();
 
 -- New prepared drafts need an email again. Inserts only (a check
 -- constraint, even NOT VALID, would also block verifying existing claims).

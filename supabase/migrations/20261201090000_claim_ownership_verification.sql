@@ -16,9 +16,12 @@
 --        published       found on their website or a directory: claiming
 --                        with it still needs an admin check (email_review).
 --      A published address never proves ownership on its own.
---   2. Without an email, any verified account may claim, but gets a code
---      (channel_code) to send from the business's own Instagram, Facebook or
---      website email; an admin confirms where it came from.
+--   2. Without an email, any verified account may claim (channel_code). We
+--      then send a code INTO the business's own Instagram/Facebook thread or
+--      website email (an admin pastes a prepared message; nothing is sent
+--      automatically) and the claimant types it in: proof they can read the
+--      business's channel. 5 wrong tries lock it for an admin to review.
+--      The claimant never sees the code.
 --   3. A listing tied to an assisted claim can't be approved (insert, status
 --      change or owner change) until ownership is verified.
 --   4. Claims go through reserve_listing_draft (row lock): single use,
@@ -26,12 +29,16 @@
 --      replaced or revoked link stops working even mid-claim), never after
 --      expiry. The listing is linked to its draft by a trigger in the SAME
 --      transaction that creates the listing, so the link can't be lost.
---   5. A claim can be released only while no listing exists for it. Stale
---      reservations (2 h, no listing) are released by pg_cron.
---   6. Once an assisted draft is claimed it can't be deleted, and its claim
---      and ownership fields can't be rewritten; verification and rejection
---      are one-way. So cleanup, expiry, purge or a stray update can't open
---      the approval gate.
+--   5. The app never releases a claim (a request still creating the listing
+--      could lose its link). Only the sweeper releases, after 2 hours with no
+--      listing; a retry by the same user resumes the claim. One open claim per
+--      account, and none for an account that already has a listing.
+--   6. A prepared draft's identity is frozen at insert: origin, email, email
+--      source, prospect, permission and a snapshot of the business name,
+--      Instagram and website the admin checked (prepared_identity, what the
+--      ownership check is judged against: the claimant may edit the listing
+--      copy, not this). Once claimed it can't be deleted and its claim and
+--      ownership fields can't be rewritten; decisions are one-way.
 --   7. One open prepared draft per business name, per Instagram handle and
 --      per prospect (unique indexes); prepare_assisted_draft also refuses a
 --      business that already has a listing (advisory lock, so two admins
@@ -58,11 +65,27 @@ alter table public.vendor_listing_drafts
   add column if not exists ownership_verified_at timestamptz,
   add column if not exists ownership_verified_by uuid references auth.users (id) on delete set null,
   add column if not exists ownership_note text check (ownership_note is null or char_length(ownership_note) between 5 and 500),
-  add column if not exists ownership_rejected_at timestamptz;
+  add column if not exists ownership_rejected_at timestamptz,
+  add column if not exists ownership_attempts integer not null default 0 check (ownership_attempts between 0 and 5),
+  add column if not exists ownership_code_sent_at timestamptz,
+  add column if not exists prepared_identity jsonb check (prepared_identity is null or jsonb_typeof(prepared_identity) = 'object');
+
+-- "@Name", "instagram.com/name/", "https://www.instagram.com/name?x" → "name".
+create or replace function public.normalize_instagram(v text)
+returns text
+language sql
+immutable
+set search_path to ''
+as $$
+  select nullif(lower(regexp_replace(regexp_replace(btrim(coalesce(v, '')), '^(https?://)?(www\.)?instagram\.com/', '', 'i'), '^@|[/?#].*$', '', 'g')), '');
+$$;
 
 -- Existing prepared drafts were made with "the email the owner wants to use".
 update public.vendor_listing_drafts set email_source = 'owner_provided'
 where origin = 'assisted' and email is not null and email_source is null;
+update public.vendor_listing_drafts
+set prepared_identity = jsonb_build_object('businessName', data ->> 'businessName', 'instagram', data ->> 'instagram', 'website', data ->> 'website')
+where origin = 'assisted' and prepared_identity is null;
 -- …and any already claimed by the previous app were email matches.
 update public.vendor_listing_drafts
 set ownership_method = 'email_match', ownership_verified_at = claimed_at
@@ -89,16 +112,19 @@ alter table public.vendor_listing_drafts add constraint vendor_listing_drafts_ve
 
 -- ── Indexes (7) ──────────────────────────────────────────────────────────
 create unique index if not exists vendor_listing_drafts_open_business_uq
-  on public.vendor_listing_drafts (lower(btrim(data ->> 'businessName')))
+  on public.vendor_listing_drafts (lower(btrim(prepared_identity ->> 'businessName')))
   where origin = 'assisted' and claimed_at is null and revoked_at is null;
 create unique index if not exists vendor_listing_drafts_open_instagram_uq
-  on public.vendor_listing_drafts (lower(btrim(data ->> 'instagram', ' @')))
-  where origin = 'assisted' and claimed_at is null and revoked_at is null and btrim(coalesce(data ->> 'instagram', ''), ' @') <> '';
+  on public.vendor_listing_drafts (public.normalize_instagram(prepared_identity ->> 'instagram'))
+  where origin = 'assisted' and claimed_at is null and revoked_at is null and public.normalize_instagram(prepared_identity ->> 'instagram') is not null;
 create unique index if not exists vendor_listing_drafts_open_prospect_uq
   on public.vendor_listing_drafts (prospect_id)
   where origin = 'assisted' and claimed_at is null and revoked_at is null and prospect_id is not null;
 create index if not exists vendor_listing_drafts_provider_idx on public.vendor_listing_drafts (provider_id) where provider_id is not null;
 create index if not exists vendor_listing_drafts_claimed_by_idx on public.vendor_listing_drafts (claimed_by) where claimed_by is not null;
+-- One open (not yet listed) claim per account.
+create unique index if not exists vendor_listing_drafts_one_open_claim_uq
+  on public.vendor_listing_drafts (claimed_by) where claimed_at is not null and provider_id is null;
 create index if not exists vendor_listing_drafts_ownership_pending_idx on public.vendor_listing_drafts (claimed_at)
   where origin = 'assisted' and claimed_at is not null and ownership_verified_at is null and ownership_rejected_at is null;
 
@@ -110,7 +136,7 @@ create table if not exists public.vendor_listing_draft_events (
   actor_user_id uuid references auth.users (id) on delete set null,
   action text not null check (action in (
     'prepared', 'edited', 'link_issued', 'link_revoked', 'link_opened', 'claimed', 'claim_resumed',
-    'claim_released', 'listing_linked', 'ownership_verified', 'ownership_rejected', 'removal_requested'
+    'claim_released', 'listing_linked', 'code_sent', 'code_failed', 'ownership_verified', 'ownership_rejected', 'removal_requested'
   )),
   note text check (note is null or char_length(note) <= 500),
   created_at timestamptz not null default now()
@@ -127,6 +153,16 @@ language plpgsql
 set search_path to ''
 as $$
 begin
+  if tg_op = 'INSERT' then
+    if new.origin = 'assisted' then
+      -- Previous app version's form asked for "the email the owner wants to use".
+      if new.email is not null and new.email_source is null then new.email_source := 'owner_provided'; end if;
+      new.prepared_identity := coalesce(new.prepared_identity, jsonb_build_object(
+        'businessName', new.data ->> 'businessName', 'instagram', new.data ->> 'instagram', 'website', new.data ->> 'website'));
+    end if;
+    return new;
+  end if;
+
   if tg_op = 'DELETE' then
     if old.origin = 'assisted' and old.claimed_at is not null then
       raise exception 'A claimed prepared draft can''t be deleted: it holds the ownership record for its listing.' using errcode = 'P0001';
@@ -142,10 +178,21 @@ begin
     new.ownership_verified_at := new.claimed_at;
   end if;
 
+  if new.origin is distinct from old.origin then
+    raise exception 'A draft can''t change origin.' using errcode = 'P0001';
+  end if;
+  if new.provider_id is not null and new.claimed_at is null then
+    raise exception 'Only a claimed draft can be linked to a listing.' using errcode = 'P0001';
+  end if;
+  if old.origin = 'assisted' and (
+       new.email is distinct from old.email or new.email_source is distinct from old.email_source
+       or new.prospect_id is distinct from old.prospect_id or new.prepared_identity is distinct from old.prepared_identity
+       or new.permission_note is distinct from old.permission_note or new.permission_at is distinct from old.permission_at
+       or new.created_by is distinct from old.created_by) then
+    raise exception 'A prepared draft''s owner details and permission record can''t be changed. Revoke it and prepare a new one.' using errcode = 'P0001';
+  end if;
+
   if old.origin = 'assisted' and old.claimed_at is not null then
-    if new.origin is distinct from old.origin then
-      raise exception 'A claimed prepared draft can''t change origin.' using errcode = 'P0001';
-    end if;
     -- Released (only possible while no listing is linked): everything resets together.
     if new.claimed_at is null then
       if old.provider_id is not null then
@@ -178,7 +225,7 @@ $$;
 revoke all on function public.guard_vendor_listing_drafts() from public, anon, authenticated;
 drop trigger if exists trg_vendor_listing_drafts_guard on public.vendor_listing_drafts;
 create trigger trg_vendor_listing_drafts_guard
-  before update or delete on public.vendor_listing_drafts
+  before insert or update or delete on public.vendor_listing_drafts
   for each row execute function public.guard_vendor_listing_drafts();
 
 -- ── Approval gate (3) ────────────────────────────────────────────────────
@@ -220,12 +267,27 @@ as $$
 declare
   d uuid;
 begin
+  -- At most one open claim per account (unique index), so at most one row.
   update public.vendor_listing_drafts
   set provider_id = new.id, updated_at = now()
-  where claimed_by = new.owner_user_id and claimed_at is not null and provider_id is null
+  where id = (select x.id from public.vendor_listing_drafts x
+              where x.claimed_by = new.owner_user_id and x.claimed_at is not null and x.provider_id is null
+              order by x.claimed_at desc limit 1)
+    -- Repeated on the row itself: if the sweeper releases it while we wait
+    -- for its lock, Postgres re-checks THESE against the released row and
+    -- skips it (the subquery alone isn't re-checked).
+    and claimed_by = new.owner_user_id and claimed_at is not null and provider_id is null
   returning id into d;
   if d is not null then
     insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action) values (d, new.owner_user_id, 'listing_linked');
+  elsif exists (
+    -- This account's claim was released by the sweeper moments ago, while
+    -- this listing was being created: refuse, so it can't exist unlinked.
+    select 1 from public.vendor_listing_draft_events e
+    where e.action = 'claim_released' and e.note = 'stale reservation: claimant ' || new.owner_user_id::text
+      and e.created_at > now() - interval '10 minutes'
+  ) then
+    raise exception 'Your claim on this listing expired while saving. Open the link again to continue.' using errcode = 'P0001';
   end if;
   return null;
 end;
@@ -249,7 +311,7 @@ set search_path to ''
 as $$
 declare
   nm text := lower(btrim(coalesce(p_data ->> 'businessName', '')));
-  ig text := lower(btrim(coalesce(p_data ->> 'instagram', ''), ' @'));
+  ig text := public.normalize_instagram(p_data ->> 'instagram');
   new_id uuid;
 begin
   if char_length(nm) < 2 then raise exception 'Add the business name.' using errcode = '22023'; end if;
@@ -261,9 +323,16 @@ begin
   ) then
     raise exception 'This prospect is on the do-not-contact list.' using errcode = 'P0001';
   end if;
+  if ig is not null and exists (
+    select 1 from public.vendor_prospects p where p.do_not_contact and public.normalize_instagram(p.instagram) = ig
+  ) then
+    raise exception 'This business (by Instagram) is on the do-not-contact list.' using errcode = 'P0001';
+  end if;
   if exists (
     select 1 from public.service_providers sp
-    where lower(btrim(sp.name)) = nm and not coalesce(sp.is_demo, false)
+    where (lower(btrim(sp.name)) = nm
+           or (ig is not null and sp.social_link ~* 'instagram\.com/' and public.normalize_instagram(sp.social_link) = ig))
+      and not coalesce(sp.is_demo, false)
       -- A listing whose claim we rejected (not the owner) doesn't count.
       and not exists (select 1 from public.vendor_listing_drafts r where r.provider_id = sp.id and r.ownership_rejected_at is not null)
   ) then
@@ -274,8 +343,8 @@ begin
   update public.vendor_listing_drafts
   set revoked_at = now(), updated_at = now()
   where origin = 'assisted' and claimed_at is null and revoked_at is null and expires_at <= now()
-    and (lower(btrim(data ->> 'businessName')) = nm
-         or (ig <> '' and lower(btrim(coalesce(data ->> 'instagram', ''), ' @')) = ig)
+    and (lower(btrim(prepared_identity ->> 'businessName')) = nm
+         or (ig is not null and public.normalize_instagram(prepared_identity ->> 'instagram') = ig)
          or (p_prospect_id is not null and prospect_id = p_prospect_id));
 
   insert into public.vendor_listing_drafts
@@ -298,7 +367,8 @@ grant execute on function public.prepare_assisted_draft(text, jsonb, text, text,
 -- p_token_hash: the hash of the link the claimant holds (cookie); null when
 -- the draft was found by the claimant's verified email instead.
 -- p_code: a fresh code from the app, used only for a channel_code claim.
--- Returns status: claimed | resumed | saved | taken | closed | replaced | forbidden | not_found
+-- Returns status: claimed | resumed | saved | taken | closed | replaced | forbidden
+--                 | has_listing | other_claim | not_found
 create or replace function public.reserve_listing_draft(
   p_draft_id uuid, p_user_id uuid, p_user_email text, p_token_hash text, p_code text
 )
@@ -341,6 +411,13 @@ begin
      or (d.origin = 'assisted' and d.email is not null and lower(btrim(d.email)) <> em) then
     return query select 'forbidden', null::text, null::text, null::text; return;
   end if;
+  -- One listing per account; one open claim per account.
+  if exists (select 1 from public.service_providers sp where sp.owner_user_id = p_user_id) then
+    return query select 'has_listing', null::text, null::text, null::text; return;
+  end if;
+  if exists (select 1 from public.vendor_listing_drafts x where x.claimed_by = p_user_id and x.provider_id is null and x.id <> d.id) then
+    return query select 'other_claim', null::text, null::text, null::text; return;
+  end if;
 
   if d.origin = 'assisted' then
     if d.email is not null and d.email_source = 'owner_provided' then
@@ -370,33 +447,9 @@ revoke all on function public.reserve_listing_draft(uuid, uuid, text, text, text
 grant execute on function public.reserve_listing_draft(uuid, uuid, text, text, text) to service_role;
 
 -- ── Release (5) ──────────────────────────────────────────────────────────
--- Only by the claimant (or the sweeper), only while no listing exists for it.
-create or replace function public.release_listing_draft(p_draft_id uuid, p_user_id uuid, p_reason text)
-returns boolean
-language plpgsql
-security definer
-set search_path to ''
-as $$
-declare
-  d public.vendor_listing_drafts;
-begin
-  select * into d from public.vendor_listing_drafts where id = p_draft_id for update;
-  if not found or d.claimed_at is null or d.provider_id is not null
-     or (p_user_id is not null and d.claimed_by is distinct from p_user_id)
-     or exists (select 1 from public.service_providers sp where sp.owner_user_id = d.claimed_by and sp.created_at >= d.claimed_at) then
-    return false;
-  end if;
-  update public.vendor_listing_drafts
-  set claimed_by = null, claimed_at = null, ownership_method = null, ownership_code = null, ownership_verified_at = null, updated_at = now()
-  where id = d.id;
-  insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note)
-  values (d.id, p_user_id, 'claim_released', left(p_reason, 500));
-  return true;
-end;
-$$;
-revoke all on function public.release_listing_draft(uuid, uuid, text) from public, anon, authenticated;
-grant execute on function public.release_listing_draft(uuid, uuid, text) to service_role;
-
+-- Only stale reservations: claimed over 2 hours ago, no listing, not rejected.
+-- Never called by the app: a request still creating the listing must not
+-- have its claim released under it.
 create or replace function public.release_stale_draft_claims()
 returns integer
 language plpgsql
@@ -408,13 +461,61 @@ declare
   n integer := 0;
 begin
   for r in
-    select id from public.vendor_listing_drafts
-    where claimed_at is not null and provider_id is null and claimed_at < now() - interval '2 hours'
+    select d.id, d.claimed_by from public.vendor_listing_drafts d
+    where d.claimed_at is not null and d.provider_id is null and d.ownership_rejected_at is null
+      and d.claimed_at < now() - interval '2 hours'
+      and not exists (select 1 from public.service_providers sp where sp.owner_user_id = d.claimed_by)
   loop
-    if public.release_listing_draft(r.id, null, 'stale reservation: no listing after 2 hours') then n := n + 1; end if;
+    begin
+      update public.vendor_listing_drafts
+      set claimed_by = null, claimed_at = null, ownership_method = null, ownership_code = null, ownership_verified_at = null,
+          ownership_verified_by = null, ownership_note = null, ownership_attempts = 0, ownership_code_sent_at = null, updated_at = now()
+      where id = r.id and provider_id is null;
+      insert into public.vendor_listing_draft_events (draft_id, action, note)
+      values (r.id, 'claim_released', 'stale reservation: claimant ' || r.claimed_by::text);
+      n := n + 1;
+    exception when others then
+      raise warning 'release_stale_draft_claims: % skipped: %', r.id, sqlerrm;
+    end;
   end loop;
   return n;
 end;
 $$;
 revoke all on function public.release_stale_draft_claims() from public, anon, authenticated;
+
+-- ── Code check (2) ───────────────────────────────────────────────────────
+-- The claimant types the code we sent to the business's channel.
+-- Returns: verified | wrong | locked | none
+create or replace function public.verify_ownership_code(p_user_id uuid, p_code text)
+returns text
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  d public.vendor_listing_drafts;
+begin
+  select * into d from public.vendor_listing_drafts
+  where claimed_by = p_user_id and origin = 'assisted' and ownership_method = 'channel_code'
+    and ownership_verified_at is null and ownership_rejected_at is null
+  order by claimed_at desc limit 1
+  for update;
+  if not found then return 'none'; end if;
+  if d.ownership_attempts >= 5 then return 'locked'; end if;
+  if p_code is null or upper(p_code) <> d.ownership_code then
+    update public.vendor_listing_drafts set ownership_attempts = ownership_attempts + 1, updated_at = now() where id = d.id;
+    insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action) values (d.id, p_user_id, 'code_failed');
+    return case when d.ownership_attempts + 1 >= 5 then 'locked' else 'wrong' end;
+  end if;
+  update public.vendor_listing_drafts
+  set ownership_verified_at = now(), ownership_verified_by = p_user_id,
+      ownership_note = 'claimant entered the code we sent to the business''s own channel', updated_at = now()
+  where id = d.id;
+  insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note)
+  values (d.id, p_user_id, 'ownership_verified', 'code sent to the business''s channel, entered by the claimant');
+  return 'verified';
+end;
+$$;
+revoke all on function public.verify_ownership_code(uuid, text) from public, anon, authenticated;
+grant execute on function public.verify_ownership_code(uuid, text) to service_role;
 select cron.schedule('release-stale-draft-claims', '*/30 * * * *', $$select public.release_stale_draft_claims()$$);
