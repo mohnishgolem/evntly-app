@@ -26,7 +26,7 @@
 //   QA_SERVICE_ROLE_KEY                       optional: else signed from the local PostgREST JWT secret
 //   QA_REST_CONTAINER [supabase_rest_evntly-qa]
 //   PLAYWRIGHT_CORE                           optional path to playwright-core
-import { execSync, spawnSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
@@ -44,7 +44,7 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(SUPA)) throw new Error(
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) throw new Error(`Local app only, got ${BASE}`);
 
 const sql = (q) =>
-  execSync(`docker exec -i ${DB} psql -U postgres -d postgres -At -F '|' -v ON_ERROR_STOP=1`, { input: q, stdio: ["pipe", "pipe", "pipe"] })
+  execSync(`docker exec -i ${DB} psql -U postgres -d postgres -qAt -F '|' -v ON_ERROR_STOP=1`, { input: q, stdio: ["pipe", "pipe", "pipe"] })
     .toString()
     .trim();
 const q = (s) => String(s).replace(/'/g, "''");
@@ -117,7 +117,7 @@ try {
     packCsv,
     [
       "order,section,business,prospect_id,permission_class,evidence,flag,next_action,earliest_send,channel,path,category_id,listing_name,suburb,events,instagram_website,owner_words,note,sai_minutes,message_1,message_2,message_3,status",
-      [1, "1. Closest to live", `${biz.name} (QA Owner)`, prospectId, "A1", `IG, 1 Dec 10:02: "Yes please, set it up!" to "Would you like me to set up a free draft listing for you to check?"`, "", "Prepare the draft and send the claim link", "Tue 2 Dec", `Instagram DM → @${biz.instagram}`, "needs #109 (no email on file)", "florist", biz.name, biz.suburb, "Wedding", `@${biz.instagram} · ${biz.host}`, "", "", 3,
+      [1, "1. Closest to live", `${biz.name} (QA Owner ${run})`, prospectId, "A1", `IG, 1 Dec 10:02: "Yes please, set it up!" to "Would you like me to set up a free draft listing for you to check?"`, "", "Prepare the draft and send the claim link", "Tue 2 Dec", `Instagram DM → @${biz.instagram}`, "needs #109 (no email on file)", "florist", biz.name, biz.suburb, "Wedding", `@${biz.instagram} · ${biz.host}`, "", "", 3,
         "Hi, it's Sai from Evntly (evntlyapp.com). You said yes, so I've started a private draft for your florals.", "Here it is: [CLAIM LINK] Check it, change anything, and nothing is public until you submit it.", "I'll never ask for payment or card details.", "awaiting_approval"]
         .map(cell)
         .join(","),
@@ -127,7 +127,9 @@ try {
   const adminOut = path.join(out, `admin-${run}.json`);
   let admin;
   await stage("1-4 admin side (engine, real code path)", async () => {
-    const r = spawnSync("npx", ["vitest", "run", "--config", "scripts/discovery/vitest.config.ts", "scripts/discovery/journey-stage.run.ts"], {
+    // Async on purpose: the fake website is served from THIS process, so a
+    // blocking spawnSync would leave it unable to answer the engine's requests.
+    const r = await runChild("npx", ["vitest", "run", "--config", "scripts/discovery/vitest.config.ts", "scripts/discovery/journey-stage.run.ts"], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -143,10 +145,13 @@ try {
         SITE_HOST: biz.host,
         OUT: adminOut,
       },
-      encoding: "utf8",
       timeout: 5 * 60_000,
     });
-    if (r.status !== 0) throw new Error(`engine stage failed:\n${(r.stdout + r.stderr).split("\n").filter((l) => /Error|expected|FAIL|throw/.test(l)).slice(0, 8).join("\n")}`);
+    if (r.status !== 0) {
+      const lines = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`.split("\n");
+      const hits = lines.filter((l) => /Error|expected|FAIL|throw/.test(l)).slice(0, 8);
+      throw new Error(`engine stage failed (exit ${r.status}):\n${(hits.length ? hits : lines.slice(-30)).join("\n")}`);
+    }
     admin = JSON.parse(readFileSync(adminOut, "utf8"));
     for (const [k, v] of Object.entries(admin.timings)) stages.push({ stage: `  ${k}`, ms: v });
   });
@@ -275,10 +280,24 @@ try {
   await stage("8 complete listing", async () => {
     await go("/vendor-dashboard/finish");
     await skipTour();
-    const files = [0, 1, 2].map((i) => ({ name: `qa-${run}-${i}.png`, mimeType: "image/png", buffer: png(1200, 800, [60 + i * 50, 140, 90]) }));
-    await p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(files);
-    const photos = await poll(() => Number(sql(`select count(*) from public.portfolio_items where provider_id = '${providerId}'`)) >= 3, 45000);
-    ok("8 Complete: 3 photos uploaded through the finish page", !!photos, sql(`select count(*) from public.portfolio_items where provider_id = '${providerId}'`));
+    const photoCount = () => Number(sql(`select count(*) from public.portfolio_items where provider_id = '${providerId}'`));
+    const hasBucket = sql(`select exists (select 1 from storage.buckets where id = 'portfolio')`) === "t";
+    if (hasBucket) {
+      const files = [0, 1, 2].map((i) => ({ name: `qa-${run}-${i}.png`, mimeType: "image/png", buffer: png(1200, 800, [60 + i * 50, 140, 90]) }));
+      await p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(files);
+      const photos = await poll(() => photoCount() >= 3, 45000);
+      ok("8 Complete: 3 photos uploaded through the finish page", !!photos, String(photoCount()));
+    } else {
+      // The local stack has no 'portfolio' storage bucket or its policies (production
+      // has both), and adding them would change the shared stack's schema. Stand-in:
+      // the three portfolio rows an upload would create, for this listing only.
+      const owner = sql(`select owner_email from public.service_providers where id = '${providerId}'`) || email;
+      sql(
+        `insert into public.portfolio_items (provider_id, owner_email, media_type, media_url) select '${providerId}', '${q(owner)}', 'image', '${SUPA}/storage/v1/object/public/portfolio/qa/${run}-' || g || '.png' from generate_series(1, 3) g`,
+      );
+      report.notes.push("Photos: no 'portfolio' storage bucket on the local stack, so 3 portfolio rows were inserted directly (stand-in for the upload). Upload UI not exercised.");
+      ok("8 Complete: 3 photos on the listing (STAND-IN: inserted directly, no local storage bucket)", photoCount() >= 3, String(photoCount()));
+    }
     const start = p.getByRole("button", { name: /^Start from a .+ package$/ }).first();
     if (await start.isVisible({ timeout: 3000 }).catch(() => false)) await start.click();
     else await p.getByRole("button", { name: /Add package/ }).first().click();
@@ -291,7 +310,14 @@ try {
     await shot("8a-complete");
     await p.reload({ waitUntil: "networkidle" });
     await skipTour();
-    await p.getByRole("button", { name: /Submit for review/ }).click();
+    const submit = p.getByRole("button", { name: /Submit for review/ });
+    let enabled = false;
+    for (let i = 0; i < 20 && !enabled; i++) {
+      enabled = await submit.isEnabled().catch(() => false);
+      if (!enabled) await p.waitForTimeout(500);
+    }
+    ok("8 Complete: Submit for review is enabled once 3 photos and a package exist", enabled);
+    await submit.click({ timeout: 10000 });
     const submitted = await poll(() => sql(`select status from public.service_providers where id = '${providerId}'`) === "pending_review", 15000);
     ok("8 Complete: submitted for review (submit_listing_for_review)", !!submitted, sql(`select status from public.service_providers where id = '${providerId}'`));
     await shot("8b-submitted");
@@ -320,6 +346,7 @@ try {
   await ctx.close();
 } catch (e) {
   report.notes.push(`Stopped early: ${String(e.message ?? e).split("\n")[0]}`);
+  console.error(`\nFull error:\n${String(e.message ?? e)}`);
 } finally {
   await browser?.close();
   await site.close();
@@ -329,6 +356,20 @@ try {
   if (report.notes.length) console.log(report.notes.join("\n"));
   console.log(`\n${results.filter((r) => r.startsWith("PASS")).length} passed, ${results.filter((r) => r.startsWith("FAIL")).length} failed`);
   process.exitCode = results.some((r) => r.startsWith("FAIL")) || report.notes.some((n) => n.startsWith("Stopped")) ? 1 : 0;
+}
+
+/** child_process.spawn as a promise: { status, stdout, stderr, error }. */
+function runChild(cmd, args, { timeout, ...opts }) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, opts);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    const timer = setTimeout(() => child.kill("SIGTERM"), timeout);
+    child.on("error", (error) => (clearTimeout(timer), resolve({ status: null, stdout, stderr, error })));
+    child.on("close", (status) => (clearTimeout(timer), resolve({ status, stdout, stderr, error: null })));
+  });
 }
 
 /** A valid solid-colour PNG (no image libraries needed). */
