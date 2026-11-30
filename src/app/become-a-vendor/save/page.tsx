@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { SaveListingForm } from "@/components/vendor-journey/save-listing-form";
 import { createClient } from "@/lib/supabase/server";
-import { pendingDraftFor } from "@/lib/vendor-journey/server";
+import { draftFromCookie, pendingDraftFor } from "@/lib/vendor-journey/server";
+import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
+import { signOutToClaim } from "@/lib/actions/claim-flow";
 import { readyToSave } from "@/lib/vendor-journey/draft";
-import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimSaveBeforeAbn, maskEmail, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = { title: "Save your listing", robots: { index: false, follow: false } };
 
@@ -35,6 +37,25 @@ export default async function SaveListingPage() {
     );
   }
   if (!pending) {
+    // The draft on this browser was prepared for another email: say which
+    // (masked) and let them switch, instead of "couldn't find your draft"
+    // (an owner signed up with another email and built a second listing).
+    const onBrowser = await draftFromCookie();
+    const lockedTo = onBrowser?.row.origin === "assisted" ? maskEmail(onBrowser.row.email) : null;
+    if (lockedTo) {
+      return (
+        <Shell>
+          <h1 className="text-title">Use the email we prepared it for</h1>
+          <p className="mt-3 text-muted-foreground">
+            {onBrowser!.draft.businessName.trim() || "This listing"} was prepared for <span className="font-semibold text-foreground">{lockedTo}</span>. You&apos;re
+            signed in as {user.email}. Sign in with {lockedTo} to save it, or email hello@evntlyapp.com if that address has changed.
+          </p>
+          <form action={signOutToClaim} className="mt-6">
+            <Button type="submit" size="lg">Sign in with {lockedTo}</Button>
+          </form>
+        </Shell>
+      );
+    }
     return (
       <Shell>
         <h1 className="text-title">We couldn&apos;t find your draft</h1>
@@ -50,17 +71,30 @@ export default async function SaveListingPage() {
     );
   }
   if (!readyToSave(pending.draft)) redirect("/become-a-vendor/start");
+  const abnLater = claimSaveBeforeAbn();
 
   return (
     <div className="min-h-full bg-canvas">
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-12">
         <div className="min-w-0">
-          <p className="text-eyebrow text-primary-text">Last step</p>
-          <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Your ABN and our agreement</h1>
-          <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
-            Your ABN must be valid, and a person reviews every listing before anything goes live.
-          </p>
-          <SaveListingForm assisted={pending.row.origin === "assisted"} />
+          {abnLater ? (
+            <>
+              <ClaimSteps current={3} />
+              <h1 className="text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Confirm and save</h1>
+              <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
+                It stays private. Next you&apos;ll add your ABN and a few photos, and a person checks every listing before it goes live.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-eyebrow text-primary-text">Last step</p>
+              <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Your ABN and our agreement</h1>
+              <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
+                Your ABN must be valid, and a person reviews every listing before anything goes live.
+              </p>
+            </>
+          )}
+          <SaveListingForm assisted={pending.row.origin === "assisted"} deferAbn={abnLater} />
         </div>
         <div>
           <ListingPreview draft={pending.draft} compact />

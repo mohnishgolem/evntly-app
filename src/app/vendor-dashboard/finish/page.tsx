@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Clock, ShieldCheck } from "lucide-react";
+import { Clock, PartyPopper, ShieldCheck } from "lucide-react";
+import { AbnCard } from "@/components/vendor-journey/abn-card";
 import { requireVendor } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { PortfolioUploader } from "@/components/portfolio-uploader";
@@ -27,7 +28,7 @@ export default async function FinishListingPage() {
 
   const { data: listing, error: listingError } = await supabase
     .rpc("my_service_providers")
-    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at")
+    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at, abn")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -67,11 +68,28 @@ export default async function FinishListingPage() {
     packages: ((packages ?? []) as VendorPackageRow[]).filter((p) => p.active).length,
   };
   const complete = isListingComplete(counts);
-  const steps = completionSteps({ ...counts, status: listing.status });
+  const hasAbn = !!listing.abn;
+  const steps = completionSteps({ ...counts, status: listing.status, hasAbn });
   const isDraft = listing.status === "draft";
+  // Just saved (the claim's last screen lands here): say so plainly, then
+  // show what's left. Assumes the server clock; only affects this banner.
+  // eslint-disable-next-line react-hooks/purity
+  const justSaved = isDraft && Date.now() - new Date(listing.created_at as string).getTime() < 15 * 60 * 1000;
+  const left = steps.filter((st) => !st.done && st.key !== "submit").length;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
+      {justSaved && (
+        <div role="status" className="mb-6 flex gap-3 rounded-2xl bg-success/10 p-4 ring-1 ring-success/30">
+          <PartyPopper className="mt-0.5 size-5 shrink-0 text-success-text" aria-hidden />
+          <div>
+            <p className="font-semibold">{listing.name} is saved</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              It&apos;s private until you submit it and we approve it. {left > 0 ? `${left} thing${left === 1 ? "" : "s"} left on the checklist below.` : "Everything's done: submit it below."}
+            </p>
+          </div>
+        </div>
+      )}
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
@@ -123,6 +141,8 @@ export default async function FinishListingPage() {
       <div className="space-y-6">
         <CompletionChecklist steps={isDraft ? steps : steps.filter((s) => s.key !== "submit")} />
 
+        {!hasAbn && <AbnCard providerId={listing.id} />}
+
         <section id="photos" aria-labelledby="photos-heading" className="space-y-3">
           <h2 id="photos-heading" className="text-lg font-semibold">
             Photos of your work
@@ -144,7 +164,7 @@ export default async function FinishListingPage() {
 
         {isDraft && (
           <>
-            <SubmitForReviewButton providerId={listing.id} ready={complete} />
+            <SubmitForReviewButton providerId={listing.id} ready={complete} needsAbn={!hasAbn} />
             {setupRequest?.status === "open" ? (
               <p className="rounded-2xl bg-secondary p-4 text-sm">
                 We have your &quot;set it up for me&quot; request and will email you when your listing is ready to

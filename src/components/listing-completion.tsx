@@ -43,7 +43,7 @@ export function CompletionChecklist({ steps }: { steps: CompletionStep[] }) {
   );
 }
 
-export function SubmitForReviewButton({ providerId, ready }: { providerId: string; ready: boolean }) {
+export function SubmitForReviewButton({ providerId, ready, needsAbn = false }: { providerId: string; ready: boolean; needsAbn?: boolean }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -51,7 +51,7 @@ export function SubmitForReviewButton({ providerId, ready }: { providerId: strin
       <Button
         size="lg"
         className="w-full"
-        disabled={!ready || pending}
+        disabled={!ready || needsAbn || pending}
         onClick={() => {
           setError(null);
           startTransition(async () => {
@@ -62,9 +62,10 @@ export function SubmitForReviewButton({ providerId, ready }: { providerId: strin
       >
         <Send aria-hidden /> {pending ? "Submitting…" : "Submit for review"}
       </Button>
-      {!ready && (
+      {(!ready || needsAbn) && (
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          Add 3 photos and a package to submit. Everything you add is saved, so you can finish later.
+          {needsAbn ? "Add your ABN, 3 photos and a package to submit." : "Add 3 photos and a package to submit."} Everything you add is saved, so
+          you can finish later.
         </p>
       )}
       {error && (

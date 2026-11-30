@@ -179,6 +179,14 @@ describe("draft access", () => {
     // Both entry points use it.
     expect(read("src/lib/actions/vendor-signup.ts")).toMatch(/createVendorListing\(/);
     expect(read("src/lib/actions/vendor-journey.ts")).toMatch(/createVendorListing\(/);
+    // The ABN may only be deferred when missing (a wrong one is still refused),
+    // only from the claim flag, and the database gates submit and approval.
+    expect(create).toMatch(/agreement\.deferAbn === true && !abn/);
+    expect(read("src/lib/actions/vendor-journey.ts")).toMatch(/deferAbn: claimSaveBeforeAbn\(\)/);
+    expect(read("src/lib/actions/vendor-signup.ts")).not.toMatch(/deferAbn/);
+    const gate = read("supabase/migrations/20261203090000_listing_submit_requirements.sql");
+    expect(gate).toMatch(/Add your ABN first/);
+    expect(gate).toMatch(/trg_service_providers_paperwork_gate/);
   });
 
   it("never sends claim links automatically", () => {

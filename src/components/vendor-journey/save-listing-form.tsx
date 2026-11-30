@@ -14,7 +14,9 @@ import { FEE_CHANGE_PROMISE, FEE_SUMMARY } from "@/lib/vendor-terms";
 
 // The last step before a draft becomes the vendor's (still private) listing:
 // ABN, GST, and the Vendor Service Agreement, exactly as the old form asked.
-export function SaveListingForm({ assisted }: { assisted: boolean }) {
+// With deferAbn (CLAIM_SAVE_BEFORE_ABN) the ABN, GST and phone move to the
+// finish page: this is then the claim's "Confirm & save" screen, one tick.
+export function SaveListingForm({ assisted, deferAbn = false }: { assisted: boolean; deferAbn?: boolean }) {
   const [abn, setAbn] = useState("");
   const [gst, setGst] = useState(false);
   const [phone, setPhone] = useState("");
@@ -23,6 +25,7 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const abnOk = isValidAbn(abn);
+  const canSave = (deferAbn || abnOk) && agreed;
 
   return (
     <form
@@ -49,6 +52,8 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
         });
       }}
     >
+      {!deferAbn && (
+        <>
       <div className="space-y-1.5">
         <Label htmlFor="save-abn">ABN</Label>
         <Input
@@ -76,6 +81,9 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
         <Label htmlFor="save-phone">Phone (optional, not shown publicly)</Label>
         <Input id="save-phone" className="h-11 rounded-xl" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
       </div>
+
+        </>
+      )}
 
       <div className="surface-pressed rounded-2xl p-4 text-sm">
         <p className="mb-2 font-medium">As an Evntly vendor, you agree to:</p>
@@ -116,10 +124,12 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
           {error}
         </p>
       )}
-      <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={!abnOk || !agreed || pending}>
+      <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={!canSave || pending}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <CheckCircle2 aria-hidden />} Save my listing
       </Button>
-      <p className="text-sm text-muted-foreground">Saved privately. Next: add 3 photos and submit it for review.</p>
+      <p className="text-sm text-muted-foreground">
+        {deferAbn ? "Saved privately. Next: your ABN and 3 photos, then submit it for review." : "Saved privately. Next: add 3 photos and submit it for review."}
+      </p>
     </form>
   );
 }

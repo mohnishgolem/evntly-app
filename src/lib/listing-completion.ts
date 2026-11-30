@@ -24,10 +24,14 @@ export function isListingComplete(c: { photos: number; packages: number }) {
 }
 
 /** The checklist shown on /vendor-dashboard/finish, in order. */
-export function completionSteps(c: { photos: number; packages: number; status: string | null }): CompletionStep[] {
+export function completionSteps(c: { photos: number; packages: number; status: string | null; hasAbn?: boolean }): CompletionStep[] {
   const submitted = c.status !== null && c.status !== "draft";
+  // A listing saved from a claim before its ABN (20261203090000) still needs it.
+  const hasAbn = c.hasAbn !== false;
   return [
-    { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true },
+    hasAbn
+      ? { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true }
+      : { key: "details", label: "Add your ABN", detail: "Needed before you submit. Applying is free at abr.gov.au", done: false },
     {
       key: "photos",
       label: `Add at least ${MIN_PHOTOS} photos of your work`,

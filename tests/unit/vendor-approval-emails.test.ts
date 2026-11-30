@@ -42,11 +42,17 @@ beforeEach(() => {
 
 describe("vendor approval emails", () => {
   it("tells the vendor their listing is live when an admin approves it", async () => {
-    vendorRow = { name: "Lens & Light", owner_email: "vendor@realdomain.com.au", is_demo: false };
+    vendorRow = { name: "Lens & Light", owner_email: "vendor@realdomain.com.au", is_demo: false, abn: "53004085616" };
     expect(await setVendorStatus("v1", "approved")).toEqual({ success: true });
     expect(calls.some((u) => u.includes("/rest/v1/service_providers?select=name%2Cowner_email%2Cis_demo&id=eq.v1"))).toBe(true);
     expect(notified).toHaveLength(1);
     expect(notified[0]).toMatchObject({ to: "vendor@realdomain.com.au", category: "bookings", cta: { path: "/vendor-dashboard" } });
+  });
+
+  it("refuses to approve a listing saved without an ABN (claim saved before ABN)", async () => {
+    vendorRow = { name: "Lens & Light", owner_email: "vendor@realdomain.com.au", is_demo: false, abn: null };
+    expect((await setVendorStatus("v1", "approved"))?.error).toMatch(/no ABN/);
+    expect(notified).toHaveLength(0);
   });
 
   it("doesn't email for sample listings or other status changes", async () => {

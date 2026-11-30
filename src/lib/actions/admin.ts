@@ -27,6 +27,12 @@ export async function setVendorStatus(
 ): Promise<ActionState> {
   if (!(await requireAdmin())) return { error: "Not authorized." };
   if (!VENDOR_STATUSES.includes(status)) return { error: "Invalid status." };
+  // No approval without an ABN (claims can save before it). The database
+  // enforces this too once 20261203090000 is applied.
+  if (status === "approved") {
+    const { data: v } = (await createAdminClient()?.from("service_providers").select("abn, is_demo").eq("id", vendorId).maybeSingle()) ?? { data: null };
+    if (v && !v.is_demo && !v.abn) return { error: "This listing has no ABN yet. The vendor adds it on their finish page before it can be approved." };
+  }
 
   const supabase = await createClient();
   const { error } = await supabase

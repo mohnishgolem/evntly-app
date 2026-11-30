@@ -4,6 +4,9 @@ import { Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { openClaimLink } from "@/lib/actions/vendor-journey";
+import { confirmClaimLink } from "@/lib/actions/claim-flow";
+import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
+import { claimSaveBeforeAbn } from "@/lib/vendor-journey/paths";
 import { draftByToken } from "@/lib/vendor-journey/server";
 
 export const metadata: Metadata = {
@@ -37,11 +40,14 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
   }
 
   const open = openClaimLink.bind(null, token);
+  const confirm = confirmClaimLink.bind(null, token);
+  const abnLater = claimSaveBeforeAbn();
 
   return (
     <div className="min-h-full bg-canvas">
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-14">
         <div>
+          <ClaimSteps current={1} />
           <p className="text-eyebrow text-primary-text">Prepared for you by Evntly</p>
           <h1 className="mt-2 text-[30px] leading-tight font-bold tracking-tight sm:text-[38px]">
             We&apos;ve drafted your listing. Is it right?
@@ -61,8 +67,10 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
             <li className="flex gap-3">
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
               <span>
-                <span className="font-semibold">You&apos;re in control.</span> To save it you&apos;ll confirm your email, add your ABN and accept
-                the vendor agreement, the same as every Evntly vendor.
+                <span className="font-semibold">You&apos;re in control.</span>{" "}
+                {abnLater
+                  ? "Saving it takes a minute: sign in with your email and accept the vendor agreement. Your ABN and photos come next, before anything goes live."
+                  : "To save it you'll sign in with your email, add your ABN and accept the vendor agreement, the same as every Evntly vendor."}
                 {!found.row.email && (
                   <> Then we&apos;ll send a short code to your business&apos;s Instagram, Facebook or website email for you to type in, so we know it&apos;s really you.</>
                 )}
@@ -70,17 +78,23 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
             </li>
           </ul>
 
-          <form action={open} className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button type="submit" size="lg">
-              Review and edit my listing
-            </Button>
-            <Button
-              variant="raised"
-              size="lg"
-              nativeButton={false}
-              render={<a href="mailto:hello@evntlyapp.com?subject=Please%20delete%20my%20Evntly%20draft">Not for me: delete it</a>}
-            />
-          </form>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <form action={confirm}>
+              <Button type="submit" size="lg" className="w-full">
+                Looks right: save it as mine
+              </Button>
+            </form>
+            <form action={open}>
+              <Button type="submit" size="lg" variant="raised" className="w-full">
+                Change something first
+              </Button>
+            </form>
+          </div>
+          <p className="mt-3 text-sm">
+            <a className="text-muted-foreground underline underline-offset-2" href="mailto:hello@evntlyapp.com?subject=Please%20delete%20my%20Evntly%20draft">
+              Not my business, or not for me: delete it
+            </a>
+          </p>
           <p className="mt-3 text-sm text-muted-foreground">Free to list. Questions? Reply to the message we sent you, or email hello@evntlyapp.com.</p>
         </div>
 
