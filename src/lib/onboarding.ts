@@ -71,12 +71,16 @@ export function shouldAutoStartOnboarding({
   accountCreatedAt,
   metadata,
   legalOutstanding,
+  vendorWithoutListing = false,
 }: {
   accountCreatedAt: string | null | undefined;
   metadata: Record<string, unknown> | null | undefined;
   legalOutstanding: number;
+  /** A vendor account still claiming or building its listing: the tour waits until it's saved. */
+  vendorWithoutListing?: boolean;
 }) {
   if (onboardingStatus(metadata)) return false;
+  if (vendorWithoutListing) return false;
   // The Terms prompt goes first; the walkthrough waits for the next page.
   if (legalOutstanding > 0) return false;
   const created = accountCreatedAt ? Date.parse(accountCreatedAt) : NaN;

@@ -113,6 +113,8 @@ async function timeClaim(profile) {
   await p.getByRole("button", { name: /Save my listing/ }).waitFor();
   mark("authenticated"); screens++;
   await shot(p, `${profile.name}-5-save`);
+  await p.waitForTimeout(800); // the tour opens after hydration, if it's going to
+  const tourOnSave = (await p.getByText(/Step 1 of 7/).count()) > 0;
   if (await p.locator("#save-abn").count()) await type(p.locator("#save-abn"), "53004085616");
   await tap(p.getByRole("checkbox", { name: /Vendor Service Agreement/ }));
   await tap(p.getByRole("button", { name: /Save my listing/ }));
@@ -137,7 +139,7 @@ async function timeClaim(profile) {
   const drafts = await table("vendor_listing_drafts");
   const claimed = drafts.find((d) => d.data?.businessName === `QA Harbour Studio ${tag}`);
   await ctx.close();
-  return { profile: profile.name, flow: threeScreens ? "3-screen" : "builder", ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null, saved_banner: savedBanner, code_box: codeBox, code_hidden: !codeShown, code_confirmed: codeConfirmed, abn_on_finish: abnStep };
+  return { profile: profile.name, flow: threeScreens ? "3-screen" : "builder", ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null, saved_banner: savedBanner, code_box: codeBox, code_hidden: !codeShown, code_confirmed: codeConfirmed, abn_on_finish: abnStep, tour_on_save: tourOnSave };
 }
 if (process.argv.includes("--timing")) {
   const { mkdirSync, writeFileSync } = await import("node:fs");

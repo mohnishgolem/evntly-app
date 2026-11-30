@@ -142,6 +142,11 @@ describe("onboarding rules", () => {
     expect(onboardingStatus(null)).toBeNull();
   });
 
+  it("waits until a new vendor has saved their listing", () => {
+    expect(shouldAutoStartOnboarding({ accountCreatedAt: newUser, metadata: {}, legalOutstanding: 0, vendorWithoutListing: true })).toBe(false);
+    expect(shouldAutoStartOnboarding({ accountCreatedAt: newUser, metadata: {}, legalOutstanding: 0, vendorWithoutListing: false })).toBe(true);
+  });
+
   it("waits for the Terms prompt", () => {
     expect(shouldAutoStartOnboarding({ accountCreatedAt: newUser, metadata: {}, legalOutstanding: 2 })).toBe(false);
   });
