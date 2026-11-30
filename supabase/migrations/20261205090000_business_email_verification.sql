@@ -43,9 +43,10 @@ alter table public.vendor_listing_drafts
     check (business_email_evidence_url is null or (char_length(business_email_evidence_url) <= 500 and business_email_evidence_url ~* '^https?://')),
   add column if not exists business_email_challenge_hash text check (business_email_challenge_hash ~ '^[0-9a-f]{64}$'),
   add column if not exists business_email_challenge_expires_at timestamptz,
-  add column if not exists business_email_challenge_sends integer not null default 0 check (business_email_challenge_sends between 0 and 3),
-  add constraint vendor_listing_drafts_business_email_evidence
-    check ((business_email is null) = (business_email_evidence_url is null));
+  add column if not exists business_email_challenge_sends integer not null default 0 check (business_email_challenge_sends between 0 and 3);
+alter table public.vendor_listing_drafts drop constraint if exists vendor_listing_drafts_business_email_evidence;
+alter table public.vendor_listing_drafts add constraint vendor_listing_drafts_business_email_evidence
+  check ((business_email is null) = (business_email_evidence_url is null));
 
 -- Helpers ------------------------------------------------------------------
 create or replace function public.email_domain(e text)
