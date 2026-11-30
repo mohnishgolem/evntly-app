@@ -1,9 +1,12 @@
 # Fewer manual ownership checks, same guarantee
 
-Workstream B, PR 4. Status: **proposal, nothing implemented.** Each option
-below changes how `reserve_listing_draft` (migration 20261201090000, owned by
-the claim-hardening work) chooses the ownership method, so it should land
-there, as a separate migration, after review.
+Workstream B, PR 4. Status: **proposal for Sai to decide. Nothing is
+implemented and `reserve_listing_draft` is unchanged.** Sai's brief says a
+published email must not establish ownership automatically, so options 1 and
+2 (which would auto-verify an email we confirmed on the business's official
+site) go against the brief as written. Only Sai can change that. If he does,
+the change belongs in its own migration beside the claim-hardening work,
+reviewed on its own.
 
 ## The guarantee to keep
 
@@ -76,7 +79,12 @@ manual check that matters first.
   these prove control: ABN Lookup is public.
 - Treating "opened the claim link" or "has the cookie" as proof.
 
-## Recommendation
-Ship option 2 first (smallest change, removes the manual check for the 2 live
-drafts' kind of prospect), then option 1. Keep `email_review` and
-`channel_code` as the fallbacks. Option 3 only if code claims become common.
+## For Sai to decide
+- **Keep the current rule** (any published email needs an admin check): no
+  change. The cost is one manual check per published-email claim.
+- **Allow option 2 and/or 1:** it removes that check for emails an admin has
+  tied to the business's own site or domain *before* the claim. That is a
+  policy change to the brief, not just a code change.
+- Options 3 and 4 keep today's rule (nothing published auto-verifies) and
+  only cut admin work for code claims. They are worth it only if code claims
+  become common.
