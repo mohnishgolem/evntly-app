@@ -56,7 +56,7 @@ async function device(name) {
   }
   const ctx = await browsers[key].newContext({ viewport: d.viewport, deviceScaleFactor: 2, isMobile: d.engine === chromium, hasTouch: true, userAgent: d.ua });
   // Only the app and the local Supabase: nothing else is reachable.
-  await ctx.route("**/*", (r) => (/^http:\/\/(localhost:3108|127\.0\.0\.1:54321)\//.test(r.request().url()) ? r.continue() : r.abort()));
+  await ctx.route("**/*", (r) => (new RegExp(`^(${BASE.replace(/[.]/g, "\\.")}|http://127\\.0\\.0\\.1:54321)/`).test(r.request().url()) ? r.continue() : r.abort()));
   await ctx.addInitScript(() => {
     document.cookie = "evntly_ad_consent=denied; path=/";
   });

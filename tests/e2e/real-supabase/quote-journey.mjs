@@ -32,7 +32,7 @@ async function device() {
     hasTouch: true,
     userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
   });
-  await ctx.route("**/*", (r) => (/^http:\/\/(localhost:3109|127\.0\.0\.1:54321)\//.test(r.request().url()) ? r.continue() : r.abort()));
+  await ctx.route("**/*", (r) => (new RegExp(`^(${BASE.replace(/[.]/g, "\\.")}|http://127\\.0\\.0\\.1:54321)/`).test(r.request().url()) ? r.continue() : r.abort()));
   await ctx.addInitScript(() => {
     document.cookie = "evntly_ad_consent=denied; path=/";
   });
