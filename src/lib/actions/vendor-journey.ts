@@ -7,6 +7,8 @@ import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email";
 import { categoryLabel } from "@/lib/config";
 import { foundingCampaignFromCookie, foundingSourceFromCookie, recordFunnelEvent } from "@/lib/funnel-events";
+import { campaignFromParams, isFoundingSource, resolveFoundingTags, sourceFromParams } from "@/lib/founding/sources";
+import { parseSourceParams } from "@/lib/page-views";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
@@ -16,6 +18,7 @@ import {
   clearDraftCookie,
   draftByToken,
   draftExpiry,
+  draftForAccount,
   draftFromCookie,
   draftsDb,
   newDraftToken,
@@ -34,15 +37,43 @@ export type DraftSaveState = { ok: true; savedAt: string; onServer: boolean } | 
 
 const visitorIdOk = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : null);
 
-/** Save (or create) this browser's server copy of the draft. Called when a step is finished. */
-export async function saveListingDraft(input: unknown, visitorId?: string): Promise<DraftSaveState> {
+/** The signed-in account, if any, with whether its email is verified. */
+async function currentAccount() {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return user ? { id: user.id, email: user.email ?? null, emailVerified: !!user.email_confirmed_at } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Source and campaign for a new draft: the builder page's own link tags, else the cookies. */
+async function draftTags(pageParams: unknown) {
+  const params = parseSourceParams(pageParams);
+  const page = params ? { source: sourceFromParams(params), campaign: campaignFromParams(params) } : null;
+  return resolveFoundingTags(page, { source: await foundingSourceFromCookie(), campaign: await foundingCampaignFromCookie() });
+}
+
+/**
+ * Save (or create) the server copy of the draft. Called when a step is
+ * finished. `pageParams` are the builder URL's link tags (src, utm_content…),
+ * so the post is credited even when the in-app browser lost the cookie.
+ */
+export async function saveListingDraft(input: unknown, visitorId?: string, pageParams?: unknown): Promise<DraftSaveState> {
   const draft = parseDraft(input);
   const now = new Date().toISOString();
   if (!worthSaving(draft)) return { ok: true, savedAt: now, onServer: false };
   const db = draftsDb();
   if (!db) return { ok: true, savedAt: now, onServer: false };
 
-  const existing = await draftFromCookie();
+  // This browser's draft, else (signed in, verified, on another browser) the
+  // draft linked to their account, so editing here doesn't fork a copy.
+  const cookieDraft = await draftFromCookie();
+  const account = cookieDraft ? null : await currentAccount();
+  const existing = cookieDraft ?? (account ? await draftForAccount(account) : null);
   if (existing) {
     const { error } = await db
       .from("vendor_listing_drafts")
@@ -55,21 +86,24 @@ export async function saveListingDraft(input: unknown, visitorId?: string): Prom
 
   if (!(await checkRateLimit("listingDraftIp", await clientIp()))) return { ok: false, error: RATE_LIMIT_ERROR };
   const { token, hash } = newDraftToken();
+  const tags = await draftTags(pageParams);
   const { error } = await db.from("vendor_listing_drafts").insert({
     token_hash: hash,
     origin: "self",
     data: draft,
-    source: await foundingSourceFromCookie(),
-    campaign: await foundingCampaignFromCookie(),
+    source: tags.source,
+    campaign: tags.campaign,
     visitor_id: visitorIdOk(visitorId),
     expires_at: draftExpiry(),
+    // Started while signed in: it already belongs to this account.
+    ...(account?.id ? { pending_user_id: account.id, pending_at: now } : {}),
   });
   if (error) {
     console.error("[vendor-journey] draft insert failed:", error.message);
     return { ok: false, error: "We couldn't save to our server. Your answers are still saved on this device." };
   }
   await setDraftCookie(token);
-  await recordFunnelEvent("draft_saved", { visitorId: visitorIdOk(visitorId) });
+  await recordFunnelEvent("draft_saved", { visitorId: visitorIdOk(visitorId), source: tags.source, campaign: tags.campaign });
   return { ok: true, savedAt: now, onServer: true };
 }
 
@@ -130,10 +164,16 @@ export async function suggestListingCopy(input: unknown, notes: string) {
   return { bio: result.bio, packages: result.packages };
 }
 
-/** Claim link from our team: open the prepared draft on this browser. */
+/**
+ * Claim link from our team: open the draft on this browser. Either a draft
+ * we prepared with the owner's permission (assisted), or the owner's own
+ * draft that was stranded on another browser (self), re-linked by an admin.
+ * Opening it only puts it on this browser; saving still needs a verified
+ * account, an ABN and the agreement.
+ */
 export async function openClaimLink(token: string) {
   const found = await draftByToken(token);
-  if (!found || found.row.origin !== "assisted") redirect("/become-a-vendor?link=expired");
+  if (!found) redirect("/become-a-vendor?link=expired");
   const db = draftsDb();
   if (db && !found.row.claim_opened_at) {
     await db.from("vendor_listing_drafts").update({ claim_opened_at: new Date().toISOString() }).eq("id", found.row.id);
@@ -143,9 +183,18 @@ export async function openClaimLink(token: string) {
   redirect("/become-a-vendor/start?review=1");
 }
 
-/** Start again: forget this browser's draft (the server copy expires on its own). */
+/**
+ * Start again: forget this browser's draft, and unlink any draft from the
+ * signed-in account so it doesn't come back on the next visit (the server
+ * copy expires on its own).
+ */
 export async function forgetDraft() {
   await clearDraftCookie();
+  const account = await currentAccount();
+  const db = draftsDb();
+  if (account?.id && db) {
+    await db.from("vendor_listing_drafts").update({ pending_user_id: null, pending_at: null }).eq("pending_user_id", account.id).is("claimed_at", null);
+  }
   return { ok: true };
 }
 
@@ -181,14 +230,19 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   if (!user?.email) return { error: "Log in to save your listing." };
   if (!user.email_confirmed_at) return { error: "Confirm your email address first. We sent you a code when you signed up." };
 
-  const pending = await pendingDraftFor({ email: user.email, emailVerified: true });
+  const pending = await pendingDraftFor({ id: user.id, email: user.email, emailVerified: true });
   if (!pending) return { error: "We couldn't find your draft. It may have expired; start again from Become a vendor." };
   const { row, draft } = pending;
   if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
 
+  // On another browser the source cookie is usually gone: the draft
+  // remembers where its owner came from.
+  const cookieSource = await foundingSourceFromCookie();
+  const draftSource = isFoundingSource(row.source) ? row.source : null;
+
   // Founding place first (same RPC as the claim page). Never blocks saving.
   try {
-    const source = (await foundingSourceFromCookie()) ?? (row.origin === "assisted" ? "direct_outreach" : "direct");
+    const source = cookieSource ?? draftSource ?? (row.origin === "assisted" ? "direct_outreach" : "direct");
     await supabase.rpc("claim_founding_vendor_place", { p_source: source });
   } catch (e) {
     console.error("[vendor-journey] founding claim failed:", e instanceof Error ? e.message : e);
@@ -241,8 +295,12 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   await db
     ?.from("vendor_listing_drafts")
     .update({ claimed_by: user.id, claimed_at: new Date().toISOString(), provider_id: providerId })
-    .eq("id", row.id);
+    .eq("id", row.id)
+    .is("claimed_at", null);
   await clearDraftCookie();
-  await recordFunnelEvent("listing_created", { detail: row.origin });
+  await recordFunnelEvent(
+    "listing_created",
+    cookieSource ? { detail: row.origin } : { detail: row.origin, source: draftSource, campaign: draftSource ? row.campaign : null }
+  );
   redirect(FINISH_PATH);
 }
