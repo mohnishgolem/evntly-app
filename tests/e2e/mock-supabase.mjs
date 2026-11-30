@@ -260,6 +260,22 @@ http
     if (url.pathname.startsWith("/auth/")) return send(401, { message: "isolated: no auth" });
     if (url.pathname === "/__qa/token") return send(200, { access_token: testToken(), user: TEST_USER });
     if (url.pathname === "/__qa/state") return send(200, { saved: store.users[0].saved_providers, page_views: store.page_views.length, event_tasks: store.event_tasks, planner_events: store.planner_events ?? [], events: store.events.map((e) => ({ id: e.id, planner_dismissed: e.planner_dismissed })) });
+    if (url.pathname === "/rest/v1/service_providers" && (req.method === "POST" || req.method === "PATCH")) {
+      const u = bearerUser(req);
+      const own = (store.own_listings ??= []);
+      const body = await readBody(req);
+      if (req.method === "POST" && u) {
+        const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), owner_user_id: u.id, ...(Array.isArray(body) ? body[0] : body), status: "draft" };
+        own.push(row);
+        // The claim link trigger (20261201090000): the claimed draft points at the new listing.
+        const d = (store.vendor_listing_drafts ?? []).find((x) => x.claimed_by === u.id && !x.provider_id);
+        if (d) d.provider_id = row.id;
+        return send(201);
+      }
+      const hit = query(own.filter((l) => u && l.owner_user_id === u.id), url.searchParams);
+      hit.forEach((r) => Object.assign(r, body));
+      return send(204);
+    }
     if (url.pathname === "/rest/v1/service_providers") {
       const data = filterVendors(url.searchParams);
       const single = (req.headers.accept ?? "").includes("vnd.pgrst.object");
@@ -273,7 +289,28 @@ http
       return send(200, photos.map((f, i) => ({ id: `p${i}`, created_at: now, updated_at: now, provider_id: pid, media_type: "image", media_url: `${BASE}/${f}`, thumbnail_url: null, caption: null, event_type_tag: null, sort_order: i })));
     }
     if (url.pathname.startsWith("/rest/v1/rpc/")) {
-      const fn = RPC[url.pathname.slice("/rest/v1/rpc/".length)];
+      const name = url.pathname.slice("/rest/v1/rpc/".length);
+      // Vendor claim QA: each account's own listings, and the claim RPCs from
+      // migration 20261201090000 (same statuses, no concurrency).
+      if (name === "my_service_providers") {
+        const u = bearerUser(req);
+        const own = (store.own_listings ??= []).filter((l) => u && l.owner_user_id === u.id);
+        return send(200, query(own, url.searchParams));
+      }
+      if (name === "reserve_listing_draft") {
+        const a = (await readBody(req)) ?? {};
+        const d = (store.vendor_listing_drafts ?? []).find((x) => x.id === a.p_draft_id);
+        if (!d) return send(200, [{ status: "not_found" }]);
+        if (d.claimed_by && d.claimed_by !== a.p_user_id) return send(200, [{ status: "taken" }]);
+        if (d.claimed_by === a.p_user_id) return send(200, [{ status: d.provider_id ? "saved" : "resumed", ownership_method: d.ownership_method, ownership_code: d.ownership_code, provider_id: d.provider_id ?? null }]);
+        const sameEmail = d.email && d.email.toLowerCase() === String(a.p_user_email).toLowerCase();
+        const method = d.origin !== "assisted" ? null : !d.email ? "channel_code" : sameEmail ? (d.email_source === "published" ? "email_review" : "email_match") : null;
+        if (d.origin === "assisted" && !method) return send(200, [{ status: "forbidden" }]);
+        Object.assign(d, { claimed_by: a.p_user_id, claimed_at: new Date().toISOString(), ownership_method: method, ownership_code: method === "channel_code" ? a.p_code : null, ownership_verified_at: method === "email_match" ? new Date().toISOString() : null });
+        return send(200, [{ status: "claimed", ownership_method: method, ownership_code: d.ownership_code, provider_id: null }]);
+      }
+      if (name === "release_listing_draft") return send(200, null);
+      const fn = RPC[name];
       const data = fn ? fn() : [];
       return send(200, Array.isArray(data) ? query(data, url.searchParams) : data);
     }

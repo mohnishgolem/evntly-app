@@ -93,7 +93,7 @@ export default async function FinishListingPage() {
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
-          ? `${listing.name} is saved. Add ${MIN_PHOTOS} photos of your work and a package, then submit it for review. You can leave and come back any time.`
+          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${MIN_PHOTOS} photos of your work and a package, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 

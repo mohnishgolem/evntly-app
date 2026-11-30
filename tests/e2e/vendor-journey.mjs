@@ -84,12 +84,18 @@ async function timeClaim(profile) {
   await p.goto(`${BASE}/become-a-vendor/claim/${token}`, { waitUntil: "load" });
   mark("link_open");
   await shot(p, `${profile.name}-1-claim-link`);
-  await tap(p.getByRole("button", { name: /Review and edit my listing/ }));
-  await p.waitForURL("**/become-a-vendor/start?review=1");
-  await p.locator("a", { hasText: "Save my listing" }).waitFor();
-  mark("review"); screens++;
-  await shot(p, `${profile.name}-2-review`);
-  await tap(p.locator("a", { hasText: "Save my listing" }));
+  const threeScreens = (await p.getByRole("button", { name: /Looks right: save it as mine/ }).count()) > 0;
+  if (threeScreens) {
+    // Screen 1 (review) → 2 (sign in): one tap.
+    await tap(p.getByRole("button", { name: /Looks right: save it as mine/ }));
+  } else {
+    await tap(p.getByRole("button", { name: /Review and edit my listing/ }));
+    await p.waitForURL("**/become-a-vendor/start?review=1");
+    await p.locator("a", { hasText: "Save my listing" }).waitFor();
+    mark("review"); screens++;
+    await shot(p, `${profile.name}-2-review`);
+    await tap(p.locator("a", { hasText: "Save my listing" }));
+  }
   await p.waitForURL("**/become-a-vendor/sign-in");
   await p.locator("#code-email").waitFor();
   mark("sign_in_screen"); screens++;
@@ -104,20 +110,24 @@ async function timeClaim(profile) {
   const { code } = await (await fetch(`${MOCK}/__qa/otp?email=${encodeURIComponent(email)}`)).json();
   await type(p.locator("#email-code"), code); // 6 digits auto-submit
   await p.waitForURL("**/become-a-vendor/save", { timeout: 20000 });
-  await p.locator("#save-abn").waitFor();
+  await p.getByRole("button", { name: /Save my listing/ }).waitFor();
   mark("authenticated"); screens++;
   await shot(p, `${profile.name}-5-save`);
-  await type(p.locator("#save-abn"), "53004085616");
+  if (await p.locator("#save-abn").count()) await type(p.locator("#save-abn"), "53004085616");
   await tap(p.getByRole("checkbox", { name: /Vendor Service Agreement/ }));
   await tap(p.getByRole("button", { name: /Save my listing/ }));
   await p.waitForURL("**/vendor-dashboard/finish**", { timeout: 20000 });
-  await p.waitForLoadState("load");
+  await p.getByRole("heading", { name: /Finish your listing/ }).waitFor({ timeout: 20000 });
   mark("listing_saved"); screens++;
   await shot(p, `${profile.name}-6-saved`);
+  const savedBanner = (await p.getByText(/is saved$/).count()) > 0;
+  const copyButton = (await p.getByRole("button", { name: /Copy code/ }).count()) > 0;
+  const abnStep = (await p.locator("#finish-abn").count()) > 0;
+  await shot(p, `${profile.name}-7-finish-full`, true);
   const drafts = await table("vendor_listing_drafts");
   const claimed = drafts.find((d) => d.data?.businessName === `QA Harbour Studio ${tag}`);
   await ctx.close();
-  return { profile: profile.name, ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null };
+  return { profile: profile.name, flow: threeScreens ? "3-screen" : "builder", ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null, saved_banner: savedBanner, copy_code: copyButton, abn_on_finish: abnStep };
 }
 if (process.argv.includes("--timing")) {
   const { mkdirSync, writeFileSync } = await import("node:fs");
@@ -283,7 +293,8 @@ await go(owner.p, `/become-a-vendor/claim/${claimToken}`);
 ok("Claim page shows the prepared draft privately", (await owner.p.content()).includes("QA Sound Co") && (await owner.p.getByText(/Private\./).count()) > 0);
 ok("Claim page is not indexed and sends no referrer", (await owner.p.locator('meta[name="robots"][content*="noindex"]').count()) > 0 && (await owner.p.locator('meta[name="referrer"][content="no-referrer"]').count()) > 0);
 await shot(owner.p, "16-claim-link", true);
-await owner.p.getByRole("button", { name: /Review and edit my listing/ }).click();
+ok("Claim page offers save-as-mine and edit-first", (await owner.p.getByRole("button", { name: /Looks right: save it as mine/ }).count()) === 1);
+await owner.p.getByRole("button", { name: /Change something first/ }).click();
 await owner.p.waitForURL("**/become-a-vendor/start?review=1");
 await owner.p.waitForTimeout(600);
 ok("Owner lands on review with the team-prepared note", (await owner.p.getByText(/Our team prepared this draft with you/).count()) > 0);
@@ -303,15 +314,23 @@ const signed = await device({ signedIn: true });
 await signed.ctx.addCookies([{ ...rotated }]);
 await go(signed.p, "/vendor-signup");
 ok("After sign-up, a vendor with a draft continues it (not a blank form)", signed.p.url().endsWith("/become-a-vendor/save"), signed.p.url());
-ok("Save page asks for ABN and the agreement", (await signed.p.locator("#save-abn").count()) === 1 && (await signed.p.getByText(/Vendor Service Agreement/).count()) > 0);
 const saveBtn = signed.p.getByRole("button", { name: /Save my listing/ });
-ok("Save stays disabled without a valid ABN and agreement", await saveBtn.isDisabled());
-await signed.p.locator("#save-abn").fill("12 345 678 901");
-ok("Invalid ABN is flagged", (await signed.p.getByText(/doesn't look like a valid ABN/).count()) > 0);
-await signed.p.locator("#save-abn").fill("53 004 085 616");
-await signed.p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
-await shot(signed.p, "18-save-abn-agreement", true);
-ok("Valid ABN + agreement enables Save", await saveBtn.isEnabled());
+if (await signed.p.locator("#save-abn").count()) {
+  ok("Save page asks for ABN and the agreement", (await signed.p.getByText(/Vendor Service Agreement/).count()) > 0);
+  ok("Save stays disabled without a valid ABN and agreement", await saveBtn.isDisabled());
+  await signed.p.locator("#save-abn").fill("12 345 678 901");
+  ok("Invalid ABN is flagged", (await signed.p.getByText(/doesn't look like a valid ABN/).count()) > 0);
+  await signed.p.locator("#save-abn").fill("53 004 085 616");
+  await signed.p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
+  await shot(signed.p, "18-save-abn-agreement", true);
+  ok("Valid ABN + agreement enables Save", await saveBtn.isEnabled());
+} else {
+  // CLAIM_SAVE_BEFORE_ABN=on: confirm & save is one tick; the ABN comes on the finish page.
+  ok("Confirm & save asks only for the agreement", (await signed.p.getByText(/Vendor Service Agreement/).count()) > 0 && (await saveBtn.isDisabled()));
+  await signed.p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
+  await shot(signed.p, "18-confirm-and-save", true);
+  ok("Agreement enables Save", await saveBtn.isEnabled());
+}
 await saveBtn.click();
 await signed.p.waitForURL("**/vendor-dashboard/**", { timeout: 15000 }).catch(() => {});
 ok("Saved listing goes to the finish page (photos, then submit for review)", signed.p.url().includes("/vendor-dashboard/finish"), signed.p.url());
