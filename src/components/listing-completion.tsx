@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { requestListingSetup, submitListingForReview } from "@/lib/actions/listing-completion";
+import { requestListingSetup, saveListingDescription, submitListingForReview } from "@/lib/actions/listing-completion";
 import type { CompletionStep } from "@/lib/listing-completion";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +43,18 @@ export function CompletionChecklist({ steps }: { steps: CompletionStep[] }) {
   );
 }
 
-export function SubmitForReviewButton({ providerId, ready, needsAbn = false }: { providerId: string; ready: boolean; needsAbn?: boolean }) {
+export function SubmitForReviewButton({
+  providerId,
+  ready,
+  needsAbn = false,
+  todo,
+}: {
+  providerId: string;
+  ready: boolean;
+  needsAbn?: boolean;
+  /** What's still missing, in the checklist's words (the per-category rule, ABN included). */
+  todo?: string[];
+}) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -64,8 +75,12 @@ export function SubmitForReviewButton({ providerId, ready, needsAbn = false }: {
       </Button>
       {(!ready || needsAbn) && (
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          {needsAbn ? "Add your ABN, 3 photos and a package to submit." : "Add 3 photos and a package to submit."} Everything you add is saved, so
-          you can finish later.
+          {todo?.length
+            ? `Still to do: ${todo.join("; ")}.`
+            : needsAbn
+              ? "Add your ABN, 3 photos and a package to submit."
+              : "Add 3 photos and a package to submit."}{" "}
+          Everything you add is saved, so you can finish later.
         </p>
       )}
       {error && (
@@ -169,6 +184,65 @@ export function SetupRequestForm({ providerId }: { providerId: string }) {
           {pending ? "Sending…" : "Send to the Evntly team"}
         </Button>
       </div>
+    </form>
+  );
+}
+
+/**
+ * The description the checklist asks for, editable right on the finish page.
+ * Starts from what they have, or a description prepared only from their own
+ * answers (never invented), for them to check and save.
+ */
+export function DescriptionCard({
+  providerId,
+  initial,
+  prepared,
+  min,
+  serviceLed,
+}: {
+  providerId: string;
+  initial: string;
+  prepared: string;
+  min: number;
+  serviceLed: boolean;
+}) {
+  const [text, setText] = useState(initial.trim() ? initial : prepared);
+  const [state, setState] = useState<{ error?: string; success?: boolean } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const len = text.trim().length;
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setState(null);
+        startTransition(async () => setState(await saveListingDescription(providerId, text)));
+      }}
+    >
+      <Label htmlFor="listing-description">{serviceLed ? "How you run the day" : "About your work"}</Label>
+      {!initial.trim() && prepared && (
+        <p className="text-xs text-muted-foreground">We&apos;ve started it from your answers. Check it&apos;s accurate and make it yours.</p>
+      )}
+      <Textarea
+        id="listing-description"
+        rows={6}
+        className="rounded-2xl text-[16px]"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={serviceLed ? "How you plan the day with couples, run the room and work with the venue." : "Your style, what you offer and what customers can expect."}
+      />
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground tabular-nums">{len >= min ? "Long enough" : `${len} of ${min} characters`}</p>
+        <Button type="submit" size="sm" disabled={pending || len < min}>
+          {pending ? "Saving…" : "Save description"}
+        </Button>
+      </div>
+      {state?.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {state.error}
+        </p>
+      )}
+      {state?.success && <p className="text-sm text-success-text">Saved.</p>}
     </form>
   );
 }

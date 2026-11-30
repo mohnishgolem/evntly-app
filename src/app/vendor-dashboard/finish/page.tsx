@@ -6,12 +6,13 @@ import { requireVendor } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { PortfolioUploader } from "@/components/portfolio-uploader";
 import { PackageList, type VendorPackageRow } from "@/components/vendor-pricing";
-import { CompletionChecklist, SetupRequestForm, SubmitForReviewButton } from "@/components/listing-completion";
+import { CompletionChecklist, DescriptionCard, SetupRequestForm, SubmitForReviewButton } from "@/components/listing-completion";
+import { plainDescription } from "@/lib/vendor-journey/plain-description";
 import { Button } from "@/components/ui/button";
 import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
 import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
-import { FINISH_PATH, completionSteps, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
+import { FINISH_PATH, completionSteps, descriptionMinFor, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
 import { QuoteProfileForm, type QuoteProfileValues } from "@/components/quote-profile-form";
 import { moreServiceIdeas, quoteSuggestions } from "@/lib/quote-suggestions";
 
@@ -30,7 +31,7 @@ export default async function FinishListingPage() {
 
   const { data: listing, error: listingError } = await supabase
     .rpc("my_service_providers")
-    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at, abn, bio, event_types")
+    .select("id, name, status, service_type, hourly_rate, pricing_model, base_price, created_at, abn, bio, event_types, city")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -99,6 +100,7 @@ export default async function FinishListingPage() {
   // eslint-disable-next-line react-hooks/purity
   const justSaved = isDraft && Date.now() - new Date(listing.created_at as string).getTime() < 15 * 60 * 1000;
   const left = steps.filter((st) => !st.done && st.key !== "submit").length;
+  const descriptionStep = steps.find((x) => x.key === "description");
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -172,6 +174,27 @@ export default async function FinishListingPage() {
 
         {!hasAbn && <AbnCard providerId={listing.id} />}
 
+        {isDraft && descriptionStep && !descriptionStep.done && (
+          <section id="description" aria-labelledby="description-heading" className="space-y-3">
+            <h2 id="description-heading" className="text-lg font-semibold">
+              {isServiceLed(category) ? "How you run the day" : "About your work"}
+            </h2>
+            <DescriptionCard
+              providerId={listing.id}
+              initial={description ?? ""}
+              prepared={plainDescription({
+                serviceType: category ?? "",
+                businessName: listing.name as string,
+                city: (listing.city as string | null) ?? "",
+                eventTypes: (listing.event_types as string[] | null) ?? [],
+                notes: "",
+              })}
+              min={descriptionMinFor(category)}
+              serviceLed={isServiceLed(category)}
+            />
+          </section>
+        )}
+
         <section id="photos" aria-labelledby="photos-heading" className="space-y-3">
           <h2 id="photos-heading" className="text-lg font-semibold">
             Photos of your work
@@ -209,7 +232,12 @@ export default async function FinishListingPage() {
 
         {isDraft && (
           <>
-            <SubmitForReviewButton providerId={listing.id} ready={complete} needsAbn={!hasAbn} />
+            <SubmitForReviewButton
+              providerId={listing.id}
+              ready={complete}
+              needsAbn={!hasAbn}
+              todo={steps.filter((x) => !x.done && x.key !== "submit").map((x) => x.label.charAt(0).toLowerCase() + x.label.slice(1))}
+            />
             {setupRequest?.status === "open" ? (
               <p className="rounded-2xl bg-secondary p-4 text-sm">
                 We have your &quot;set it up for me&quot; request and will email you when your listing is ready to
