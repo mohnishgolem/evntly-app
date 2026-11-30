@@ -333,6 +333,9 @@ await ctx.close();
 const signed = await device({ signedIn: true });
 await signed.ctx.addCookies([{ ...rotated }]);
 await go(signed.p, "/vendor-signup");
+// The redirect is a server-component redirect: on a production build it can land after "load".
+await signed.p.waitForURL("**/become-a-vendor/save", { timeout: 15000 }).catch(() => {});
+await signed.p.getByRole("button", { name: /Save my listing/ }).waitFor({ timeout: 15000 }).catch(() => {});
 ok("After sign-up, a vendor with a draft continues it (not a blank form)", signed.p.url().endsWith("/become-a-vendor/save"), signed.p.url());
 const saveBtn = signed.p.getByRole("button", { name: /Save my listing/ });
 if (await signed.p.locator("#save-abn").count()) {
