@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { categoryLabel, LAUNCH_CITY } from "@/lib/config";
 import { packageTemplatesFor } from "@/lib/package-templates";
-import { BIO_MAX, type DraftPackage, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { BIO_MAX, type DraftPackage } from "@/lib/vendor-journey/draft";
 import { plainDescription, type PlainDescriptionInput } from "@/lib/vendor-journey/plain-description";
 
 export { plainDescription };
