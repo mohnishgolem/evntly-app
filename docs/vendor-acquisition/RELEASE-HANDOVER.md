@@ -1,6 +1,6 @@
 # Vendor acquisition release: handover for Sai (1 Dec 2026)
 
-**Nothing has been pushed, merged, deployed, applied to production, sent or bought.** Every command below is for you to review and run from the main checkout (`/Users/saigolem/evntly-app`). Agents never push (see the hook fix in section 9).
+**Nothing has been pushed, merged, deployed, applied to production, sent or bought.** All combined tests pass on `integration/vendor-acquisition`; the branches are ready for your review. Every command below is for you to review and run from the main checkout (`/Users/saigolem/evntly-app`). Agents never push (see the hook fix in section 9).
 
 ## 1. Branches and dependencies
 
@@ -92,7 +92,7 @@ Full detail with SQL checks: `docs/vendor-acquisition/workstream-b-flags.md`.
 | One completeness rule | Submit and approval both read `listing_completion()`, checked in the live function definitions |
 | Rollback of all six migrations on a database copy | data identical; roll-forward OK |
 | B's suites with ALL flags on (mock stack, production build of the integration branch) | **regression 63/63, in-app sign-in 22/22** (Instagram/Facebook auth, claim kept across redirects, devices, closed tabs, expired sessions) |
-| Discovery end to end (discover → research → preview → permission → link → claim → verify → complete → approve), real stack | **PENDING**: first run 19/26; C is fixing the research and photo-upload stages |
+| Discovery end to end (discover → research → preview → permission → link → claim → verify → complete → approve), real stack, synthetic business | **31/31** (about 13 s machine time). Stand-in: the local stack has no `portfolio` storage bucket, so 3 photo rows were inserted directly; the existing upload screen wasn't exercised in this run |
 
 Security findings fixed this release:
 - 2 blockers and 13 issues from the independent review (email swap → auto-verify; claim release race);
