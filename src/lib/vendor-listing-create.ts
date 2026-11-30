@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { geocodeSuburb, isInAustralia } from "@/lib/geocode";
 import { isValidAbn, normalizeAbn } from "@/lib/abn";
@@ -45,11 +46,37 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 // was still created, so callers carry on (it shows on the dashboard).
 export type CreateListingResult = { error: string } | { existing: true } | { providerId: string | null };
 
-async function resolveCoordinates(d: NewListing) {
+/** Coordinates the form already has (the suburb picker), if they're in Australia. */
+function givenCoordinates(d: NewListing) {
   const { latitude, longitude } = d;
-  if (latitude != null && longitude != null && isInAustralia(latitude, longitude)) return { latitude, longitude };
-  const place = d.city ? await geocodeSuburb(d.city) : null;
-  return { latitude: place?.latitude ?? null, longitude: place?.longitude ?? null };
+  return latitude != null && longitude != null && isInAustralia(latitude, longitude) ? { latitude, longitude } : null;
+}
+
+/**
+ * Without coordinates from the form, the suburb is geocoded AFTER the
+ * response (it's an external call, the slowest part of saving). The listing
+ * is saved with no coordinates meanwhile, exactly what a failed lookup always
+ * left, and only rows still without coordinates are filled in. Falls back to
+ * running inline where after() isn't available (tests, scripts).
+ */
+function geocodeLater(supabase: Supabase, ownerId: string, providerId: string | null, city: string) {
+  const work = async () => {
+    try {
+      const place = await geocodeSuburb(city);
+      if (!place) return;
+      let q = supabase.from("service_providers").update({ latitude: place.latitude, longitude: place.longitude }).eq("owner_user_id", ownerId).is("latitude", null);
+      if (providerId) q = q.eq("id", providerId);
+      const { error } = await q;
+      if (error) console.error("[listing] background geocode not saved:", error.message);
+    } catch (e) {
+      console.error("[listing] background geocode failed:", e instanceof Error ? e.message : e);
+    }
+  };
+  try {
+    after(work);
+  } catch {
+    return work();
+  }
 }
 
 export async function createVendorListing(
@@ -78,7 +105,7 @@ export async function createVendorListing(
   });
   if (legalError) return { error: "We couldn't record your agreement. Please try again." };
 
-  const coordinates = await resolveCoordinates(draft);
+  const given = givenCoordinates(draft);
   const { error } = await supabase.from("service_providers").insert({
     owner_email: user.email,
     name: draft.businessName,
@@ -86,7 +113,8 @@ export async function createVendorListing(
     service_type: draft.serviceType,
     ...pricing,
     city: draft.city || null,
-    ...coordinates,
+    latitude: given?.latitude ?? null,
+    longitude: given?.longitude ?? null,
     locations_serviced: draft.locationsServiced,
     event_types: draft.eventTypes,
     phone: draft.phone || null,
@@ -102,10 +130,13 @@ export async function createVendorListing(
   // Keep nav routing in sync (a customer account that lists a business).
   await supabase.from("users").update({ role: "vendor" }).eq("id", user.id);
 
+  let providerId: string | null = null;
   try {
     const { data: created } = await supabase.rpc("my_service_providers").select("id").limit(1).maybeSingle();
-    return { providerId: (created?.id as string | undefined) ?? null };
+    providerId = (created?.id as string | undefined) ?? null;
   } catch {
-    return { providerId: null };
+    providerId = null;
   }
+  if (!given && draft.city) await geocodeLater(supabase, user.id, providerId, draft.city);
+  return { providerId };
 }
