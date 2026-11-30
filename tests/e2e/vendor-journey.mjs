@@ -65,7 +65,7 @@ async function seedPrepared(tag) {
   });
   return token;
 }
-async function timeClaim(profile, out) {
+async function timeClaim(profile) {
   const ctx = await b.newContext({ viewport: { width: profile.width, height: profile.height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: profile.ua });
   await ctx.route("**/*", (r) => (ALLOWED.test(r.request().url()) ? r.continue() : r.abort()));
   await ctx.addInitScript(() => { document.cookie = "evntly_ad_consent=denied; path=/"; document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = "nextjs-portal{display:none!important}"; document.head.appendChild(st); }); });
@@ -125,8 +125,8 @@ if (process.argv.includes("--timing")) {
   const runs = Number(process.env.QA_RUNS ?? 3);
   const rows = [];
   // One warm-up so dev-mode compilation isn't counted as the product's time.
-  await timeClaim({ ...PROFILES[0], name: "warmup" }, out).catch((e) => console.error("warmup", e.message));
-  for (let i = 0; i < runs; i++) for (const prof of PROFILES) rows.push({ run: i + 1, ...(await timeClaim(prof, out)) });
+  await timeClaim({ ...PROFILES[0], name: "warmup" }).catch((e) => console.error("warmup", e.message));
+  for (let i = 0; i < runs; i++) for (const prof of PROFILES) rows.push({ run: i + 1, ...(await timeClaim(prof)) });
   writeFileSync(`${out}/timings.json`, JSON.stringify(rows, null, 2));
   console.table(rows);
   const med = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
