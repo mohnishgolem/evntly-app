@@ -10,7 +10,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { PricingFields } from "@/components/pricing-fields";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
-import { adminCreateAssistedDraft, adminMarkLinkSent, adminNewClaimLink, adminRevokeDraft, type AdminDraftState } from "@/lib/actions/admin-vendor-drafts";
+import {
+  adminCreateAssistedDraft,
+  adminMarkLinkSent,
+  adminNewClaimLink,
+  adminRejectOwnership,
+  adminRevokeDraft,
+  adminVerifyOwnership,
+  type AdminDraftState,
+} from "@/lib/actions/admin-vendor-drafts";
 import { EMPTY_DRAFT, type ListingDraft } from "@/lib/vendor-journey/draft";
 
 const categories = VENDOR_CATEGORIES.filter((c) => LAUNCH_CATEGORIES.includes(c.value));
@@ -35,8 +43,8 @@ function OneTimeLink({ link }: { link: string }) {
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days and only their verified email
-        can save it.
+        Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days and can be claimed once.
+        Without an owner email, the claimant must send a code from the business&apos;s own account before the listing can be approved.
       </p>
     </div>
   );
@@ -45,6 +53,7 @@ function OneTimeLink({ link }: { link: string }) {
 export function AdminDraftForm() {
   const [draft, setDraft] = useState<ListingDraft>(EMPTY_DRAFT);
   const [email, setEmail] = useState("");
+  const [prospectId, setProspectId] = useState("");
   const [permissionNote, setPermissionNote] = useState("");
   const [permissionDate, setPermissionDate] = useState(new Date().toISOString().slice(0, 10));
   const [confirm, setConfirm] = useState(false);
@@ -65,6 +74,7 @@ export function AdminDraftForm() {
             setConfirm(false);
             setPermissionNote("");
             setEmail("");
+            setProspectId("");
           }}
         >
           Prepare another
@@ -79,14 +89,22 @@ export function AdminDraftForm() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setState(await adminCreateAssistedDraft({ draft, email, permissionNote, permissionDate, confirmPermission: confirm })));
+          start(async () => setState(await adminCreateAssistedDraft({ draft, email, prospectId, permissionNote, permissionDate, confirmPermission: confirm })));
         }}
       >
         <fieldset className="space-y-3 rounded-2xl border border-border p-4">
           <legend className="px-1 text-sm font-semibold">Owner&apos;s permission (required)</legend>
           <div className="space-y-1.5">
-            <Label htmlFor="ad-email">Owner&apos;s email (only this verified address can save it)</Label>
-            <Input id="ad-email" type="email" required className="h-10 rounded-xl" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Label htmlFor="ad-email">Owner&apos;s email (optional)</Label>
+            <Input id="ad-email" type="email" className="h-10 rounded-xl" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              With an email, only that verified address can claim it. Leave blank if you only have their Instagram or website: they&apos;ll prove ownership with
+              a code sent from the business&apos;s account.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ad-prospect">Prospect ID (optional, from Admin → Acquisition)</Label>
+            <Input id="ad-prospect" className="h-10 rounded-xl font-mono text-xs" value={prospectId} onChange={(e) => setProspectId(e.target.value.trim())} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ad-perm">How they gave permission</Label>
@@ -208,5 +226,58 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
       {state?.link && <OneTimeLink link={state.link} />}
       {state?.error && <p className="text-xs text-destructive-text">{state.error}</p>}
     </div>
+  );
+}
+
+/** A claim waiting for the owner's code from the business's own channel. */
+export function OwnershipCheck({ id, expectedCode }: { id: string; expectedCode: string }) {
+  const [code, setCode] = useState("");
+  const [channel, setChannel] = useState("");
+  const [state, setState] = useState<AdminDraftState>(null);
+  const [pending, start] = useTransition();
+  if (state?.success) return <p className="text-sm font-medium text-success-text">Done.</p>;
+  return (
+    <form
+      className="mt-3 space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => setState(await adminVerifyOwnership({ id, code, channel })));
+      }}
+    >
+      <p className="text-xs text-muted-foreground">
+        Look for <span className="font-mono font-semibold text-foreground">EV-{expectedCode}</span> arriving in the thread where we contacted the business (its Instagram or
+        Facebook account) or from the email on its website. A look-alike account or a personal email is not proof.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-[140px_1fr_auto]">
+        <Input aria-label="Code received" placeholder="Code received" className="h-9 rounded-xl font-mono" value={code} onChange={(e) => setCode(e.target.value)} />
+        <Input
+          aria-label="Where it came from"
+          placeholder="Where it came from, e.g. IG DM from @studio_name"
+          className="h-9 rounded-xl"
+          value={channel}
+          onChange={(e) => setChannel(e.target.value)}
+        />
+        <Button size="sm" type="submit" disabled={pending || !code || !channel}>
+          Verify owner
+        </Button>
+      </div>
+      <Button
+        size="sm"
+        type="button"
+        variant="ghost"
+        disabled={pending}
+        onClick={() => {
+          const why = prompt("Why isn't this the owner? (kept in the audit log)");
+          if (why) start(async () => setState(await adminRejectOwnership(id, why)));
+        }}
+      >
+        Not the owner
+      </Button>
+      {state?.error && (
+        <p role="alert" className="text-xs text-destructive-text">
+          {state.error}
+        </p>
+      )}
+    </form>
   );
 }

@@ -7,6 +7,8 @@ import { PortfolioUploader } from "@/components/portfolio-uploader";
 import { PackageList, type VendorPackageRow } from "@/components/vendor-pricing";
 import { CompletionChecklist, SetupRequestForm, SubmitForReviewButton } from "@/components/listing-completion";
 import { Button } from "@/components/ui/button";
+import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
+import { claimOwnershipForProvider } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
 import { FINISH_PATH, MIN_PHOTOS, completionSteps, isListingComplete } from "@/lib/listing-completion";
 
@@ -32,7 +34,7 @@ export default async function FinishListingPage() {
   if (listingError) throw new Error(`Couldn't load your listing: ${listingError.message}`);
   if (!listing) return null; // requireVendor already sent vendors without a listing away.
 
-  const [{ data: items }, { data: packages }, { data: setupRequest }] = await Promise.all([
+  const [{ data: items }, { data: packages }, { data: setupRequest }, claim] = await Promise.all([
     supabase
       .from("portfolio_items")
       .select(PORTFOLIO_COLUMNS)
@@ -52,6 +54,8 @@ export default async function FinishListingPage() {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    // Only this vendor's own listing id (from my_service_providers) is looked up.
+    claimOwnershipForProvider(listing.id),
   ]);
 
   const counts = {
@@ -70,6 +74,10 @@ export default async function FinishListingPage() {
           ? `${listing.name} is saved. Add ${MIN_PHOTOS} photos of your work and a package, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
+
+      {claim?.ownership_method === "channel_code" && (
+        <OwnershipCodeCard code={claim.ownership_code} verified={!!claim.ownership_verified_at} rejected={!!claim.ownership_rejected_at} />
+      )}
 
       {listing.status === "pending_review" && (
         <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">

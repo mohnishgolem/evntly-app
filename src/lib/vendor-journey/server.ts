@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashInviteToken, looksLikeInviteToken, newInviteToken } from "@/lib/founding/tokens";
 import { parseDraft, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { canContinueFromCookie } from "@/lib/vendor-journey/ownership";
 
 // Server side of private listing drafts (public.vendor_listing_drafts,
 // migration 20261130090000). Service role only; every caller must have
@@ -29,11 +30,16 @@ export type DraftRow = {
   created_at: string;
   updated_at: string;
   provider_id: string | null;
+  prospect_id: string | null;
+  ownership_method: "email_match" | "channel_code" | null;
+  ownership_code: string | null;
+  ownership_verified_at: string | null;
+  ownership_rejected_at: string | null;
 };
 
 export type StoredDraft = { row: DraftRow; draft: ListingDraft };
 
-const COLUMNS = "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id";
+const COLUMNS = "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, prospect_id, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at";
 
 /** The service-role client, untyped for this table (not in generated types yet). */
 export function draftsDb(): SupabaseClient | null {
@@ -91,10 +97,10 @@ export async function draftFromCookie(): Promise<(StoredDraft & { token: string 
 export async function pendingDraftFor(user: { email?: string | null; emailVerified: boolean }): Promise<StoredDraft | null> {
   const own = await draftFromCookie();
   const email = user.email?.trim().toLowerCase() ?? "";
-  if (own) {
-    if (own.row.origin === "self") return own;
-    if (user.emailVerified && own.row.email?.toLowerCase() === email) return own;
-  }
+  // Prepared drafts without an email (owner known by Instagram or website)
+  // only reach a verified account through the cookie their claim link set;
+  // that claim then needs a channel code before approval (ownership.ts).
+  if (own && canContinueFromCookie(own.row, user)) return own;
   if (!user.emailVerified || !email) return null;
   const db = draftsDb();
   if (!db) return null;
@@ -120,3 +126,38 @@ export function claimPath(token: string) {
 }
 
 export const looksLikeDraftToken = looksLikeInviteToken;
+
+export type DraftEventAction =
+  | "prepared"
+  | "edited"
+  | "link_issued"
+  | "link_revoked"
+  | "link_opened"
+  | "claimed"
+  | "claim_released"
+  | "ownership_verified"
+  | "ownership_rejected"
+  | "removal_requested";
+
+/** Audit log (vendor_listing_draft_events). Never blocks the action it records. */
+export async function logDraftEvent(draftId: string, action: DraftEventAction, actorUserId: string | null, note?: string) {
+  const db = draftsDb();
+  if (!db) return;
+  const { error } = await db
+    .from("vendor_listing_draft_events")
+    .insert({ draft_id: draftId, action, actor_user_id: actorUserId, note: note?.slice(0, 500) ?? null });
+  if (error) console.error("[drafts] audit log failed:", error.message);
+}
+
+/** The ownership state of the assisted draft a listing was claimed from, if any. */
+export async function claimOwnershipForProvider(providerId: string) {
+  const db = draftsDb();
+  if (!db) return null;
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .select("id, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at")
+    .eq("provider_id", providerId)
+    .eq("origin", "assisted")
+    .maybeSingle();
+  return (data ?? null) as Pick<DraftRow, "id" | "ownership_method" | "ownership_code" | "ownership_verified_at" | "ownership_rejected_at"> | null;
+}

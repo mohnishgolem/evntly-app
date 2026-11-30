@@ -159,10 +159,10 @@ describe("draft access", () => {
     expect(isUsable({ claimed_at: null, revoked_at: null, expires_at: new Date(Date.now() - 1000).toISOString() })).toBe(false);
   });
 
-  it("only lets a verified owner email save an assisted draft", () => {
+  it("assisted drafts: cookie access per ownership.ts, email lookup only for a verified address", () => {
+    // Who may continue is unit-tested in claim-ownership.test.ts.
     const src = read("src/lib/vendor-journey/server.ts");
-    expect(src).toMatch(/if \(own\.row\.origin === "self"\) return own;/);
-    expect(src).toMatch(/if \(user\.emailVerified && own\.row\.email\?\.toLowerCase\(\) === email\) return own;/);
+    expect(src).toMatch(/if \(own && canContinueFromCookie\(own\.row, user\)\) return own;/);
     expect(src).toMatch(/if \(!user\.emailVerified \|\| !email\) return null;/);
     const action = read("src/lib/actions/vendor-journey.ts");
     expect(action).toMatch(/if \(!user\.email_confirmed_at\) return \{ error: "Confirm your email address first/);

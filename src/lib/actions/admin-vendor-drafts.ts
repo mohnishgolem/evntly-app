@@ -5,7 +5,8 @@ import { z } from "zod";
 import { getAdminSession } from "@/lib/data/user";
 import { SITE_URL } from "@/lib/config";
 import { parseDraft } from "@/lib/vendor-journey/draft";
-import { claimPath, draftExpiry, draftsDb, newDraftToken } from "@/lib/vendor-journey/server";
+import { codesMatch } from "@/lib/vendor-journey/ownership";
+import { claimPath, draftExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
 
 // Assisted listing drafts: our team prepares a PRIVATE draft for a business
 // owner who has said yes to us doing so (in person, by phone, by DM or by
@@ -13,9 +14,15 @@ import { claimPath, draftExpiry, draftsDb, newDraftToken } from "@/lib/vendor-jo
 //
 // Guardrails:
 //   * admins with MFA only;
-//   * the owner's permission must be recorded (who, how, when) and the
-//     email they want to use; only that verified email can turn it into a
-//     listing (pendingDraftFor);
+//   * the owner's permission must be recorded (who, how, when);
+//   * the owner's email is optional. With it, only that verified email can
+//     claim (ownership proven at claim time). Without it (owners we only know
+//     by Instagram or website), any verified account can claim, but the
+//     listing can't be approved until they send the code they're shown from
+//     the business's own channel and an admin confirms it here;
+//   * one open prepared draft per business, and none for a business that
+//     already has a listing;
+//   * every action is written to vendor_listing_draft_events;
 //   * nothing is sent from here. The admin copies the link and sends it
 //     themselves, so every first contact stays personal and approved;
 //   * a draft is never public. Once claimed it is an ordinary draft listing
@@ -30,7 +37,8 @@ async function requireAdmin() {
 }
 
 const createSchema = z.object({
-  email: z.email("Enter the email the owner wants to use.").max(254),
+  email: z.union([z.literal(""), z.email("That email doesn't look right. Leave it blank if you only have their Instagram or website.").max(254)]),
+  prospectId: z.union([z.literal(""), z.uuid()]).optional(),
   permissionNote: z
     .string()
     .trim()
@@ -47,6 +55,7 @@ function linkFor(token: string) {
 export async function adminCreateAssistedDraft(input: {
   draft: unknown;
   email: string;
+  prospectId?: string;
   permissionNote: string;
   permissionDate: string;
   confirmPermission: boolean;
@@ -61,22 +70,28 @@ export async function adminCreateAssistedDraft(input: {
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
 
+  const duplicate = await duplicateFor(db, draft.businessName);
+  if (duplicate) return { error: duplicate };
+
   const { token, hash } = newDraftToken();
-  const { error } = await db.from("vendor_listing_drafts").insert({
+  const { data: created, error } = await db.from("vendor_listing_drafts").insert({
     token_hash: hash,
     origin: "assisted",
     data: draft,
-    email: parsed.data.email.trim(),
+    email: parsed.data.email.trim() || null,
+    prospect_id: parsed.data.prospectId || null,
     created_by: session.user.id,
     permission_note: parsed.data.permissionNote,
     permission_at: new Date(parsed.data.permissionDate).toISOString(),
     // Longer than a self-serve draft: owners are busy.
     expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
-  });
-  if (error) {
-    console.error("[admin-drafts] insert failed:", error.message);
+  }).select("id").single();
+  if (error || !created) {
+    console.error("[admin-drafts] insert failed:", error?.message);
     return { error: "Couldn't save the draft." };
   }
+  await logDraftEvent(created.id as string, "prepared", session.user.id, parsed.data.email ? "owner email given" : "no email: channel code needed");
+  await logDraftEvent(created.id as string, "link_issued", session.user.id);
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };
 }
@@ -85,7 +100,8 @@ const idSchema = z.uuid();
 
 /** A fresh claim link (the old one stops working). Shown once. */
 export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
@@ -98,12 +114,14 @@ export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
     .is("claimed_at", null)
     .select("id");
   if (error || !data?.length) return { error: "Only unclaimed drafts prepared by the team can get a new link." };
+  await logDraftEvent(id, "link_issued", session.user.id, "replaced previous link");
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };
 }
 
 export async function adminUpdateAssistedDraft(id: string, draft: unknown): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
@@ -115,6 +133,7 @@ export async function adminUpdateAssistedDraft(id: string, draft: unknown): Prom
     .is("claimed_at", null)
     .select("id");
   if (error || !data?.length) return { error: "This draft has been claimed, so the owner manages it now." };
+  await logDraftEvent(id, "edited", session.user.id);
   revalidatePath(PATH);
   return { success: true };
 }
@@ -132,16 +151,115 @@ export async function adminMarkLinkSent(id: string): Promise<AdminDraftState> {
 
 /** Owner changed their mind, or the link went to the wrong person. */
 export async function adminRevokeDraft(id: string): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  await db
+  const { data } = await db
     .from("vendor_listing_drafts")
     .update({ revoked_at: new Date().toISOString() })
     .eq("id", id)
     .eq("origin", "assisted")
-    .is("claimed_at", null);
+    .is("claimed_at", null)
+    .select("id");
+  if (data?.length) await logDraftEvent(id, "link_revoked", session.user.id);
+  revalidatePath(PATH);
+  return { success: true };
+}
+
+type Db = NonNullable<ReturnType<typeof draftsDb>>;
+
+/** One open prepared draft per business; none for a business already listed. */
+async function duplicateFor(db: Db, businessName: string): Promise<string | null> {
+  const name = businessName.trim();
+  const like = name.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const [{ data: drafts }, { data: listings }] = await Promise.all([
+    db
+      .from("vendor_listing_drafts")
+      .select("id")
+      .eq("origin", "assisted")
+      .ilike("data->>businessName", like)
+      .is("claimed_at", null)
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .limit(1),
+    db.from("service_providers").select("id").ilike("name", like).eq("is_demo", false).limit(1),
+  ]);
+  if (listings?.length) return `"${name}" already has an Evntly listing. Check Admin → Vendors before preparing another.`;
+  if (drafts?.length) return `There's already an open prepared draft for "${name}". Send that link again, or revoke it first.`;
+  return null;
+}
+
+const verifySchema = z.object({
+  id: z.uuid(),
+  code: z.string().trim().min(6).max(20),
+  channel: z
+    .string()
+    .trim()
+    .min(5, "Say where the code came from (e.g. 'Instagram DM from @studio_name, the account we contacted').")
+    .max(500),
+});
+
+/**
+ * The claimant sent their code from the business's own channel. The admin
+ * types the code they received and where it came from; only then can the
+ * listing be approved (DB trigger). Check the sender is the business's real
+ * account (the one we contacted), not a look-alike.
+ */
+export async function adminVerifyOwnership(input: { id: string; code: string; channel: string }): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  const parsed = verifySchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data: row } = await db
+    .from("vendor_listing_drafts")
+    .select("id, ownership_code")
+    .eq("id", parsed.data.id)
+    .eq("origin", "assisted")
+    .eq("ownership_method", "channel_code")
+    .not("claimed_at", "is", null)
+    .is("ownership_verified_at", null)
+    .is("ownership_rejected_at", null)
+    .maybeSingle();
+  if (!row) return { error: "This claim isn't waiting for verification." };
+  if (!codesMatch(parsed.data.code, row.ownership_code as string | null)) {
+    return { error: "That code doesn't match. Don't verify: ask them to send the code shown on their Evntly page, from the business's account." };
+  }
+  const { data, error } = await db
+    .from("vendor_listing_drafts")
+    .update({ ownership_verified_at: new Date().toISOString(), ownership_verified_by: session.user.id, ownership_note: parsed.data.channel })
+    .eq("id", parsed.data.id)
+    .is("ownership_verified_at", null)
+    .is("ownership_rejected_at", null)
+    .select("id");
+  if (error || !data?.length) return { error: "Couldn't verify. Refresh and try again." };
+  await logDraftEvent(parsed.data.id, "ownership_verified", session.user.id, parsed.data.channel);
+  revalidatePath(PATH);
+  return { success: true };
+}
+
+/** Not the owner (or can't prove it). The listing stays private and can't be approved. */
+export async function adminRejectOwnership(id: string, note: string): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
+  const reason = note.trim();
+  if (reason.length < 5 || reason.length > 500) return { error: "Say why (5–500 characters)." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .update({ ownership_rejected_at: new Date().toISOString(), ownership_note: reason })
+    .eq("id", id)
+    .eq("origin", "assisted")
+    .not("claimed_at", "is", null)
+    .is("ownership_verified_at", null)
+    .select("id");
+  if (!data?.length) return { error: "This claim isn't waiting for verification." };
+  await logDraftEvent(id, "ownership_rejected", session.user.id, reason);
   revalidatePath(PATH);
   return { success: true };
 }

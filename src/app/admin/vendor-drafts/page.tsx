@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requireAdminPage } from "@/lib/data/user";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
-import { AdminDraftActions, AdminDraftForm } from "@/components/vendor-journey/admin-draft-tools";
+import { AdminDraftActions, AdminDraftForm, OwnershipCheck } from "@/components/vendor-journey/admin-draft-tools";
 import { createClient } from "@/lib/supabase/server";
 import { categoryLabel } from "@/lib/config";
 import { draftsDb } from "@/lib/vendor-journey/server";
@@ -22,12 +22,20 @@ type Row = {
   revoked_at: string | null;
   expires_at: string;
   created_at: string;
+  claimed_by: string | null;
+  ownership_method: "email_match" | "channel_code" | null;
+  ownership_code: string | null;
+  ownership_verified_at: string | null;
+  ownership_rejected_at: string | null;
+  ownership_note: string | null;
 };
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) : "—");
 
 function status(r: Row) {
-  if (r.claimed_at) return "Saved as listing";
+  if (r.claimed_at && r.ownership_rejected_at) return "Claim rejected";
+  if (r.claimed_at && !r.ownership_verified_at) return "Claimed: owner not verified";
+  if (r.claimed_at) return "Claimed: owner verified";
   if (r.revoked_at) return "Revoked";
   if (new Date(r.expires_at).getTime() < Date.now()) return "Expired";
   if (r.claim_opened_at) return "Opened by owner";
@@ -43,7 +51,9 @@ async function loadDrafts() {
     db
       ? db
           .from("vendor_listing_drafts")
-          .select("id, origin, data, email, permission_note, permission_at, link_sent_at, claim_opened_at, claimed_at, revoked_at, expires_at, created_at")
+          .select(
+            "id, origin, data, email, permission_note, permission_at, link_sent_at, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, claimed_by, ownership_method, ownership_code, ownership_verified_at, ownership_rejected_at, ownership_note"
+          )
           .eq("origin", "assisted")
           .order("created_at", { ascending: false })
           .limit(50)
@@ -58,6 +68,13 @@ async function loadDrafts() {
   ]);
 }
 
+async function claimantEmails(ids: string[]) {
+  const db = draftsDb();
+  if (!db || ids.length === 0) return new Map<string, string>();
+  const { data } = await db.from("users").select("id, email").in("id", ids);
+  return new Map((data ?? []).map((u) => [u.id as string, u.email as string]));
+}
+
 // Assisted drafts (prepared with the owner's permission) and the vendor
 // journey funnel. Admins with MFA only; the table is service-role only.
 export default async function AdminVendorDraftsPage() {
@@ -67,6 +84,8 @@ export default async function AdminVendorDraftsPage() {
   const [assisted, selfCount, funnel] = await loadDrafts();
   const notMigrated = !!assisted.error || !!funnel.error;
   const rows = (assisted.data ?? []) as Row[];
+  const awaiting = rows.filter((r) => r.claimed_at && r.ownership_method === "channel_code" && !r.ownership_verified_at && !r.ownership_rejected_at);
+  const claimants = await claimantEmails(awaiting.map((r) => r.claimed_by).filter((v): v is string => !!v));
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -100,6 +119,29 @@ export default async function AdminVendorDraftsPage() {
         {typeof selfCount.count === "number" && <p className="mt-2 text-xs text-muted-foreground">{selfCount.count} self-serve drafts started in 30 days.</p>}
       </section>
 
+      {awaiting.length > 0 && (
+        <section className="mb-10">
+          <h2 className="mb-1 text-lg font-semibold">Claims waiting for an ownership check ({awaiting.length})</h2>
+          <p className="mb-3 text-sm text-muted-foreground">These listings stay private and can&apos;t be approved until you verify the owner.</p>
+          <ul className="space-y-3">
+            {awaiting.map((r) => {
+              const d = parseDraft(r.data);
+              return (
+                <li key={r.id} className="rounded-2xl border-2 border-warning/60 p-4">
+                  <p className="font-semibold">
+                    {d.businessName} <span className="font-normal text-muted-foreground">· {d.instagram || d.website || "no link on file"}</span>
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Claimed {fmt(r.claimed_at)} by {(r.claimed_by && claimants.get(r.claimed_by)) || "an account"}
+                  </p>
+                  {r.ownership_code && <OwnershipCheck id={r.id} expectedCode={r.ownership_code} />}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="mb-10">
         <h2 className="mb-3 text-lg font-semibold">Prepare a draft with an owner&apos;s permission</h2>
         <AdminDraftForm />
@@ -123,7 +165,7 @@ export default async function AdminVendorDraftsPage() {
                     <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium">{status(r)}</span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Permission {fmt(r.permission_at)}: {r.permission_note} · Created {fmt(r.created_at)} · Sent {fmt(r.link_sent_at)} · Opened {fmt(r.claim_opened_at)}
+                    {r.email ? `Owner email on file` : "No owner email (code check)"} · Permission {fmt(r.permission_at)}: {r.permission_note} · Created {fmt(r.created_at)} · Sent {fmt(r.link_sent_at)} · Opened {fmt(r.claim_opened_at)}
                   </p>
                   {open && (
                     <div className="mt-3">

@@ -11,6 +11,7 @@ import { FINISH_PATH } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
 import { assistListing } from "@/lib/vendor-journey/assist";
+import { ownershipFor } from "@/lib/vendor-journey/ownership";
 import { approvedPackages, instagramHandle, parseDraft, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
   clearDraftCookie,
@@ -18,6 +19,7 @@ import {
   draftExpiry,
   draftFromCookie,
   draftsDb,
+  logDraftEvent,
   newDraftToken,
   pendingDraftFor,
   resumePath,
@@ -138,6 +140,7 @@ export async function openClaimLink(token: string) {
   if (db && !found.row.claim_opened_at) {
     await db.from("vendor_listing_drafts").update({ claim_opened_at: new Date().toISOString() }).eq("id", found.row.id);
   }
+  if (!found.row.claim_opened_at) await logDraftEvent(found.row.id, "link_opened", null);
   await setDraftCookie(token);
   await recordFunnelEvent("claim_link_opened", { source: null });
   redirect("/become-a-vendor/start?review=1");
@@ -186,6 +189,45 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   const { row, draft } = pending;
   if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
 
+  // Claim it first, atomically: only one account can ever take a draft, even
+  // if two people open the same link at once. Released below if the listing
+  // can't be created. An assisted claim also records how ownership will be
+  // proven; without a matching verified email that's a channel code, and the
+  // listing can't be approved until an admin confirms it (DB trigger).
+  const db = draftsDb();
+  if (!db) return { error: "Saving isn't available right now. Try again shortly." };
+  const ownership = row.origin === "assisted" ? ownershipFor(row, user.email) : null;
+  const claimedAt = new Date().toISOString();
+  const { data: reserved, error: reserveError } = await db
+    .from("vendor_listing_drafts")
+    .update({
+      claimed_by: user.id,
+      claimed_at: claimedAt,
+      ...(ownership && {
+        ownership_method: ownership.method,
+        ownership_code: ownership.code,
+        ownership_verified_at: ownership.verifiedAt,
+      }),
+    })
+    .eq("id", row.id)
+    .is("claimed_at", null)
+    .is("revoked_at", null)
+    .gt("expires_at", claimedAt)
+    .select("id");
+  if (reserveError || !reserved?.length) {
+    if (reserveError) console.error("[vendor-journey] claim failed:", reserveError.message);
+    return { error: "This draft has already been claimed or the link has expired. Email hello@evntlyapp.com if it's your business." };
+  }
+  const release = async (why: string) => {
+    await db
+      .from("vendor_listing_drafts")
+      .update({ claimed_by: null, claimed_at: null, ownership_method: null, ownership_code: null, ownership_verified_at: null })
+      .eq("id", row.id)
+      .eq("claimed_by", user.id)
+      .is("provider_id", null);
+    await logDraftEvent(row.id, "claim_released", user.id, why);
+  };
+
   // Founding place first (same RPC as the claim page). Never blocks saving.
   try {
     const source = (await foundingSourceFromCookie()) ?? (row.origin === "assisted" ? "direct_outreach" : "direct");
@@ -207,11 +249,24 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     },
     { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement }
   );
-  if ("error" in result) return { error: result.error };
-  if ("existing" in result) redirect("/vendor-dashboard");
+  if ("error" in result) {
+    await release("listing not created");
+    return { error: result.error };
+  }
+  if ("existing" in result) {
+    await release("account already has a listing");
+    redirect("/vendor-dashboard");
+  }
 
-  const providerId = result.providerId;
-  if (!providerId) console.error("[vendor-journey] listing created but not read back; packages not copied");
+  // The listing must be linked to its draft: the ownership gate on approval
+  // finds it through provider_id. If the insert couldn't read the row back,
+  // look it up by owner (one listing per account) with the service role.
+  let providerId = result.providerId;
+  if (!providerId) {
+    const { data: mine } = await db.from("service_providers").select("id").eq("owner_user_id", user.id).limit(1).maybeSingle();
+    providerId = (mine?.id as string | undefined) ?? null;
+    if (!providerId) console.error("[vendor-journey] listing created but not found; draft left unlinked", row.id);
+  }
   // Packages the owner approved and priced. A bad one is skipped, not fatal.
   for (const p of providerId ? approvedPackages(draft) : []) {
     const pkg = packageSchema.safeParse({
@@ -237,11 +292,9 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     });
   }
 
-  const db = draftsDb();
-  await db
-    ?.from("vendor_listing_drafts")
-    .update({ claimed_by: user.id, claimed_at: new Date().toISOString(), provider_id: providerId })
-    .eq("id", row.id);
+  if (providerId) await db.from("vendor_listing_drafts").update({ provider_id: providerId }).eq("id", row.id);
+  await logDraftEvent(row.id, "claimed", user.id, ownership ? `ownership: ${ownership.method}` : undefined);
+  if (ownership?.method === "email_match") await logDraftEvent(row.id, "ownership_verified", user.id, "verified email matches the owner's email");
   await clearDraftCookie();
   await recordFunnelEvent("listing_created", { detail: row.origin });
   redirect(FINISH_PATH);
