@@ -22,7 +22,7 @@ import { collectCandidates, confirmAndPrepare, importQueue, runAndSave, type Pre
 //     adminCreateAssistedDraft, and only with the owner's permission
 //     recorded (who, how, when). The database refuses it otherwise;
 //   * a claimed draft still needs ownership proof and admin approval
-//     before anything is public (20261201090000).
+//     before anything is public (20261201100000).
 // Admins with MFA only; every change is written to vendor_discovery_events.
 
 const PATH = "/admin/vendor-acquisition";

@@ -6,7 +6,7 @@
 -- Why separate: a research preview is our own notes about a public business
 -- (what their website says, with a source for every field). It is not a
 -- listing and not something the owner has agreed to. It becomes a claimable
--- vendor_listing_drafts row (20261130090000 / 20261201090000) only when the
+-- vendor_listing_drafts row (20261130090000 / 20261201100000) only when the
 -- owner's permission is documented, through the existing assisted-draft path
 -- (adminCreateAssistedDraft), never directly.
 --
@@ -67,7 +67,7 @@ as $$
 $$;
 
 -- Instagram handles use public.normalize_instagram() from
--- 20261201090000_claim_ownership_verification (one normaliser for claims
+-- 20261201100000_claim_ownership_verification (one normaliser for claims
 -- and discovery).
 
 -- 1 ---------------------------------------------------------------------------

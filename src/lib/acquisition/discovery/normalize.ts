@@ -1,7 +1,7 @@
 // Identity normalisers. Keep in step with the SQL twins in
 // supabase/migrations/20261204090000_vendor_discovery.sql
 // (discovery_norm_name / _domain) and normalize_instagram() from
-// 20261201090000; the tests pin both.
+// 20261201100000; the tests pin both.
 
 /** "The Petal & Stem Co. Pty Ltd" → "petal and stem". */
 export function normalizeName(value: string | null | undefined): string | null {
