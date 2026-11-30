@@ -119,9 +119,27 @@ async function load() {
   const photoCount = new Map<string, number>();
   for (const p of photos ?? []) photoCount.set(p.provider_id as string, (photoCount.get(p.provider_id as string) ?? 0) + 1);
   const withPackage = new Set((packages ?? []).map((p) => p.provider_id as string));
+  // Complete = the database's own rule (listing_completion(): per-category
+  // photo minimum, package or quote details), so this view never disagrees
+  // with submit and approval, whichever migrations are applied.
+  const completion = new Map<string, { complete: boolean; minPhotos: number }>();
+  await Promise.all(
+    (listings ?? []).map(async (l) => {
+      const { data } = await (db.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>)("listing_completion", {
+        p_provider_id: l.id,
+      });
+      const r = (data as { complete: boolean; min_photos?: number }[] | null)?.[0];
+      completion.set(l.id as string, { complete: r?.complete === true, minPhotos: r?.min_photos ?? 3 });
+    })
+  );
   const incomplete = (listings ?? [])
-    .map((l) => ({ ...l, photos: photoCount.get(l.id as string) ?? 0, hasPackage: withPackage.has(l.id as string) }))
-    .filter((l) => l.photos < 3 || !l.hasPackage);
+    .map((l) => ({
+      ...l,
+      photos: photoCount.get(l.id as string) ?? 0,
+      hasPackage: withPackage.has(l.id as string),
+      minPhotos: completion.get(l.id as string)?.minPhotos ?? 3,
+    }))
+    .filter((l) => completion.get(l.id as string)?.complete !== true);
 
   return {
     rows,
@@ -476,9 +494,9 @@ export default async function AdminVendorAcquisitionPage() {
                   <td className="py-1.5">{l.name as string}</td>
                   <td className="py-1.5 text-muted-foreground">{l.status as string}</td>
                   <td className="py-1.5 text-right text-xs">
-                    {l.photos < 3 ? `${l.photos}/3 photos` : ""}
-                    {l.photos < 3 && !l.hasPackage ? " · " : ""}
-                    {!l.hasPackage ? "no package" : ""}
+                    {l.photos < l.minPhotos ? `${l.photos}/${l.minPhotos} photos` : ""}
+                    {l.photos < l.minPhotos && !l.hasPackage ? " · " : ""}
+                    {!l.hasPackage ? "no package (or quote details)" : ""}
                   </td>
                 </tr>
               ))}
