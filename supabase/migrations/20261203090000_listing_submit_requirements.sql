@@ -60,7 +60,7 @@ as $$
     case when sp.owner_user_id is null
            or not public.has_current_legal_acceptance(sp.owner_user_id::text, 'vendor_agreement') then 'agreement' end,
     case when c.photos < 3 then 'photos' end,
-    case when c.packages < 1 then 'package' end
+    case when c.packages < 1 and not c.complete then 'package' end
   ], null)
   from public.service_providers sp, public.listing_completion(sp.id) c
   where sp.id = p_provider_id;
@@ -102,7 +102,10 @@ begin
   if c.photos < 3 then
     raise exception 'Add at least 3 photos of your work first (you have %).', c.photos using errcode = 'P0001';
   end if;
-  if c.packages < 1 then
+  -- listing_completion(...).complete is the canonical rule (a quote profile can
+  -- stand in for the package, feat/quote-profile 20261206, which patches
+  -- exactly this line when needed).
+  if c.packages < 1 and not c.complete then
     raise exception 'Add at least one package first.' using errcode = 'P0001';
   end if;
 

@@ -5,7 +5,7 @@ import { readMigration, setupDb } from "./supabase-stub";
 // listing_completion and has_current_legal_acceptance are stand-ins with the
 // same signatures as 20261119090000 and 20261029090000.
 const prereqs = `
-  alter table public.service_providers add column abn text;
+  alter table public.service_providers add column abn text, add column pricing_model text;
   create table public.portfolio_items (id bigserial primary key, provider_id text);
   create table public.vendor_packages (id bigserial primary key, provider_id text, active boolean default true);
   create table public.beta_applications (id uuid primary key default gen_random_uuid(), user_id uuid, provider_id text, status text, submitted_at timestamptz, updated_at timestamptz);
@@ -107,6 +107,29 @@ it("keeps the claim ownership gate working beside it", { timeout: 60_000 }, asyn
   expect(await err(db.exec(`update public.service_providers set status = 'approved' where id = '${id}'`))).toMatch(/own the business/);
   await db.exec(`update public.vendor_listing_drafts set ownership_verified_at = now()`);
   await db.exec(`update public.service_providers set status = 'approved' where id = '${id}'`);
+});
+
+it("uses listing_completion's complete flag: a quote-priced listing without a package can be submitted", { timeout: 60_000 }, async () => {
+  const { db, as, err } = await setupDb([prereqs, up]);
+  // Stand-in for feat/quote-profile (20261206): a quote profile counts instead of a package.
+  await db.exec(`create or replace function public.listing_completion(p_provider_id text) returns table (photos integer, packages integer, complete boolean)
+    language sql stable security definer set search_path to '' as $$
+    select p.n, k.n, (p.n >= 3 and (k.n >= 1 or sp.pricing_model = 'quote'))
+    from public.service_providers sp,
+         (select count(*)::int as n from public.portfolio_items where provider_id = p_provider_id) p,
+         (select count(*)::int as n from public.vendor_packages where provider_id = p_provider_id and active) k
+    where sp.id = p_provider_id; $$`);
+  await agree(db);
+  const quote = (await db.query(`insert into public.service_providers (owner_user_id, name, status, abn, pricing_model) values ('${A}', 'Quote Co', 'draft', '${GOOD_ABN}', 'quote') returning id`)).rows[0].id;
+  const fixed = (await db.query(`insert into public.service_providers (owner_user_id, name, status, abn, pricing_model) values ('${A}', 'Fixed Co', 'draft', '${GOOD_ABN}', 'from') returning id`)).rows[0].id;
+  for (const id of [quote, fixed]) await db.exec(`insert into public.portfolio_items (provider_id) values ('${id}'), ('${id}'), ('${id}')`);
+
+  expect((await db.query(`select public.listing_submit_blockers('${quote}') as b`)).rows[0].b).toEqual([]);
+  expect((await db.query(`select public.listing_submit_blockers('${fixed}') as b`)).rows[0].b).toEqual(["package"]);
+  expect((await as(A, () => db.query(`select public.submit_listing_for_review('${quote}') as s`))).rows[0].s).toBe("pending_review");
+  expect(await as(A, () => err(db.query(`select public.submit_listing_for_review('${fixed}')`)))).toMatch(/^Add at least one package first\.$|Add at least one package first\./);
+  // The exact line feat/quote-profile's migration looks for.
+  expect(up).toContain("if c.packages < 1 and not c.complete then");
 });
 
 it("rolls back to the photos-and-package submit", { timeout: 60_000 }, async () => {
