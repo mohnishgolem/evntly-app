@@ -201,7 +201,7 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   if (parsed.data.acceptedVendorAgreement !== true) return { error: "Please agree to the Vendor Service Agreement to save your listing." };
 
   // 1. Claim it in the database (reserve_listing_draft, migration
-  //    20261201090000): row-locked, single use, bound to the link this browser
+  //    20261201100000): row-locked, single use, bound to the link this browser
   //    holds (a replaced or revoked link stops working), one open claim per
   //    account, and idempotent for the same user. The database also decides
   //    how ownership is proven. The app never releases a claim: a parallel

@@ -90,7 +90,7 @@ describe.skipIf(!RUN)("claims on real Postgres with separate connections", () =>
     }
     await one(SUPABASE_STUB_SQL + prereqs);
     await one(readMigration("migrations/20261130090000_vendor_listing_drafts.sql"));
-    await one(readMigration("migrations/20261201090000_claim_ownership_verification.sql"));
+    await one(readMigration("migrations/20261201100000_claim_ownership_verification.sql"));
     await one(
       `insert into auth.users (id, email) values ('${ADMIN}', 'admin@evntlyapp.com'), ${USERS.map((u) => `('${u.id}', '${u.email}')`).join(", ")};`
     );

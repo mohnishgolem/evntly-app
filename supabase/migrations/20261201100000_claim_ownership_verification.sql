@@ -50,7 +50,7 @@
 -- working: claims it makes (only ever by the owner's own email) are filled in
 -- as email_match by a compatibility trigger.
 --
--- Rollback: supabase/rollbacks/20261201090000_claim_ownership_verification.down.sql
+-- Rollback: supabase/rollbacks/20261201100000_claim_ownership_verification.down.sql
 -- (keeps the approval gate, the guard and the audit history).
 
 -- ── Columns ──────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 -- Business-domain email verification for claimed prepared listings (Dec 2026).
 --
--- NOT APPLIED. Needs Sai's approval. Depends on 20261201090000.
+-- NOT APPLIED. Needs Sai's approval. Depends on 20261201100000.
 -- App feature flag CLAIM_BUSINESS_EMAIL_VERIFY stays OFF until this is
 -- applied and verified (see the release handover).
 --

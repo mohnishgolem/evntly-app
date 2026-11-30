@@ -1,4 +1,4 @@
--- Rollback for 20261201090000_claim_ownership_verification.
+-- Rollback for 20261201100000_claim_ownership_verification.
 --
 -- SAFE BY DESIGN: this reverts what the previous app version can't cope with,
 -- and KEEPS everything that protects existing claims:
@@ -31,7 +31,7 @@ update public.vendor_listing_drafts set revoked_at = now(), updated_at = now()
 where origin = 'assisted' and claimed_at is null and revoked_at is null
   and (email is null or email_source = 'published');
 insert into public.vendor_listing_draft_events (draft_id, action, note)
-select id, 'link_revoked', 'rollback of 20261201090000' from public.vendor_listing_drafts
+select id, 'link_revoked', 'rollback of 20261201100000' from public.vendor_listing_drafts
 where origin = 'assisted' and claimed_at is null and revoked_at = now();
 
 -- New prepared drafts need an email again. Inserts only (a check

@@ -19,7 +19,7 @@ const prereqs = `
   create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ select 1::bigint $$;
 `;
 const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sql");
-const claim = readMigration("migrations/20261201090000_claim_ownership_verification.sql");
+const claim = readMigration("migrations/20261201100000_claim_ownership_verification.sql");
 const up = readMigration("migrations/20261205090000_business_email_verification.sql");
 const down = readMigration("rollbacks/20261205090000_business_email_verification.down.sql");
 

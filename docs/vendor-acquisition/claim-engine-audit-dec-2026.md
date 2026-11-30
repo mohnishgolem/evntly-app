@@ -91,10 +91,10 @@ After
 
 | Step | Where | Who |
 |---|---|---|
-| `20261201090000_claim_ownership_verification.sql` | PGlite tests (done) → staging → production | Sai approves each |
+| `20261201100000_claim_ownership_verification.sql` | PGlite tests (done) → staging → production | Sai approves each |
 | Additive only: 7 nullable columns, 1 relaxed + 2 new checks, 1 trigger, 1 table | | |
 | Existing data | 1 unclaimed assisted draft (has an email): unaffected. 2 claimed self drafts: unaffected (checks only apply to `assisted`) | |
-| Rollback | `supabase/rollbacks/20261201090000_…down.sql`: deletes unclaimed email-less drafts, then restores the old constraint | Tested |
+| Rollback | `supabase/rollbacks/20261201100000_…down.sql`: deletes unclaimed email-less drafts, then restores the old constraint | Tested |
 
 Deploy order: **migration first, then app**. The new app code writes the new columns, so it must not deploy before the migration. The old app keeps working on the migrated database: a trigger fills in `email_match` for claims it makes (it only ever lets the owner's own email claim), and the migration backfills any made before it runs.
 

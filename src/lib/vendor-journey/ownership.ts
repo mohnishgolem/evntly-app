@@ -1,7 +1,7 @@
 import { randomInt, timingSafeEqual } from "node:crypto";
 
 // Who may continue a private draft, and how a claimant proves they own the
-// business (migration 20261201090000). Pure functions, so the rules are
+// business (migration 20261201100000). Pure functions, so the rules are
 // tested on their own; the server code in server.ts and the claim action
 // call them.
 //

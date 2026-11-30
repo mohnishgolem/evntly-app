@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { readMigration, setupDb } from "./supabase-stub";
 
-// 20261201090000_claim_ownership_verification, offline in PGlite. Never against production.
+// 20261201100000_claim_ownership_verification, offline in PGlite. Never against production.
 // Real multi-connection races: tests/pg/claim-concurrency.test.ts (Docker Postgres).
 const prereqs = `
   alter table auth.users add column email_confirmed_at timestamptz, add column raw_user_meta_data jsonb default '{}'::jsonb;
@@ -20,8 +20,8 @@ const prereqs = `
   create function cron.unschedule(n text) returns boolean language sql as $$ select true $$;
 `;
 const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sql");
-const up = readMigration("migrations/20261201090000_claim_ownership_verification.sql");
-const down = readMigration("rollbacks/20261201090000_claim_ownership_verification.down.sql");
+const up = readMigration("migrations/20261201100000_claim_ownership_verification.sql");
+const down = readMigration("rollbacks/20261201100000_claim_ownership_verification.down.sql");
 
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 const A = "00000000-0000-0000-0000-0000000000a1"; // alice@photo.com.au
