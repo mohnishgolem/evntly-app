@@ -10,6 +10,8 @@ import type { Evidence } from "./types";
 // the owner to add, so they can't be wrong in our name.
 
 export type PageFacts = {
+  /** Suburb of a street address printed on their site, when there is one. */
+  addressSuburb: string | null;
   businessName: string | null;
   instagram: string | null;
   emails: string[];
@@ -22,13 +24,17 @@ export type PageFacts = {
 };
 
 // Keys are Evntly's EVENT_TYPES (src/lib/config.ts).
+// Keys are Evntly's EVENT_TYPES (src/lib/config.ts). Deliberately narrow
+// (hand-checked 1 Dec 2026): "celebrate your natural beauty", "bridal
+// parties", "congratulations on your engagement" and an Acknowledgement of
+// Country's "cultural practices" are NOT event types they serve.
 const EVENT_WORDS: Record<string, RegExp> = {
   Wedding: /\b(weddings?|bridal|brides?|elopements?)\b/i,
   Birthday: /\b(birthdays?|1st birthday|21st|30th|40th|50th)\b/i,
   Corporate: /\b(corporate|conferences?|product launch(es)?|end of year part(y|ies))\b/i,
-  Engagement: /\bengagements?\b/i,
-  Cultural: /\b(cultural|mehndi|mehendi|sangeet|henna|nikah|haldi|christenings?|baptisms?|diwali|eid|lunar new year)\b/i,
-  Party: /\b(part(y|ies)|celebrations?|baby showers?|anniversar(y|ies)|graduations?)\b/i,
+  Engagement: /\b(engagement (part(y|ies)|celebrations?|shoots?|sessions?)|engagements)\b/i,
+  Cultural: /\b(cultural (weddings?|celebrations?|events?|ceremon(y|ies))|mehndi|mehendi|sangeet|henna|nikah|haldi|christenings?|baptisms?|diwali|eid|lunar new year)\b/i,
+  Party: /(?<!\b(?:bridal|wedding) )\b(part(y|ies)|baby showers?|anniversar(y|ies)|graduations?)\b/i,
 };
 
 function cleanTitle(title: string): string | null {
@@ -130,7 +136,19 @@ export function extractFacts(pages: CleanPage[], fetchedAt: (url: string) => str
     }
   }
 
+  // "41B Yobarnie Avenue, North Richmond": the suburb of a street address on their own site.
+  let addressSuburb: string | null = null;
+  for (const page of pages) {
+    const m = page.text.match(/\b\d{1,5}[A-Z]?(?:\/\d+)?\s+(?:[A-Z][a-z]+\s){1,3}(?:Street|St|Road|Rd|Avenue|Ave|Drive|Dr|Parade|Pde|Highway|Hwy|Lane|Ln|Way|Place|Pl|Crescent|Cres|Boulevard|Blvd|Terrace|Tce|Close|Court|Ct)\b\.?,?\s+((?:[A-Z][a-z]+)(?:\s[A-Z][a-z]+)?)(?=\s*(?:,|NSW|\d{4}|$|\s[A-Z][a-z]+\s))/);
+    if (m) {
+      addressSuburb = m[1].trim();
+      add("address", m[0].trim(), page, "page_text");
+      break;
+    }
+  }
+
   return {
+    addressSuburb,
     businessName,
     instagram,
     emails: [...emails].slice(0, 5),

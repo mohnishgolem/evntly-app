@@ -95,7 +95,8 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
   const evidence: Evidence[] = [];
   const warnings: string[] = [];
   const at = now().toISOString();
-  const recordMethod = c.source === "existing_prospects" ? "prospect_record" : c.source === "search_api" ? "search_result" : "csv_import";
+  const recordMethod: Evidence["method"] =
+    c.source === "existing_prospects" ? "prospect_record" : c.source === "search_api" ? "search_result" : c.source === "recovery_queue" ? "recovery_pack" : c.source === "osm" ? "osm" : c.source === "directory" ? "search_result" : "csv_import";
   const fromRecord = (field: string, value: string | null | undefined) => {
     if (value) evidence.push({ field, value: value.slice(0, 300), source_url: c.sourceUrl ?? null, fetched_at: at, method: recordMethod });
   };
@@ -104,6 +105,7 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
   fromRecord("suburb", c.suburb);
   fromRecord("website", c.website);
   fromRecord("instagram", c.instagram);
+  for (const e of c.eventTypesHint ?? []) fromRecord("eventTypes", `${e} (owner told us)`);
 
   // 1. Official website (robots.txt respected, untrusted content sanitised).
   const pages: CleanPage[] = [];
@@ -191,9 +193,20 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
   // 6. The listing preview (ListingDraft shape). No prices, no packages, no photos.
   const category = classification.category ?? categoryFromHint(c.categoryHint);
   // The business's own suburb when it's a Sydney place, else the first Sydney place their pages name.
+  // Order: the street address on their own site, the suburb they told us or
+  // our record holds (owner-given beats search-found), then the first Sydney
+  // place their pages name.
+  const addressPlace = facts.addressSuburb && serviceArea([facts.addressSuburb]).verdict === "sydney" ? facts.addressSuburb : null;
   const ownSuburb = c.suburb && serviceArea([c.suburb]).verdict === "sydney" ? primaryPlace(serviceArea([c.suburb])) : null;
-  const place = ownSuburb ?? primaryPlace(area);
-  const writerFacts = { businessName: c.businessName, category, place, serviceArea: area.verdict, eventTypes: facts.eventTypes };
+  const place = addressPlace ?? ownSuburb ?? primaryPlace(area);
+  // A researched suburb their own pages never mention is a guess: flag it.
+  const suburbUnconfirmed = !addressPlace && !!ownSuburb && pages.length > 0 && !new RegExp(`\\b${ownSuburb.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(pageText);
+  const siteName =
+    ["csv_import", "search_api", "osm", "directory"].includes(c.source) && facts.businessName && facts.businessName.length >= 3 && !/^[a-z0-9-]+$/.test(facts.businessName) && facts.businessName.toLowerCase() !== c.businessName.toLowerCase()
+      ? facts.businessName.replace(/\s*[|–—-]\s.*$/, "").replace(/&amp;/g, "&").trim()
+      : null;
+  if (siteName) warnings.push(`Their site calls the business "${siteName}" (researched as "${c.businessName}").`);
+  const writerFacts = { businessName: siteName ?? c.businessName, category, place, serviceArea: area.verdict, eventTypes: [...new Set([...(c.eventTypesHint ?? []), ...facts.eventTypes])] };
   let bio = deterministicDescription(writerFacts);
   let writer: ResearchPreview["writer"] = "deterministic";
   let costCents = 0;
@@ -213,9 +226,10 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
   const data: ListingDraft = {
     ...EMPTY_DRAFT,
     serviceType: category && isLaunchCategory(category) ? category : "",
-    businessName: c.businessName.slice(0, 120),
+    // A researched (CSV/search/OSM) name gives way to the name on their own site.
+    businessName: (siteName ?? c.businessName).slice(0, 120),
     city: (place ?? "").slice(0, 120),
-    eventTypes: facts.eventTypes,
+    eventTypes: [...new Set([...(c.eventTypesHint ?? []), ...facts.eventTypes])],
     pricingModel: "quote",
     bio,
     bioSource: "assisted",
@@ -236,6 +250,7 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
     ...(!confirmedOnSite.has("businessName") ? ["businessName"] : []),
     ...(classification.confidence < 0.5 ? ["category"] : []),
     ...(area.verdict !== "sydney" ? ["serviceArea"] : []),
+    ...(!data.city || suburbUnconfirmed ? ["city"] : []),
     ...(act.verdict !== "active" ? ["activity"] : []),
     ...(data.eventTypes.length === 0 ? ["eventTypes"] : []),
     "bio",
@@ -283,6 +298,11 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
     duplicates,
     consent,
     skipReason,
+    queueId: c.queueId ?? null,
+    proposedPermission: consent.status === "do_not_contact" ? null : (c.proposedPermission ?? null),
+    ownerEmail: c.ownerEmail ?? null,
+    ownerEmailSource: c.ownerEmailSource ?? null,
+    packMessages: c.packMessages ?? [],
     warnings,
     writer,
     costCents,

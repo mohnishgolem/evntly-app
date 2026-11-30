@@ -32,6 +32,8 @@ export const SYDNEY_SUBURBS = [
   "lane cove", "willoughby", "st leonards", "crows nest", "neutral bay", "cremorne", "wahroonga", "turramurra", "pymble",
   "gordon", "killara", "lindfield", "roseville", "frenchs forest", "belrose", "terrey hills", "mona vale", "avalon",
   "sydney cbd", "haymarket", "pyrmont", "ultimo", "darlinghurst", "potts point", "woollahra", "vaucluse", "rose bay",
+  "north richmond", "kurrajong", "centennial park", "bondi junction", "clovelly", "kensington", "frenchs forest", "forestville", "balgowlah",
+  "fairlight", "narrabeen", "collaroy", "jordan springs", "the ponds", "kellyville ridge", "hoxton park", "bankstown",
 ];
 
 // Not "Victoria" or "Orange": too often a street, a park or a colour.

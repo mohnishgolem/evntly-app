@@ -5,6 +5,8 @@ import { requireAdminPage } from "@/lib/data/user";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
 import {
   BulkApprove,
+  ConfirmAndPrepare,
+  RecoveryImportForm,
   DiscoveryRunForm,
   InvitationDraftView,
   PermissionForm,
@@ -46,7 +48,22 @@ type PreviewRow = {
   status: string;
   review_note: string | null;
   promoted_draft_id: string | null;
+  proposed_permission: string | null;
+  owner_email: string | null;
+  queue_id: string | null;
   created_at: string;
+};
+type QueueRowView = {
+  id: string;
+  business_name: string;
+  kind: string;
+  permission_class: string;
+  status: string;
+  category: string | null;
+  next_action: string | null;
+  earliest_send: string | null;
+  channel: string | null;
+  flag: string | null;
 };
 type RunRow = { id: string; started_at: string; status: string; dry_run: boolean; sources: string[]; cost_cents: number; counts: Record<string, number> };
 type DraftRow = { id: string; link_sent_at: string | null; claim_opened_at: string | null; claimed_at: string | null; ownership_verified_at: string | null; provider_id: string | null };
@@ -57,17 +74,22 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 async function load() {
   const db = discoveryDb();
   if (!db) return null;
-  const [previews, runs, prospects, today] = await Promise.all([
+  const [previews, runs, prospects, today, queue] = await Promise.all([
     db
       .from("vendor_research_previews")
       .select(
-        "id, source, prospect_id, business_name, website, instagram, category, data, evidence, confidence, missing_fields, needs_confirmation, service_area, service_area_note, activity, activity_seen_at, duplicate_matches, consent_status, permission_evidence, permission_at, status, review_note, promoted_draft_id, created_at"
+        "id, source, prospect_id, business_name, website, instagram, category, data, evidence, confidence, missing_fields, needs_confirmation, service_area, service_area_note, activity, activity_seen_at, duplicate_matches, consent_status, permission_evidence, permission_at, status, review_note, promoted_draft_id, proposed_permission, owner_email, queue_id, created_at"
       )
       .order("created_at", { ascending: false })
       .limit(200),
     db.from("vendor_discovery_runs").select("id, started_at, status, dry_run, sources, cost_cents, counts").order("started_at", { ascending: false }).limit(20),
     db.from("vendor_prospects").select("id, stage, consent_basis, consent_note, do_not_contact, replied_at"),
     previewsCreatedToday(db),
+    db
+      .from("vendor_recovery_queue")
+      .select("id, business_name, kind, permission_class, status, category, next_action, earliest_send, channel, flag")
+      .order("priority")
+      .limit(300),
   ]);
   if (previews.error) return { error: previews.error.message } as const;
   const rows = (previews.data ?? []) as PreviewRow[];
@@ -99,6 +121,7 @@ async function load() {
     prospects: new Map((prospects.data ?? []).map((p) => [p.id as string, p])),
     today,
     incomplete,
+    queue: (queue.data ?? []) as QueueRowView[],
   } as const;
 }
 
@@ -140,13 +163,17 @@ export default async function AdminVendorAcquisitionPage() {
       <div className="mx-auto max-w-5xl px-4 py-8">
         <AdminHeading title="Vendor acquisition" description="Research and prepare listings for real Sydney businesses. You stay in charge of every message, permission and approval." />
         <p className="rounded-2xl bg-warning/15 p-4 text-sm">
-          The <code>vendor_research_previews</code> migration (20261202090000) isn&apos;t applied yet, so discovery isn&apos;t available.
+          The <code>vendor_research_previews</code> migration (20261204090000) isn&apos;t applied yet, so discovery isn&apos;t available.
         </p>
       </div>
     );
   }
 
-  const { rows, runs, drafts, prospects, today, incomplete } = data;
+  const { rows, runs, drafts, prospects, today, incomplete, queue } = data;
+  const readyForLinks = rows.filter(
+    (r) => (r.status === "needs_review" || r.status === "approved") && r.consent_status !== "do_not_contact" && (r.proposed_permission || r.consent_status === "documented"),
+  );
+  const previewByQueue = new Map(rows.filter((r) => r.queue_id).map((r) => [r.queue_id!, r]));
   const live = rows.filter((r) => r.status === "needs_review" || r.status === "approved");
   const promoted = rows.filter((r) => r.status === "promoted");
   const duplicates = rows.filter((r) => r.status === "duplicate" || r.duplicate_matches.some((m) => m.strength !== "possible"));
@@ -185,6 +212,64 @@ export default async function AdminVendorAcquisitionPage() {
         title="Vendor acquisition"
         description="Research and prepare listings for real Sydney businesses. Previews are private research: a claim link needs the owner's documented yes, and nothing goes live until they claim, prove ownership, submit and we approve."
       />
+
+      <section className="mb-10">
+        <h2 className="mb-1 text-lg font-semibold">Ready for claim links ({readyForLinks.length})</h2>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Prepared listings for owners who said yes to us setting it up. Tick the ones you&apos;ve checked, confirm once, and copy each link with its messages.
+        </p>
+        <ConfirmAndPrepare
+          items={readyForLinks.map((r) => ({
+            id: r.id,
+            business: r.business_name,
+            evidence: (r.permission_evidence ?? r.proposed_permission)!,
+            email: r.owner_email,
+            flag: r.queue_id ? (queue.find((q) => q.id === r.queue_id)?.flag ?? null) : null,
+          }))}
+        />
+      </section>
+
+      <section className="mb-10">
+        <h2 className="mb-1 text-lg font-semibold">Recovery queue ({queue.filter((q) => q.status !== "done").length} open or held)</h2>
+        <p className="mb-3 text-sm text-muted-foreground">Interested prospects, accounts without a listing and incomplete listings, in one list. People who agreed to assisted onboarding come first.</p>
+        <RecoveryImportForm />
+        {queue.length > 0 && (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  {["Class", "Business", "Kind", "Status", "Next", "Earliest"].map((h) => (
+                    <th key={h} className="py-1 pr-2 font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {queue.map((q) => {
+                  const pv = previewByQueue.get(q.id);
+                  return (
+                    <tr key={q.id} className="border-t border-border/60 align-top">
+                      <td className="py-1.5 pr-2 font-semibold">{q.permission_class}</td>
+                      <td className="py-1.5 pr-2">
+                        {q.business_name}
+                        <span className="block text-xs text-muted-foreground">{q.category ? categoryLabel(q.category) : "category?"}{q.channel ? ` · ${q.channel}` : ""}</span>
+                      </td>
+                      <td className="py-1.5 pr-2 text-xs">{q.kind.replace(/_/g, " ")}</td>
+                      <td className="py-1.5 pr-2 text-xs">
+                        {q.status.replace(/_/g, " ")}
+                        {pv ? ` · preview ${pv.status.replace(/_/g, " ")}` : ""}
+                      </td>
+                      <td className="py-1.5 pr-2 text-xs">{q.next_action}</td>
+                      <td className="py-1.5 text-xs">{q.earliest_send}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className="mb-10">
         <h2 className="mb-3 text-lg font-semibold">Discover or enrich</h2>

@@ -47,6 +47,15 @@ export function consentStatus(c: Candidate, notes: OutreachNote[] = [], recorded
   if (recorded?.evidence && recorded.evidence.trim().length >= 10 && recorded.at) {
     return { status: "documented", summary: `Permission recorded ${recorded.at}: ${recorded.evidence}`, evidence, canPromote: true };
   }
+  if (c.proposedPermission) {
+    evidence.push(`Recovery pack (A1): ${c.proposedPermission}`);
+    return {
+      status: "none",
+      summary: "They said yes to us setting it up (quoted in the evidence). Confirm it and the claim link is prepared in one step.",
+      evidence,
+      canPromote: false,
+    };
+  }
   const repliedYes = (p && (p.stage === "interested" || p.consent_basis === "verbal" || p.consent_basis === "referral")) || notes.some((n) => SAID_YES.test(n.line));
   if (repliedYes) {
     return {

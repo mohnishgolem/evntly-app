@@ -3,9 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { RunConfig, RunResult } from "./engine";
 import type { Identity } from "./match";
+import type { QueueRow } from "./recovery";
 import type { DuplicateMatch, ResearchPreview } from "./types";
 
-// Saving runs and previews (migration 20261202090000). Service role only:
+// Saving runs and previews (migration 20261204090000). Service role only:
 // every caller is a server action that has already checked for an admin
 // session with MFA. Dry runs never reach this file.
 
@@ -24,10 +25,11 @@ export async function previewsCreatedToday(db: Db): Promise<number> {
   return count ?? 0;
 }
 
-export async function logDiscoveryEvent(db: Db, e: { runId?: string | null; previewId?: string | null; actor: string; action: string; note?: string | null }) {
+export async function logDiscoveryEvent(db: Db, e: { runId?: string | null; previewId?: string | null; queueId?: string | null; actor: string; action: string; note?: string | null }) {
   const { error } = await db.from("vendor_discovery_events").insert({
     run_id: e.runId ?? null,
     preview_id: e.previewId ?? null,
+    queue_id: e.queueId ?? null,
     actor_user_id: e.actor,
     action: e.action,
     note: e.note?.slice(0, 500) ?? null,
@@ -107,6 +109,11 @@ export async function savePreview(db: Db, runId: string, actor: string, p: Resea
     consent_status: p.consent.status === "documented" ? "none" : p.consent.status,
     status: p.skipReason && /Already on Evntly/.test(p.skipReason) ? "duplicate" : "needs_review",
     review_note: p.skipReason?.slice(0, 500) ?? null,
+    queue_id: p.queueId,
+    proposed_permission: p.proposedPermission?.slice(0, 1000) ?? null,
+    proposed_permission_source: p.proposedPermission ? "Recovery pack (class A1): explicit yes to us setting it up" : null,
+    owner_email: p.ownerEmail,
+    owner_email_source: p.ownerEmailSource,
     created_by: actor,
   };
   if (p.prospectId) {
@@ -130,4 +137,29 @@ export async function savePreview(db: Db, runId: string, actor: string, p: Resea
   }
   await logDiscoveryEvent(db, { runId, previewId: data.id as string, actor, action: "preview_created", note: p.skipReason });
   return { id: data.id as string, outcome: "created" };
+}
+
+/**
+ * Write the recovery queue (only after the dry run and Sai's go-ahead).
+ * Upserts on dedupe_key, so re-importing an updated pack updates rows in
+ * place; a row already moved past "open" keeps its status.
+ */
+export async function saveQueueRows(db: Db, actor: string, rows: QueueRow[], sourceFile: string): Promise<{ written: number; failed: string[] }> {
+  const failed: string[] = [];
+  const { data: existing } = await db.from("vendor_recovery_queue").select("dedupe_key, status").in("dedupe_key", rows.map((r) => r.dedupe_key));
+  const progressed = new Map((existing ?? []).filter((e) => !["open", "held"].includes(e.status as string)).map((e) => [e.dedupe_key as string, e.status as string]));
+  const payload = rows.map((r) => ({
+    ...r,
+    status: progressed.get(r.dedupe_key) ?? r.status,
+    source_file: sourceFile.slice(0, 200),
+    imported_by: actor,
+  }));
+  const { data, error } = await db.from("vendor_recovery_queue").upsert(payload, { onConflict: "dedupe_key" }).select("id");
+  if (error) {
+    console.error("[discovery] queue import failed:", error.message);
+    failed.push(error.message);
+    return { written: 0, failed };
+  }
+  await logDiscoveryEvent(db, { actor, action: "queue_imported", note: `${data?.length ?? 0} rows from ${sourceFile}` });
+  return { written: data?.length ?? 0, failed };
 }

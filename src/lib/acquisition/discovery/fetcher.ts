@@ -213,9 +213,10 @@ export class PoliteFetcher {
     return rules !== "deny_all" && robotsAllows(rules, url.pathname + url.search);
   }
 
-  /** Fetch one HTML page, obeying robots.txt on every hop. */
-  async get(raw: string): Promise<FetchResult> {
-    const cached = this.cache.get(raw);
+  /** Fetch one HTML page (or, with json: true, a JSON API response), obeying robots.txt on every hop. */
+  async get(raw: string, opts: { json?: boolean } = {}): Promise<FetchResult> {
+    const key = opts.json ? `json:${raw}` : raw;
+    const cached = this.cache.get(key);
     if (cached) return cached.ok ? { ...cached, fromCache: true } : cached;
     let current = raw;
     let result: FetchResult | null = null;
@@ -230,21 +231,21 @@ export class PoliteFetcher {
         result = { ok: false, url: url.toString(), reason: "robots", fetchedAt: this.stamp() };
         break;
       }
-      const r = await this.raw(url, "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5");
+      const r = await this.raw(url, opts.json ? "application/json" : "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5");
       if ("error" in r) {
         result = { ok: false, url: url.toString(), reason: r.error, fetchedAt: this.stamp() };
       } else if (r.status >= 300 && r.status < 400 && r.location) {
         current = new URL(r.location, url).toString();
       } else if (r.status >= 400) {
         result = { ok: false, url: url.toString(), reason: "http", status: r.status, fetchedAt: this.stamp() };
-      } else if (r.type && !/html|text\/plain/i.test(r.type)) {
+      } else if (r.type && !(opts.json ? /json/i : /html|text\/plain/i).test(r.type)) {
         result = { ok: false, url: url.toString(), reason: "not_html", status: r.status, fetchedAt: this.stamp() };
       } else {
         result = { ok: true, url: url.toString(), status: r.status, body: r.body, fetchedAt: this.stamp(), fromCache: false };
       }
     }
     result ??= { ok: false, url: current, reason: "http", fetchedAt: this.stamp() };
-    this.cache.set(raw, result);
+    this.cache.set(key, result);
     return result;
   }
 }

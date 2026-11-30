@@ -49,7 +49,8 @@ export function candidateFromProspect(p: ProspectRow): Candidate {
 
 // ── CSV import (lead-finder output) ─────────────────────────────────────
 
-const COLS: Record<keyof Omit<Candidate, "source" | "prospect" | "prospectId">, string[]> = {
+type CsvField = "businessName" | "tradingName" | "personName" | "categoryHint" | "suburb" | "website" | "instagram" | "email" | "phone" | "abn" | "sourceUrl" | "notes";
+const COLS: Record<CsvField, string[]> = {
   businessName: ["business_name", "business name", "business", "name"],
   tradingName: ["trading_name", "trading name"],
   personName: ["person_name", "owner", "contact_name", "contact"],

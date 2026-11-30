@@ -2,7 +2,7 @@ import type { RunConfig } from "./engine";
 import type { SourceId } from "./types";
 
 // Run limits from the environment, with safe defaults. Every number has a
-// hard ceiling the database also enforces (20261202090000_vendor_discovery).
+// hard ceiling the database also enforces (20261204090000_vendor_discovery).
 
 export const HARD_DAILY_CAP = 100; // vendor_research_previews_guard
 export const HARD_RUN_CAP = 100; // vendor_discovery_runs.business_limit
@@ -28,11 +28,19 @@ export function sourceAvailability(env: Record<string, string | undefined> = pro
     { id: "existing_prospects", label: "Existing prospects", enabled: true, note: "vendor_prospects (read only)" },
     { id: "website", label: "Official websites", enabled: true, note: "robots.txt respected, 2 s per host, 3 pages per business" },
     { id: "csv_import", label: "Research CSV", enabled: true, note: "lead-finder skill output" },
+    { id: "osm", label: "OpenStreetMap (free)", enabled: true, note: "Overpass API, no key; one query per category per run" },
+    {
+      id: "directory",
+      label: "Directory pages (free)",
+      enabled: !!env.DISCOVERY_DIRECTORY_URLS,
+      note: env.DISCOVERY_DIRECTORY_URLS ? "Public directory pages, within robots.txt" : "Off: list pages in DISCOVERY_DIRECTORY_URLS",
+    },
+    { id: "recovery_queue", label: "Recovery queue", enabled: true, note: "Interested prospects from the recovery pack" },
     {
       id: "search_api",
       label: "Search API",
       enabled: !!env.BRAVE_SEARCH_API_KEY,
-      note: env.BRAVE_SEARCH_API_KEY ? "Brave Search API" : "Off: set BRAVE_SEARCH_API_KEY",
+      note: env.BRAVE_SEARCH_API_KEY ? "Brave Search API" : "Off: set BRAVE_SEARCH_API_KEY (US$5 per 1,000 requests, US$5 free credit a month)",
     },
     {
       id: "abn_lookup",

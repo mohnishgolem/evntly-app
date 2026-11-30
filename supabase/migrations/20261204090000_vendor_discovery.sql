@@ -23,6 +23,9 @@
 --        and the draft it became; never when do-not-contact;
 --      * at most 100 previews created per Sydney calendar day (hard cap; the
 --        app's daily limit is lower and configurable).
+-- 1b. vendor_recovery_queue: the recovery pack (interested prospects,
+--    accounts without listings, incomplete listings), imported only after
+--    a dry run and Sai's go-ahead.
 -- 3. vendor_discovery_events: audit log of every run, preview change,
 --    permission record, promotion and rejection.
 -- 4. discovery_find_duplicates(): one database-side check of a candidate
@@ -33,7 +36,7 @@
 -- vendor_listing_drafts. The admin workspace reads and writes through
 -- server actions that require an admin session with MFA first.
 --
--- Rollback: supabase/rollbacks/20261202090000_vendor_discovery.down.sql
+-- Rollback: supabase/rollbacks/20261204090000_vendor_discovery.down.sql
 
 -- Normalisers (immutable, so they can back generated columns and indexes).
 -- Keep in step with src/lib/acquisition/discovery/normalize.ts.
@@ -72,7 +75,7 @@ create table if not exists public.vendor_discovery_runs (
   id uuid primary key default gen_random_uuid(),
   started_by uuid references auth.users (id) on delete set null,
   dry_run boolean not null default true,
-  sources text[] not null default '{}' check (sources <@ array['existing_prospects', 'website', 'search_api', 'abn_lookup', 'csv_import']::text[]),
+  sources text[] not null default '{}' check (sources <@ array['existing_prospects', 'website', 'search_api', 'abn_lookup', 'csv_import', 'osm', 'directory', 'recovery_queue']::text[]),
   config jsonb not null default '{}'::jsonb check (jsonb_typeof(config) = 'object' and pg_column_size(config) <= 16384),
   business_limit integer not null check (business_limit between 1 and 100),
   spend_cap_cents integer not null default 0 check (spend_cap_cents between 0 and 5000),
@@ -86,12 +89,81 @@ create table if not exists public.vendor_discovery_runs (
 );
 create index if not exists vendor_discovery_runs_started_idx on public.vendor_discovery_runs (started_at desc);
 
+-- 1b --------------------------------------------------------------------------
+-- The recovery queue: one deduplicated list of people who already showed
+-- interest (interested prospects, verified accounts without a listing,
+-- approved-but-incomplete listings), seeded from Sai's recovery pack CSV
+-- (outreach/12-recovery-pack-1-dec.csv) by an import with a dry-run mode.
+-- permission_class: A1 = explicit yes to us setting it up (claim-link
+-- eligible once confirmed); A2 = yes to a listing or link, not to a
+-- prepared draft; B = interested only; C = unclear; '-' = not applicable.
+create table if not exists public.vendor_recovery_queue (
+  id uuid primary key default gen_random_uuid(),
+  dedupe_key text not null unique check (dedupe_key ~ '^(prospect|account|listing|name):.{1,200}$'),
+  kind text not null check (kind in ('interested_prospect', 'account_no_listing', 'incomplete_listing')),
+  permission_class text not null check (permission_class in ('A1', 'A2', 'B', 'C', '-')),
+  priority integer not null check (priority between 0 and 10000),
+  prospect_id uuid references public.vendor_prospects (id) on delete set null,
+  business_name text not null check (char_length(btrim(business_name)) between 1 and 200),
+  category text check (category is null or category ~ '^[a-z_]{2,40}$'),
+  suburb text check (suburb is null or char_length(suburb) <= 120),
+  event_types text[] not null default '{}',
+  links text check (links is null or char_length(links) <= 300),
+  section text check (section is null or char_length(section) <= 120),
+  permission_evidence text check (permission_evidence is null or char_length(permission_evidence) <= 1000),
+  flag text check (flag is null or char_length(flag) <= 1000),
+  next_action text check (next_action is null or char_length(next_action) <= 500),
+  earliest_send text check (earliest_send is null or char_length(earliest_send) <= 60),
+  channel text check (channel is null or char_length(channel) <= 200),
+  path text check (path is null or char_length(path) <= 300),
+  owner_email text check (owner_email is null or (char_length(owner_email) <= 254 and owner_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$')),
+  owner_email_source text check (owner_email_source is null or owner_email_source in ('owner_provided', 'published')),
+  owner_words text check (owner_words is null or char_length(owner_words) <= 1000),
+  -- Sai's drafted messages, with [CLAIM LINK] where the link goes.
+  messages text[] not null default '{}' check (cardinality(messages) <= 4),
+  sai_minutes integer check (sai_minutes is null or sai_minutes between 0 and 600),
+  status text not null default 'open' check (status in ('open', 'preview_ready', 'link_ready', 'sent', 'done', 'held')),
+  source_file text check (source_file is null or char_length(source_file) <= 200),
+  imported_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists vendor_recovery_queue_open_idx on public.vendor_recovery_queue (priority) where status not in ('done', 'held');
+
+-- A do-not-contact prospect is held, whatever the import said.
+create or replace function public.vendor_recovery_queue_dnc()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if new.prospect_id is not null and exists (
+    select 1 from public.vendor_prospects p where p.id = new.prospect_id and p.do_not_contact
+  ) then
+    new.status := 'held';
+    new.flag := left('Do not contact. ' || coalesce(new.flag, ''), 1000);
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+revoke all on function public.vendor_recovery_queue_dnc() from public, anon, authenticated;
+drop trigger if exists trg_vendor_recovery_queue_dnc on public.vendor_recovery_queue;
+create trigger trg_vendor_recovery_queue_dnc
+  before insert or update on public.vendor_recovery_queue
+  for each row execute function public.vendor_recovery_queue_dnc();
+
+alter table public.vendor_recovery_queue enable row level security;
+revoke all on public.vendor_recovery_queue from public, anon, authenticated;
+
 -- 2 ---------------------------------------------------------------------------
 create table if not exists public.vendor_research_previews (
   id uuid primary key default gen_random_uuid(),
   run_id uuid references public.vendor_discovery_runs (id) on delete set null,
   prospect_id uuid references public.vendor_prospects (id) on delete set null,
-  source text not null check (source in ('existing_prospects', 'website', 'search_api', 'abn_lookup', 'csv_import')),
+  source text not null check (source in ('existing_prospects', 'website', 'search_api', 'abn_lookup', 'csv_import', 'osm', 'directory', 'recovery_queue')),
+  queue_id uuid references public.vendor_recovery_queue (id) on delete set null,
   business_name text not null check (char_length(btrim(business_name)) between 2 and 160),
   trading_name text check (trading_name is null or char_length(trading_name) <= 160),
   person_name text check (person_name is null or char_length(person_name) <= 120),
@@ -120,6 +192,15 @@ create table if not exists public.vendor_research_previews (
   consent_status text not null default 'none' check (consent_status in ('none', 'documented', 'do_not_contact')),
   permission_evidence text check (permission_evidence is null or char_length(permission_evidence) between 10 and 1000),
   permission_at date,
+  -- Evidence the engine FOUND (e.g. a quoted "yes" in the recovery pack).
+  -- Never permission by itself: an admin confirms it, which copies it into
+  -- permission_evidence and sets consent_status = 'documented'.
+  proposed_permission text check (proposed_permission is null or char_length(proposed_permission) between 10 and 1000),
+  proposed_permission_source text check (proposed_permission_source is null or char_length(proposed_permission_source) <= 200),
+  -- The address the claim is locked to, and where it came from (#109's
+  -- prepare_assisted_draft: a published one needs an admin check).
+  owner_email text check (owner_email is null or (char_length(owner_email) <= 254 and owner_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$')),
+  owner_email_source text check (owner_email_source is null or owner_email_source in ('owner_provided', 'published')),
   status text not null default 'needs_review'
     check (status in ('needs_review', 'approved', 'rejected', 'duplicate', 'promoted')),
   review_note text check (review_note is null or char_length(review_note) <= 500),
@@ -218,6 +299,7 @@ begin
     new.consent_status := 'do_not_contact';
     new.permission_evidence := null;
     new.permission_at := null;
+    new.proposed_permission := null;
   end if;
   return new;
 end;
@@ -233,10 +315,12 @@ create table if not exists public.vendor_discovery_events (
   id bigserial primary key,
   run_id uuid references public.vendor_discovery_runs (id) on delete set null,
   preview_id uuid references public.vendor_research_previews (id) on delete set null,
+  queue_id uuid references public.vendor_recovery_queue (id) on delete set null,
   actor_user_id uuid references auth.users (id) on delete set null,
   action text not null check (action in (
     'run_started', 'run_finished', 'run_stopped', 'preview_created', 'preview_refreshed', 'preview_edited',
-    'approved', 'rejected', 'marked_duplicate', 'permission_recorded', 'promoted', 'invitation_copied', 'preview_viewed'
+    'approved', 'rejected', 'marked_duplicate', 'permission_recorded', 'promoted', 'invitation_copied', 'preview_viewed',
+    'queue_imported', 'queue_updated', 'bulk_promoted'
   )),
   note text check (note is null or char_length(note) <= 500),
   created_at timestamptz not null default now()

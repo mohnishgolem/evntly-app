@@ -8,11 +8,13 @@ import type { ListingDraft } from "@/lib/vendor-journey/draft";
 // claimable draft only through promote.ts, with the owner's permission
 // documented (see consent.ts).
 
-export type SourceId = "existing_prospects" | "website" | "search_api" | "abn_lookup" | "csv_import";
+export type SourceId = "existing_prospects" | "website" | "search_api" | "abn_lookup" | "csv_import" | "osm" | "directory" | "recovery_queue";
 
 export type EvidenceMethod =
   | "prospect_record" // our own vendor_prospects row
   | "csv_import" // researcher's CSV (lead-finder skill output)
+  | "recovery_pack" // Sai's recovery pack (what the owner told us in a thread)
+  | "osm" // OpenStreetMap (© OpenStreetMap contributors, ODbL)
   | "html_title"
   | "html_meta"
   | "json_ld"
@@ -47,6 +49,17 @@ export type Candidate = {
   /** vendor_prospects.id when the candidate is an existing prospect. */
   prospectId?: string | null;
   /** Consent facts from the prospect record, read as evidence only. */
+  /** vendor_recovery_queue.id when it came from the recovery queue. */
+  queueId?: string | null;
+  /** Event types the owner told us (recovery pack), used alongside their site. */
+  eventTypesHint?: string[];
+  /** The address the claim would be locked to, and where it came from. */
+  ownerEmail?: string | null;
+  ownerEmailSource?: "owner_provided" | "published" | null;
+  /** Evidence of an explicit yes to us preparing a draft. An admin confirms it. */
+  proposedPermission?: string | null;
+  /** Sai's drafted messages for this person ([CLAIM LINK] placeholder). */
+  packMessages?: string[];
   prospect?: {
     stage: string;
     consent_basis: string;
@@ -101,6 +114,11 @@ export type ResearchPreview = {
   consent: ConsentStatus;
   /** Why the engine would not prepare this one (outside Sydney, duplicate…). Null = eligible for review. */
   skipReason: string | null;
+  queueId: string | null;
+  proposedPermission: string | null;
+  ownerEmail: string | null;
+  ownerEmailSource: "owner_provided" | "published" | null;
+  packMessages: string[];
   warnings: string[];
   writer: "deterministic" | "llm";
   costCents: number;

@@ -10,6 +10,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import {
   bulkApproveAction,
+  confirmAndPrepareLinksAction,
+  importRecoveryQueueAction,
+  type PreparedLink,
   invitationCopiedAction,
   promotePreviewAction,
   recordPermissionAction,
@@ -41,20 +44,38 @@ function Result({ state }: { state: DiscoveryState }) {
 
 export function DiscoveryRunForm({ dailyLeft, sourcesNote }: { dailyLeft: number; sourcesNote: string }) {
   const [state, action, pending] = useActionState(runDiscoveryAction, null);
-  const [mode, setMode] = useState<"prospects" | "csv">("prospects");
+  const [mode, setMode] = useState<"queue" | "prospects" | "csv" | "auto">("queue");
   return (
     <form action={action} className="space-y-3 rounded-2xl border border-border p-4">
       <fieldset className="flex flex-wrap gap-4 text-sm">
         <legend className="sr-only">What to research</legend>
         <label className="flex items-center gap-2">
+          <input type="radio" name="mode" value="queue" checked={mode === "queue"} onChange={() => setMode("queue")} />
+          Recovery queue (said yes / interested)
+        </label>
+        <label className="flex items-center gap-2">
           <input type="radio" name="mode" value="prospects" checked={mode === "prospects"} onChange={() => setMode("prospects")} />
           Enrich existing prospects
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="mode" value="auto" checked={mode === "auto"} onChange={() => setMode("auto")} />
+          Find new businesses (free sources)
         </label>
         <label className="flex items-center gap-2">
           <input type="radio" name="mode" value="csv" checked={mode === "csv"} onChange={() => setMode("csv")} />
           Discover from a research CSV
         </label>
       </fieldset>
+      {mode === "auto" && (
+        <fieldset className="flex flex-wrap gap-3 text-sm">
+          <legend className="mb-1 text-sm font-medium">Categories (fewest live listings first)</legend>
+          {["celebrant", "florist", "makeup_artist", "cakes_desserts", "event_planner", "decorator", "venue"].map((c) => (
+            <label key={c} className="flex items-center gap-1.5">
+              <input type="checkbox" name="category" value={c} defaultChecked /> {VENDOR_CATEGORIES.find((v) => v.value === c)?.label ?? c}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {mode === "csv" && (
         <div className="space-y-2">
           <Label htmlFor="disc-file">Lead-finder CSV (business_name, category, suburb, website, instagram, email, abn, source_url, notes)</Label>
@@ -275,6 +296,83 @@ export function BulkApprove({ items }: { items: { id: string; label: string }[] 
       </Button>
       <p className="mt-2 text-xs text-muted-foreground">Approving checks the research. It isn&apos;t permission: each still needs the owner&apos;s yes before a claim link.</p>
       <Result state={state} />
+    </div>
+  );
+}
+
+export function RecoveryImportForm() {
+  const [state, action, pending] = useActionState(importRecoveryQueueAction, null);
+  return (
+    <form action={action} className="space-y-3 rounded-2xl border border-border p-4">
+      <div className="space-y-2">
+        <Label htmlFor="rq-file">Recovery pack CSV (e.g. outreach/12-recovery-pack-1-dec.csv)</Label>
+        <Input id="rq-file" name="file" type="file" accept=".csv,text/csv" />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" name="mode" value="check" variant="raised" disabled={pending}>
+          {pending && <Loader2 className="animate-spin" aria-hidden />} Check only
+        </Button>
+        <Button type="submit" name="mode" value="import" disabled={pending}>
+          Import
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Check first: it writes nothing. Import adds or updates queue rows (same person = same row). Nobody is contacted.</p>
+      <Result state={state} />
+    </form>
+  );
+}
+
+export function ConfirmAndPrepare({ items }: { items: { id: string; business: string; evidence: string; email: string | null; flag?: string | null }[] }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirm, setConfirm] = useState(false);
+  const [result, setResult] = useState<(DiscoveryState & { prepared?: PreparedLink[] }) | null>(null);
+  const [pending, start] = useTransition();
+  if (!items.length) return <p className="text-sm text-muted-foreground">No one with a recorded yes is waiting. Record a yes on a preview below, or import the recovery queue.</p>;
+  return (
+    <div className="space-y-3">
+      <ul className="space-y-2">
+        {items.map((i) => (
+          <li key={i.id} className="rounded-2xl border border-border p-3">
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox className="mt-0.5" checked={selected.includes(i.id)} onCheckedChange={(v) => setSelected((s) => (v === true ? [...s, i.id] : s.filter((x) => x !== i.id)))} />
+              <span>
+                <span className="font-semibold">{i.business}</span>
+                <span className="block text-xs text-muted-foreground">Their yes: {i.evidence}</span>
+                <span className="block text-xs text-muted-foreground">{i.email ? `Claim locked to ${i.email}` : "No email: they prove ownership with a code from the business's own account"}</span>
+                {i.flag && <span className="mt-1 block text-xs font-medium text-warning-text">Check first: {i.flag}</span>}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <label className="flex items-start gap-2 text-sm">
+        <Checkbox className="mt-0.5" checked={confirm} onCheckedChange={(v) => setConfirm(v === true)} />
+        I&apos;ve checked each quoted yes: the owner agreed to Evntly preparing a draft for them. (A published email or profile isn&apos;t permission.)
+      </label>
+      <Button type="button" disabled={pending || !selected.length || !confirm} onClick={() => start(async () => setResult(await confirmAndPrepareLinksAction({ ids: selected, confirm })))}>
+        {pending && <Loader2 className="animate-spin" aria-hidden />} Create {selected.length || ""} claim link{selected.length === 1 ? "" : "s"}
+      </Button>
+      <Result state={result} />
+      {!!result?.prepared?.length && (
+        <ul className="space-y-3">
+          {result.prepared.map((p) => (
+            <li key={p.previewId} className="rounded-2xl bg-secondary/60 p-3">
+              <p className="text-sm font-semibold">{p.business}</p>
+              {p.error ? (
+                <p className="text-sm text-destructive-text">{p.error}</p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  <p className="text-xs text-muted-foreground">Claim link (shown once). Send these as separate short messages in the thread where they said yes.</p>
+                  <CopyBox text={p.link!} />
+                  {p.messages.map((m, i) => (
+                    <CopyBox key={i} text={m} />
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

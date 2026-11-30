@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { readMigration, setupDb } from "./supabase-stub";
 
-// 20261202090000_vendor_discovery, offline in PGlite on top of stand-ins for
+// 20261204090000_vendor_discovery, offline in PGlite on top of stand-ins for
 // the prospect and draft tables. Never runs against production.
 const prereqs = `
   alter table auth.users add column email_confirmed_at timestamptz, add column raw_user_meta_data jsonb default '{}'::jsonb;
@@ -24,8 +24,8 @@ const prereqs = `
 `;
 const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sql");
 const claims = readMigration("migrations/20261201090000_claim_ownership_verification.sql");
-const up = readMigration("migrations/20261202090000_vendor_discovery.sql");
-const down = readMigration("rollbacks/20261202090000_vendor_discovery.down.sql");
+const up = readMigration("migrations/20261204090000_vendor_discovery.sql");
+const down = readMigration("rollbacks/20261204090000_vendor_discovery.down.sql");
 
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 const A = "00000000-0000-0000-0000-0000000000a1";
@@ -143,12 +143,41 @@ it("promotes only approved previews with documented permission, never do-not-con
   expect(await err(db.exec(preview("One too many")))).toMatch(/Daily discovery limit/);
 });
 
+it("keeps one recovery-queue row per person, service-role only, and holds do-not-contact", { timeout: 60_000 }, async () => {
+  const { db, as, err } = await setupDb([prereqs, drafts, claims, up]);
+  const p = (await db.query(`insert into public.vendor_prospects (business_name) values ('Glow Bridal') returning id`)).rows[0].id;
+  const q = (await db.query(`insert into public.vendor_recovery_queue (dedupe_key, kind, permission_class, priority, prospect_id, business_name, category, event_types, owner_email, owner_email_source, messages)
+    values ('prospect:${p}', 'interested_prospect', 'A1', 1, '${p}', 'Glow Bridal', 'makeup_artist', '{Wedding}', 'info@glow.example', 'published', '{"Hi","Here it is: [CLAIM LINK]"}') returning id, status`)).rows[0];
+  expect(q.status).toBe("open");
+  expect(await err(db.exec(`insert into public.vendor_recovery_queue (dedupe_key, kind, permission_class, priority, business_name) values ('prospect:${p}', 'interested_prospect', 'B', 2, 'Glow again')`))).toMatch(/unique|duplicate/);
+  expect(await err(db.exec(`insert into public.vendor_recovery_queue (dedupe_key, kind, permission_class, priority, business_name) values ('whatever', 'interested_prospect', 'B', 2, 'x')`))).toMatch(/check/);
+  expect(await err(db.exec(`insert into public.vendor_recovery_queue (dedupe_key, kind, permission_class, priority, business_name) values ('name:x', 'interested_prospect', 'Z', 2, 'x')`))).toMatch(/check/);
+  expect(await as(ADMIN, () => err(db.query("select * from public.vendor_recovery_queue")))).toMatch(/permission denied/);
+  expect(await as("anon", () => err(db.query("select * from public.vendor_recovery_queue")))).toMatch(/permission denied/);
+
+  // A preview can carry PROPOSED permission without being promotable.
+  const pv = (await db.query(preview("Glow Bridal", { prospect_id: `'${p}'`, queue_id: `'${q.id}'`, proposed_permission: `'IG 25 Nov: yes, would love that'`, owner_email: `'info@glow.example'`, owner_email_source: `'published'` }))).rows[0].id;
+  await db.exec(`update public.vendor_research_previews set status = 'approved' where id = '${pv}'`);
+  expect(await err(db.exec(`update public.vendor_research_previews set status = 'promoted', promoted_at = now() where id = '${pv}'`))).toMatch(/promotion_gate/);
+  expect(await err(db.exec(`update public.vendor_research_previews set owner_email_source = 'guessed' where id = '${pv}'`))).toMatch(/check/);
+
+  // They ask not to be contacted: the queue row is held and the proposal cleared.
+  await db.exec(`update public.vendor_prospects set do_not_contact = true where id = '${p}'`);
+  await db.exec(`update public.vendor_recovery_queue set next_action = 'x' where id = '${q.id}'`);
+  await db.exec(`update public.vendor_research_previews set consent_status = 'none' where id = '${pv}'`);
+  expect((await db.query(`select status, flag from public.vendor_recovery_queue where id = '${q.id}'`)).rows[0]).toMatchObject({ status: "held", flag: expect.stringMatching(/^Do not contact/) });
+  expect((await db.query(`select consent_status, proposed_permission from public.vendor_research_previews where id = '${pv}'`)).rows[0]).toEqual({ consent_status: "do_not_contact", proposed_permission: null });
+  // Audit rows can point at a queue row.
+  await db.exec(`insert into public.vendor_discovery_events (queue_id, action) values ('${q.id}', 'queue_imported')`);
+});
+
 it("rolls back cleanly and leaves prospects, drafts and listings alone", { timeout: 60_000 }, async () => {
   const { db, err } = await setupDb([prereqs, drafts, claims, up]);
   await db.exec(`insert into public.vendor_prospects (business_name) values ('Keep Me')`);
   await db.exec(preview("Gone"));
   await db.exec(down);
   expect(await err(db.query("select * from public.vendor_research_previews"))).toMatch(/does not exist/);
+  expect(await err(db.query("select * from public.vendor_recovery_queue"))).toMatch(/does not exist/);
   expect(await err(db.query("select public.discovery_norm_name('x')"))).toMatch(/does not exist/);
   // The shared Instagram normaliser from the claim migration stays.
   expect((await db.query("select public.normalize_instagram('@Keep.Me') h")).rows[0].h).toBe("keep.me");
