@@ -11,6 +11,7 @@ import { foundingCampaignFromCookie, foundingSourceFromCookie, recordFunnelEvent
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
+import { claimSaveBeforeAbn } from "@/lib/vendor-journey/paths";
 import { assistListing } from "@/lib/vendor-journey/assist";
 import { isValidAbn } from "@/lib/abn";
 import { businessEmailVerifyEnabled, EMAIL_CODE_PATTERN, hashEmailCode, maskEmail, newEmailCode } from "@/lib/vendor-journey/business-email";
@@ -197,7 +198,9 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
   if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
 
   // Check what we can BEFORE claiming, so a typo doesn't hold the claim.
-  if (!isValidAbn(parsed.data.abn)) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
+  // (Workstream B: an empty ABN is allowed when it's deferred to the finish page.)
+  const abnDeferred = claimSaveBeforeAbn() && !parsed.data.abn.replace(/\s/g, "");
+  if (!abnDeferred && !isValidAbn(parsed.data.abn)) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
   if (parsed.data.acceptedVendorAgreement !== true) return { error: "Please agree to the Vendor Service Agreement to save your listing." };
 
   // 1. Claim it in the database (reserve_listing_draft, migration
@@ -253,7 +256,8 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
       gstRegistered: parsed.data.gstRegistered,
       socialLink: socialLink(draft),
     },
-    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement }
+    // Workstream B: the ABN can wait for the finish page (DB-gated on submit/approval).
+    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement, deferAbn: claimSaveBeforeAbn() }
   );
   if ("error" in result) return { error: result.error };
   if ("existing" in result) redirect("/vendor-dashboard");
