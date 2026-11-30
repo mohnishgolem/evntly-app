@@ -1,0 +1,154 @@
+import { expect, it } from "vitest";
+import { readMigration, setupDb } from "./supabase-stub";
+
+// 20261202090000_vendor_discovery, offline in PGlite on top of stand-ins for
+// the prospect and draft tables. Never runs against production.
+const prereqs = `
+  alter table auth.users add column email_confirmed_at timestamptz, add column raw_user_meta_data jsonb default '{}'::jsonb;
+  alter table public.service_providers add column abn text, add column social_link text, add column owner_email text, add column contact_name text;
+  create table public.page_views (id bigserial primary key, created_at timestamptz default now(), kind text, visitor_id text, user_id uuid,
+    constraint page_views_kind_check check (kind in ('home')));
+  create table public.funnel_events (id bigserial primary key, created_at timestamptz default now(), event text, visitor_id text,
+    constraint funnel_events_event_check check (event in ('claim_click')));
+  create table public.beta_applications (id uuid primary key default gen_random_uuid(), user_id text, campaign text);
+  create table public.portfolio_items (id bigserial primary key, provider_id text);
+  create table public.vendor_packages (id bigserial primary key, provider_id text, active boolean default true);
+  create table public.quote_requests (id text primary key default gen_random_uuid()::text, vendor_id text, client_user_id uuid);
+  create table public.vendor_waitlist (id uuid primary key default gen_random_uuid(), email text, email_normalized text generated always as (lower(btrim(email))) stored,
+    first_name text, business_name text, instagram text);
+  create table public.vendor_prospects (id uuid primary key default gen_random_uuid(), business_name text not null, website text, instagram text,
+    email text, email_normalized text generated always as (lower(btrim(email))) stored, do_not_contact boolean not null default false);
+  create schema cron;
+  create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ select 1::bigint $$;
+  create function cron.unschedule(n text) returns boolean language sql as $$ select true $$;
+`;
+const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sql");
+const claims = readMigration("migrations/20261201090000_claim_ownership_verification.sql");
+const up = readMigration("migrations/20261202090000_vendor_discovery.sql");
+const down = readMigration("rollbacks/20261202090000_vendor_discovery.down.sql");
+
+const ADMIN = "00000000-0000-0000-0000-00000000000a";
+const A = "00000000-0000-0000-0000-0000000000a1";
+
+const preview = (name: string, extra: Record<string, string> = {}) => {
+  const cols = ["source", "business_name", ...Object.keys(extra)];
+  const vals = ["'website'", `'${name.replace(/'/g, "''")}'`, ...Object.values(extra)];
+  return `insert into public.vendor_research_previews (${cols.join(", ")}) values (${vals.join(", ")}) returning id`;
+};
+
+it("keeps previews service-role only, with database duplicate protection on every identity", { timeout: 60_000 }, async () => {
+  const { db, as, err } = await setupDb([prereqs, drafts, claims, up]);
+
+  // Normalisers match the app's (src/lib/acquisition/discovery/normalize.ts).
+  const n = (await db.query(`select public.discovery_norm_name('The Petal & Stem Co. Pty Ltd') a, public.discovery_norm_domain('https://WWW.PetalStem.com.au/about?x') b,
+    public.discovery_norm_instagram('https://instagram.com/Petal.Stem/') c, public.discovery_norm_instagram('not a handle!') d`)).rows[0];
+  expect(n).toEqual({ a: "petal and stem", b: "petalstem.com.au", c: "petal.stem", d: null });
+
+  await db.exec(preview("Petal & Stem", { website: "'https://petalstem.com.au'", instagram: "'@petal.stem'", abn: "'51824753556'" }));
+
+  // Nobody but the service role can read or write.
+  for (const sql of ["select * from public.vendor_research_previews", "select * from public.vendor_discovery_runs", "select * from public.vendor_discovery_events"]) {
+    expect(await as(ADMIN, () => err(db.query(sql)))).toMatch(/permission denied/);
+    expect(await as("anon", () => err(db.query(sql)))).toMatch(/permission denied/);
+  }
+  expect(await as(ADMIN, () => err(db.query("select * from public.discovery_find_duplicates('x')")))).toMatch(/permission denied/);
+
+  // The same business can't get a second live preview by any identity.
+  expect(await err(db.exec(preview("PETAL AND STEM pty ltd")))).toMatch(/vendor_research_previews_name_uq/);
+  expect(await err(db.exec(preview("Other name", { website: "'http://www.petalstem.com.au/contact'" })))).toMatch(/domain_uq/);
+  expect(await err(db.exec(preview("Other name 2", { instagram: "'instagram.com/Petal.Stem'" })))).toMatch(/instagram_uq/);
+  expect(await err(db.exec(preview("Other name 3", { abn: "'51824753556'" })))).toMatch(/abn_uq/);
+  expect(await err(db.exec(preview("Bad ABN", { abn: "'1234'" })))).toMatch(/check/);
+  expect(await err(db.exec(preview("Bad category", { category: "'Florist!'" })))).toMatch(/check/);
+
+  // A rejected preview steps aside so the business can be found again.
+  await db.exec(`update public.vendor_research_previews set status = 'rejected' where business_name = 'Petal & Stem'`);
+  await db.exec(preview("Petal & Stem", { website: "'petalstem.com.au'" }));
+});
+
+it("finds duplicates across prospects, previews, listings, drafts, waitlist and accounts", { timeout: 60_000 }, async () => {
+  const { db } = await setupDb([prereqs, drafts, claims, up]);
+  await db.exec(`update auth.users set raw_user_meta_data = '{"full_name":"Jess Nguyen"}' where id = '${A}'`);
+  await db.exec(`insert into public.vendor_prospects (business_name, website, instagram, email) values ('Bloom Room', 'bloomroom.com.au', '@bloomroom', 'hi@bloomroom.com.au')`);
+  await db.exec(`insert into public.service_providers (owner_user_id, name, abn, social_link, contact_name) values ('${A}', 'Glow Makeup Studio', '51824753556', 'https://instagram.com/glowmakeup', 'Jess Nguyen')`);
+  await db.exec(`insert into public.service_providers (name, is_demo) values ('Sample Florist', true)`);
+  await db.exec(`insert into public.vendor_waitlist (email, business_name, instagram) values ('cake@sweet.com.au', 'Sweet Layers', 'sweetlayers')`);
+  await db.exec(`insert into public.vendor_listing_drafts (token_hash, data) values ('${"9".repeat(64)}', '{"businessName":"Vow & Verse Celebrancy","instagram":"@vowverse"}')`);
+
+  const dupes = async (args: string) =>
+    (await db.query(`select kind, matched_on, strength from public.discovery_find_duplicates(${args}) order by 1, 2`)).rows;
+
+  expect(await dupes(`'The Bloom Room', 'https://www.bloomroom.com.au/'`)).toEqual([
+    { kind: "prospect", matched_on: "business_name", strength: "name" },
+    { kind: "prospect", matched_on: "website_domain", strength: "identity" },
+  ]);
+  expect(await dupes(`'Different', null, null, '51 824 753 556'`)).toEqual([{ kind: "listing", matched_on: "abn", strength: "identity" }]);
+  expect(await dupes(`'Different', null, 'glowmakeup'`)).toEqual([{ kind: "listing", matched_on: "website_or_instagram", strength: "identity" }]);
+  expect(await dupes(`'Different', null, null, null, null, 'jess nguyen'`)).toEqual([
+    { kind: "account", matched_on: "person_name", strength: "person" },
+    { kind: "listing", matched_on: "person_name", strength: "person" },
+  ]);
+  expect(await dupes(`'Sample Florist'`)).toEqual([]); // demo listings don't count
+  // An account whose email is on the business's own domain.
+  await db.exec(`update auth.users set email = 'bookings@petalhm.com' where id = '${A}'; update public.users set email = 'bookings@petalhm.com' where id = '${A}'`);
+  expect(await dupes(`'Some Other Name', 'https://petalhm.com'`)).toEqual([{ kind: "account", matched_on: "email_domain", strength: "identity" }]);
+  expect(await dupes(`'Sweet Layers Cakes', null, '@SweetLayers', null, 'CAKE@sweet.com.au'`)).toEqual([
+    { kind: "waitlist", matched_on: "email", strength: "identity" },
+    { kind: "waitlist", matched_on: "instagram", strength: "identity" },
+  ]);
+  expect(await dupes(`'Vow and Verse Celebrancy'`)).toEqual([{ kind: "draft", matched_on: "business_name", strength: "name" }]);
+});
+
+it("promotes only approved previews with documented permission, never do-not-contact, and caps the day", { timeout: 60_000 }, async () => {
+  const { db, err } = await setupDb([prereqs, drafts, claims, up]);
+  const id = (await db.query(preview("Lumen Celebrant"))).rows[0].id;
+
+  // Not straight from review, not without permission.
+  expect(await err(db.exec(`update public.vendor_research_previews set status = 'promoted', promoted_at = now() where id = '${id}'`))).toMatch(
+    /promotion_gate|Approve the preview/
+  );
+  await db.exec(`update public.vendor_research_previews set status = 'approved' where id = '${id}'`);
+  expect(await err(db.exec(`update public.vendor_research_previews set status = 'promoted', promoted_at = now() where id = '${id}'`))).toMatch(/promotion_gate/);
+  expect(await err(db.exec(`update public.vendor_research_previews set consent_status = 'documented' where id = '${id}'`))).toMatch(/permission_documented/);
+  expect(await err(db.exec(`update public.vendor_research_previews set consent_status = 'documented', permission_evidence = 'yes', permission_at = current_date where id = '${id}'`))).toMatch(
+    /check/
+  );
+  await db.exec(`update public.vendor_research_previews set consent_status = 'documented', permission_evidence = 'IG DM 29 Nov: yes, please prepare it', permission_at = current_date where id = '${id}'`);
+  const draft = (await db.query(`insert into public.vendor_listing_drafts (token_hash, origin, created_by, permission_note, permission_at)
+    values ('${"a".repeat(64)}', 'assisted', '${ADMIN}', 'IG DM 29 Nov: yes, please prepare it', now()) returning id`)).rows[0].id;
+  await db.exec(`update public.vendor_research_previews set status = 'promoted', promoted_at = now(), promoted_draft_id = '${draft}' where id = '${id}'`);
+  // Frozen once promoted.
+  expect(await err(db.exec(`update public.vendor_research_previews set data = '{"bio":"x"}' where id = '${id}'`))).toMatch(/promoted/);
+  await db.exec(`update public.vendor_research_previews set preview_viewed_at = now() where id = '${id}'`);
+  // Can't be inserted already promoted.
+  expect(await err(db.exec(preview("Sneaky", { status: "'promoted'", consent_status: "'documented'", permission_evidence: "'said yes on the phone'", permission_at: "current_date", promoted_at: "now()" })))).toMatch(
+    /after review/
+  );
+
+  // A do-not-contact prospect's preview is do-not-contact whatever the engine says.
+  const p = (await db.query(`insert into public.vendor_prospects (business_name, do_not_contact) values ('Said No Florals', true) returning id`)).rows[0].id;
+  const q = (await db.query(preview("Said No Florals", { prospect_id: `'${p}'`, consent_status: "'documented'", permission_evidence: "'claims to have permission'", permission_at: "current_date" }))).rows[0].id;
+  expect((await db.query(`select consent_status, permission_evidence from public.vendor_research_previews where id = '${q}'`)).rows[0]).toEqual({
+    consent_status: "do_not_contact",
+    permission_evidence: null,
+  });
+  await db.exec(`update public.vendor_research_previews set status = 'approved' where id = '${q}'`);
+  expect(await err(db.exec(`update public.vendor_research_previews set status = 'promoted', promoted_at = now() where id = '${q}'`))).toMatch(/promotion_gate|Do-not-contact/);
+
+  // Runs can't record spend above their cap; the day is capped at 100 previews.
+  expect(await err(db.exec(`insert into public.vendor_discovery_runs (business_limit, spend_cap_cents, cost_cents) values (10, 50, 51)`))).toMatch(/within_cap/);
+  expect(await err(db.exec(`insert into public.vendor_discovery_runs (business_limit) values (500)`))).toMatch(/check/);
+  await db.exec(`insert into public.vendor_research_previews (source, business_name) select 'csv_import', 'Bulk ' || g from generate_series(1, 98) g`);
+  expect(await err(db.exec(preview("One too many")))).toMatch(/Daily discovery limit/);
+});
+
+it("rolls back cleanly and leaves prospects, drafts and listings alone", { timeout: 60_000 }, async () => {
+  const { db, err } = await setupDb([prereqs, drafts, claims, up]);
+  await db.exec(`insert into public.vendor_prospects (business_name) values ('Keep Me')`);
+  await db.exec(preview("Gone"));
+  await db.exec(down);
+  expect(await err(db.query("select * from public.vendor_research_previews"))).toMatch(/does not exist/);
+  expect(await err(db.query("select public.discovery_norm_name('x')"))).toMatch(/does not exist/);
+  expect((await db.query("select count(*)::int n from public.vendor_prospects")).rows[0].n).toBe(1);
+  await db.exec(up);
+});

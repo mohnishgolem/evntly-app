@@ -1,0 +1,280 @@
+"use client";
+
+import { useActionState, useState, useTransition } from "react";
+import { Check, Copy, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
+import {
+  bulkApproveAction,
+  invitationCopiedAction,
+  promotePreviewAction,
+  recordPermissionAction,
+  reviewPreviewAction,
+  runDiscoveryAction,
+  updatePreviewAction,
+  type DiscoveryState,
+} from "@/lib/actions/admin-discovery";
+import type { ListingDraft } from "@/lib/vendor-journey/draft";
+
+// Client pieces of Admin → Vendor Acquisition. Every action re-checks the
+// admin session (MFA) on the server; nothing here sends a message.
+
+function Result({ state }: { state: DiscoveryState }) {
+  if (!state) return null;
+  return (
+    <div role="status" className={`mt-3 rounded-2xl p-3 text-sm ${state.error ? "bg-destructive/10 text-destructive-text" : "bg-secondary"}`}>
+      <p className="font-medium">{state.error ?? state.message ?? "Done."}</p>
+      {!!state.details?.length && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
+          {state.details.slice(0, 30).map((d, i) => (
+            <li key={i}>{d}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function DiscoveryRunForm({ dailyLeft, sourcesNote }: { dailyLeft: number; sourcesNote: string }) {
+  const [state, action, pending] = useActionState(runDiscoveryAction, null);
+  const [mode, setMode] = useState<"prospects" | "csv">("prospects");
+  return (
+    <form action={action} className="space-y-3 rounded-2xl border border-border p-4">
+      <fieldset className="flex flex-wrap gap-4 text-sm">
+        <legend className="sr-only">What to research</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="mode" value="prospects" checked={mode === "prospects"} onChange={() => setMode("prospects")} />
+          Enrich existing prospects
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="mode" value="csv" checked={mode === "csv"} onChange={() => setMode("csv")} />
+          Discover from a research CSV
+        </label>
+      </fieldset>
+      {mode === "csv" && (
+        <div className="space-y-2">
+          <Label htmlFor="disc-file">Lead-finder CSV (business_name, category, suburb, website, instagram, email, abn, source_url, notes)</Label>
+          <Input id="disc-file" name="file" type="file" accept=".csv,text/csv" />
+          <Textarea name="csv" rows={3} placeholder="…or paste the rows here" />
+        </div>
+      )}
+      <div className="flex flex-wrap items-end gap-4">
+        <div>
+          <Label htmlFor="disc-limit">Businesses this run</Label>
+          <Input id="disc-limit" name="limit" type="number" min={1} max={Math.max(1, dailyLeft)} defaultValue={Math.min(10, Math.max(1, dailyLeft))} className="mt-1 w-28" />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="dryRun" defaultChecked /> Check only (save nothing)
+        </label>
+        <Button type="submit" disabled={pending || dailyLeft <= 0}>
+          {pending && <Loader2 className="animate-spin" aria-hidden />} Run
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {dailyLeft} left today. {sourcesNote} Websites are read politely (robots.txt, 2 s between pages per site). Nobody is contacted.
+      </p>
+      <Result state={state} />
+    </form>
+  );
+}
+
+const categories = VENDOR_CATEGORIES.filter((c) => LAUNCH_CATEGORIES.includes(c.value));
+
+export function PreviewEditor({ id, draft }: { id: string; draft: ListingDraft }) {
+  const [d, setD] = useState(draft);
+  const [state, setState] = useState<DiscoveryState>(null);
+  const [pending, start] = useTransition();
+  return (
+    <details className="mt-3 rounded-xl border border-border/70 p-3">
+      <summary className="cursor-pointer text-sm font-medium">Edit preview</summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor={`n-${id}`}>Business name</Label>
+          <Input id={`n-${id}`} value={d.businessName} onChange={(e) => setD({ ...d, businessName: e.target.value })} className="mt-1" />
+        </div>
+        <div>
+          <Label htmlFor={`c-${id}`}>Category</Label>
+          <select id={`c-${id}`} value={d.serviceType} onChange={(e) => setD({ ...d, serviceType: e.target.value })} className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-2 text-sm">
+            <option value="">Choose…</option>
+            {categories.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <Label htmlFor={`l-${id}`}>Based in</Label>
+          <Input id={`l-${id}`} value={d.city} onChange={(e) => setD({ ...d, city: e.target.value })} className="mt-1" />
+        </div>
+        <fieldset>
+          <legend className="text-sm font-medium">Events</legend>
+          <div className="mt-1 flex flex-wrap gap-3">
+            {EVENT_TYPES.map((t) => (
+              <label key={t} className="flex items-center gap-1.5 text-sm">
+                <Checkbox
+                  checked={d.eventTypes.includes(t)}
+                  onCheckedChange={(v) => setD({ ...d, eventTypes: v === true ? [...d.eventTypes, t] : d.eventTypes.filter((x) => x !== t) })}
+                />
+                {t}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="sm:col-span-2">
+          <Label htmlFor={`b-${id}`}>About (only what their own pages say; no prices, awards or years)</Label>
+          <Textarea id={`b-${id}`} rows={4} value={d.bio} onChange={(e) => setD({ ...d, bio: e.target.value })} className="mt-1" />
+        </div>
+      </div>
+      <Button type="button" variant="raised" className="mt-3" disabled={pending} onClick={() => start(async () => setState(await updatePreviewAction(id, d)))}>
+        Save changes
+      </Button>
+      <Result state={state} />
+    </details>
+  );
+}
+
+export function ReviewButtons({ id, status }: { id: string; status: string }) {
+  const [state, setState] = useState<DiscoveryState>(null);
+  const [pending, start] = useTransition();
+  const [note, setNote] = useState("");
+  const act = (decision: string) => start(async () => setState(await reviewPreviewAction({ id, decision, note })));
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {status !== "approved" && (
+          <Button type="button" size="sm" disabled={pending} onClick={() => act("approved")}>
+            Approve preview
+          </Button>
+        )}
+        <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => act("duplicate")}>
+          Duplicate
+        </Button>
+        <Button type="button" size="sm" variant="destructive" disabled={pending} onClick={() => act("rejected")}>
+          Reject
+        </Button>
+        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="h-7 max-w-56 text-xs" aria-label="Review note" />
+      </div>
+      <Result state={state} />
+    </div>
+  );
+}
+
+export function PermissionForm({ id }: { id: string }) {
+  const [evidence, setEvidence] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [confirm, setConfirm] = useState(false);
+  const [state, setState] = useState<DiscoveryState>(null);
+  const [pending, start] = useTransition();
+  return (
+    <details className="mt-3 rounded-xl border border-border/70 p-3">
+      <summary className="cursor-pointer text-sm font-medium">Record the owner&apos;s permission</summary>
+      <div className="mt-3 space-y-2">
+        <Textarea rows={2} value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Who said yes, how and when, e.g. 'IG DM from @studio, 29 Nov: yes, happy for you to set it up'" aria-label="Permission evidence" />
+        <div className="flex flex-wrap items-center gap-3">
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" aria-label="Date they said yes" />
+          <label className="flex items-start gap-2 text-xs">
+            <Checkbox checked={confirm} onCheckedChange={(v) => setConfirm(v === true)} className="mt-0.5" />
+            The owner said yes to us preparing a draft. A published email or profile is not permission.
+          </label>
+        </div>
+        <Button type="button" size="sm" variant="raised" disabled={pending} onClick={() => start(async () => setState(await recordPermissionAction({ id, evidence, date, confirm })))}>
+          Save permission
+        </Button>
+      </div>
+      <Result state={state} />
+    </details>
+  );
+}
+
+function CopyBox({ text, onCopy }: { text: string; onCopy?: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-start gap-2">
+      <p className="flex-1 whitespace-pre-wrap rounded-xl bg-secondary p-2 text-sm">{text}</p>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Copy message"
+        onClick={async () => {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          onCopy?.();
+        }}
+      >
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      </Button>
+    </div>
+  );
+}
+
+export function InvitationDraftView({ id, stage, messages }: { id: string; stage: string; messages: string[] }) {
+  return (
+    <details className="mt-3 rounded-xl border border-border/70 p-3">
+      <summary className="cursor-pointer text-sm font-medium">{stage === "send_claim_link" ? "Message with the claim link" : "Ask first (no link)"}: draft to copy</summary>
+      <p className="mt-2 text-xs text-muted-foreground">Send these yourself as separate short messages, in the thread where you know them. Nothing is sent from here.</p>
+      <div className="mt-2 space-y-2">
+        {messages.map((m, i) => (
+          <CopyBox key={i} text={m} onCopy={i === 0 ? () => void invitationCopiedAction(id, stage) : undefined} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+export function PromoteForm({ id }: { id: string }) {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<DiscoveryState>(null);
+  const [pending, start] = useTransition();
+  if (state?.link) {
+    return (
+      <div role="status" className="mt-3 rounded-2xl bg-secondary p-4">
+        <p className="text-sm font-semibold">Claim link (shown once: copy it now)</p>
+        <CopyBox text={state.link} />
+        <p className="mt-2 text-xs text-muted-foreground">
+          Prepared through Vendor Drafts. Send it yourself. Without an owner email, they prove ownership with a code from the business&apos;s own account before the listing can be approved.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Owner's email, only if they gave it to you" className="h-8 max-w-72 text-sm" aria-label="Owner email (optional)" />
+      <Button type="button" size="sm" disabled={pending} onClick={() => start(async () => setState(await promotePreviewAction({ id, ownerEmail: email })))}>
+        {pending && <Loader2 className="animate-spin" aria-hidden />} Create claim link
+      </Button>
+      <Result state={state} />
+    </div>
+  );
+}
+
+export function BulkApprove({ items }: { items: { id: string; label: string }[] }) {
+  const [selected, setSelected] = useState<string[]>(items.map((i) => i.id));
+  const [state, setState] = useState<DiscoveryState>(null);
+  const [pending, start] = useTransition();
+  if (!items.length) return <p className="text-sm text-muted-foreground">No previews pass every automatic check right now.</p>;
+  return (
+    <div className="rounded-2xl border border-border p-4">
+      <ul className="grid gap-1 sm:grid-cols-2">
+        {items.map((i) => (
+          <li key={i.id}>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={selected.includes(i.id)} onCheckedChange={(v) => setSelected((s) => (v === true ? [...s, i.id] : s.filter((x) => x !== i.id)))} />
+              {i.label}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <Button type="button" size="sm" className="mt-3" disabled={pending || !selected.length} onClick={() => start(async () => setState(await bulkApproveAction(selected)))}>
+        Approve {selected.length} previews
+      </Button>
+      <p className="mt-2 text-xs text-muted-foreground">Approving checks the research. It isn&apos;t permission: each still needs the owner&apos;s yes before a claim link.</p>
+      <Result state={state} />
+    </div>
+  );
+}
