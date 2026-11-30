@@ -130,3 +130,16 @@ it("works on the original submit too (no B4), and rollback restores 3 photos for
   expect(await err(db.query(`select public.min_photos_for('dj')`))).toMatch(/does not exist/);
   expect(await err(db.query(`select public.description_min_for('dj')`))).toMatch(/does not exist/);
 });
+
+it("release_readiness(): plain true/false per migration, callable by anon (deploy gate)", { timeout: 60_000 }, async () => {
+  const { db, as, err } = await setupDb([prereqsB4, pre, drafts, quote, up]);
+  const r = (await db.query(`select public.release_readiness() as r`)).rows[0].r as Record<string, boolean>;
+  expect(Object.keys(r)).toHaveLength(7);
+  expect(r["20261206090000_quote_profile"]).toBe(true);
+  expect(r["20261207090000_category_photo_minimum"]).toBe(true);
+  expect(r["20261201100000_claim_ownership_verification"]).toBe(false); // not loaded in this test database
+  for (const v of Object.values(r)) expect(typeof v).toBe("boolean");
+  expect(await as("anon", async () => typeof (await db.query(`select public.release_readiness() as r`)).rows[0].r)).toBe("object");
+  await db.exec(down);
+  expect(await err(db.query(`select public.release_readiness()`))).toMatch(/does not exist/);
+});

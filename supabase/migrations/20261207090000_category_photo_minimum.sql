@@ -110,3 +110,45 @@ begin
   end if;
 end;
 $patch$;
+
+-- ── Release readiness (deploy gate) ─────────────────────────────────────────
+-- Which of the vendor-acquisition release's 7 migrations are installed, as
+-- plain true/false values (no data). The production build calls it
+-- (scripts/release/check-db-ready.mjs) and fails if any is false, so Vercel
+-- keeps serving the previous deployment instead of an app whose database
+-- changes aren't there yet. Each check names an object only that migration
+-- (in its final, hardened form) creates.
+create or replace function public.release_readiness()
+returns jsonb
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select jsonb_build_object(
+    '20261201100000_claim_ownership_verification',
+      to_regprocedure('public.admin_ownership_action(uuid, uuid, text, text, text)') is not null
+      and exists (select 1 from pg_catalog.pg_trigger where tgname = 'trg_service_providers_claim_ownership_gate' and not tgisinternal),
+    '20261202090000_claim_funnel_events',
+      exists (select 1 from pg_catalog.pg_trigger where tgname = 'vendor_listing_drafts_ownership_verified_funnel' and not tgisinternal)
+      and exists (select 1 from pg_catalog.pg_constraint where conname = 'funnel_events_event_check'
+                  and pg_catalog.pg_get_constraintdef(oid) like '%claim_link_opened%'),
+    '20261203090000_listing_submit_requirements',
+      to_regprocedure('public.listing_submit_blockers(text)') is not null
+      and exists (select 1 from pg_catalog.pg_trigger where tgname = 'trg_service_providers_paperwork_gate' and not tgisinternal),
+    '20261204090000_vendor_discovery',
+      to_regclass('public.vendor_research_previews') is not null and to_regclass('public.vendor_recovery_queue') is not null,
+    '20261205090000_business_email_verification',
+      to_regclass('public.shared_email_domains') is not null
+      and exists (select 1 from pg_catalog.pg_proc where proname = 'verify_business_email_code' and pronamespace = 'public'::regnamespace),
+    '20261206090000_quote_profile',
+      to_regclass('public.service_provider_quote_ranges') is not null
+      and exists (select 1 from pg_catalog.pg_attribute where attrelid = 'public.service_providers'::regclass and attname = 'price_display' and not attisdropped),
+    '20261207090000_category_photo_minimum',
+      to_regprocedure('public.description_min_for(text)') is not null
+      and exists (select 1 from pg_catalog.pg_proc where proname = 'listing_completion' and pronamespace = 'public'::regnamespace
+                  and 'description_min' = any (proargnames))
+  );
+$$;
+revoke all on function public.release_readiness() from public;
+grant execute on function public.release_readiness() to anon, authenticated, service_role;

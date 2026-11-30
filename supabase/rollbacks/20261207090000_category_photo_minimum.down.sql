@@ -51,6 +51,7 @@ as $$
 $$;
 revoke all on function public.listing_completion(text) from public, anon, authenticated;
 
+drop function if exists public.release_readiness();
 drop function if exists public.description_min_for(text);
 drop function if exists public.description_required(text);
 drop function if exists public.min_photos_for(text);
