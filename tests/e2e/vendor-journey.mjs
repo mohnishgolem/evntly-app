@@ -15,6 +15,10 @@ const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebK
 
 const b = await chromium.launch({ channel: "chrome" });
 const errors = [];
+// React's development-only Server Component performance track sometimes
+// throws this after a server-side redirect (performance.measure is only
+// called by react-*-development builds, never in production). Not ours.
+const DEV_ONLY = /Failed to execute 'measure' on 'Performance': .* cannot have a negative time stamp/;
 async function device({ width = 390, height = 844, signedIn = false } = {}) {
   const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 700, hasTouch: width < 700, userAgent: IPHONE });
   await ctx.route("**/*", (r) => (ALLOWED.test(r.request().url()) ? r.continue() : r.abort()));
@@ -28,7 +32,7 @@ async function device({ width = 390, height = 844, signedIn = false } = {}) {
     await ctx.addCookies([{ name: "sb-127-auth-token", value: "base64-" + Buffer.from(JSON.stringify(session)).toString("base64url"), domain: "localhost", path: "/" }]);
   }
   const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(e.message.slice(0, 160)));
+  p.on("pageerror", (e) => !DEV_ONLY.test(e.message) && errors.push(e.message.slice(0, 160)));
   return { ctx, p };
 }
 const shot = (p, name, full = false) => p.screenshot({ path: `${out}/${name}.png`, fullPage: full });
@@ -70,20 +74,22 @@ async function timeClaim(profile) {
   await ctx.route("**/*", (r) => (ALLOWED.test(r.request().url()) ? r.continue() : r.abort()));
   await ctx.addInitScript(() => { document.cookie = "evntly_ad_consent=denied; path=/"; document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = "nextjs-portal{display:none!important}"; document.head.appendChild(st); }); });
   const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(`${profile.name}: ${e.message.slice(0, 160)}`));
+  p.on("pageerror", (e) => !DEV_ONLY.test(e.message) && errors.push(`${profile.name}: ${e.message.slice(0, 160)}`));
   const email = `qa-${profile.name}-${Date.now()}@example.test`;
   const tag = `${profile.name}-${Date.now().toString(36)}`;
   const token = await seedPrepared(tag);
   const marks = {};
   const t0 = performance.now();
-  const mark = (k) => (marks[k] = Math.round(performance.now() - t0));
+  let paused = 0; // test-only waits and screenshots, not the product's time
+  const mark = (k) => (marks[k] = Math.round(performance.now() - t0 - paused));
+  const snap = async (name, full) => { const t = performance.now(); await shot(p, name, full); paused += performance.now() - t; };
   let taps = 0, typed = 0, screens = 1;
   const tap = async (loc) => { taps++; await loc.click(); };
   const type = async (loc, text) => { typed += text.length; await loc.fill(text); };
 
   await p.goto(`${BASE}/become-a-vendor/claim/${token}`, { waitUntil: "load" });
   mark("link_open");
-  await shot(p, `${profile.name}-1-claim-link`);
+  await snap(`${profile.name}-1-claim-link`);
   const threeScreens = (await p.getByRole("button", { name: /Looks right: save it as mine/ }).count()) > 0;
   if (threeScreens) {
     // Screen 1 (review) → 2 (sign in): one tap.
@@ -93,35 +99,37 @@ async function timeClaim(profile) {
     await p.waitForURL("**/become-a-vendor/start?review=1");
     await p.locator("a", { hasText: "Save my listing" }).waitFor();
     mark("review"); screens++;
-    await shot(p, `${profile.name}-2-review`);
+    await snap(`${profile.name}-2-review`);
     await tap(p.locator("a", { hasText: "Save my listing" }));
   }
   await p.waitForURL("**/become-a-vendor/sign-in");
   await p.locator("#code-email").waitFor();
   mark("sign_in_screen"); screens++;
   const googleShown = (await p.getByRole("button", { name: /Continue with Google/ }).count()) > 0;
-  await shot(p, `${profile.name}-3-sign-in`);
+  await snap(`${profile.name}-3-sign-in`);
   await type(p.locator("#code-email"), email);
   await tap(p.getByRole("checkbox", { name: /Terms/ }));
   await tap(p.getByRole("button", { name: "Email me a code" }));
   await p.locator("#email-code").waitFor();
   mark("code_sent"); screens++;
-  await shot(p, `${profile.name}-4-code`);
+  await snap(`${profile.name}-4-code`);
   const { code } = await (await fetch(`${MOCK}/__qa/otp?email=${encodeURIComponent(email)}`)).json();
   await type(p.locator("#email-code"), code); // 6 digits auto-submit
   await p.waitForURL("**/become-a-vendor/save", { timeout: 20000 });
   await p.getByRole("button", { name: /Save my listing/ }).waitFor();
   mark("authenticated"); screens++;
-  await shot(p, `${profile.name}-5-save`);
+  await snap(`${profile.name}-5-save`);
+  const pauseStart = performance.now();
   await p.waitForTimeout(800); // the tour opens after hydration, if it's going to
   const tourOnSave = (await p.getByText(/Step 1 of 7/).count()) > 0;
+  paused += performance.now() - pauseStart;
   if (await p.locator("#save-abn").count()) await type(p.locator("#save-abn"), "53004085616");
   await tap(p.getByRole("checkbox", { name: /Vendor Service Agreement/ }));
   await tap(p.getByRole("button", { name: /Save my listing/ }));
   await p.waitForURL("**/vendor-dashboard/finish**", { timeout: 20000 });
   await p.getByRole("heading", { name: /Finish your listing/ }).waitFor({ timeout: 20000 });
   mark("listing_saved"); screens++;
-  await shot(p, `${profile.name}-6-saved`);
+  await snap(`${profile.name}-6-saved`);
   const savedBanner = (await p.getByText(/is saved$/).count()) > 0;
   // The vendor never sees the ownership code: it is sent to the business's own
   // channel and typed here. Simulate the message arriving, then type it.
@@ -135,7 +143,7 @@ async function timeClaim(profile) {
     codeConfirmed = await p.getByText(/Confirmed\. Thanks|Business ownership confirmed/).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
   }
   const abnStep = (await p.locator("#finish-abn").count()) > 0;
-  await shot(p, `${profile.name}-7-finish-full`, true);
+  await snap(`${profile.name}-7-finish-full`, true);
   const drafts = await table("vendor_listing_drafts");
   const claimed = drafts.find((d) => d.data?.businessName === `QA Harbour Studio ${tag}`);
   await ctx.close();
