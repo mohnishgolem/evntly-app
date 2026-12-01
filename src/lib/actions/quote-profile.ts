@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { FINISH_PATH, quoteProfileEnabled } from "@/lib/listing-completion";
+import { parseDollars } from "@/lib/dollars";
 
 // Quote profile (20261206090000): quote-priced vendors describe what they
 // offer and how they quote instead of adding a priced package. Saved through
@@ -11,6 +12,18 @@ import { FINISH_PATH, quoteProfileEnabled } from "@/lib/listing-completion";
 // range is the vendor's own and isn't shown publicly.
 
 export type QuoteProfileState = { ok?: boolean; error?: string } | null;
+
+const DOLLARS_HINT = "Enter prices in whole dollars, for example 800.";
+// "$500", "1,500" and "500.00" all save as whole dollars; anything else gets a
+// plain-English message instead of zod's "Invalid input".
+const dollars = z.unknown().transform((v, ctx) => {
+  const p = parseDollars(v);
+  if (p === null || (p !== "" && (p < 1 || p > 1_000_000))) {
+    ctx.addIssue({ code: "custom", message: DOLLARS_HINT });
+    return z.NEVER;
+  }
+  return p;
+});
 
 const schema = z
   .object({
@@ -21,10 +34,10 @@ const schema = z
       .transform((v) => [...new Set(v.split(/\n|,/).map((s) => s.trim()).filter((s) => s.length >= 2 && s.length <= 60))].slice(0, 12)),
     needs: z.string().trim().max(300),
     replyHours: z.coerce.number().int().min(1).max(168),
-    rangeMin: z.union([z.literal(""), z.coerce.number().int().min(1).max(1_000_000)]),
-    rangeMax: z.union([z.literal(""), z.coerce.number().int().min(1).max(1_000_000)]),
+    rangeMin: dollars,
+    rangeMax: dollars,
     display: z.enum(["quote", "from", "range", "packages"]).catch("quote"),
-    priceFrom: z.union([z.literal(""), z.coerce.number().int().min(1).max(1_000_000)]).catch(""),
+    priceFrom: dollars,
     // Only an explicit tick publishes the range.
     publishRange: z.literal("on").optional(),
   })

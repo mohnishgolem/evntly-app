@@ -1,12 +1,13 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type ComponentProps } from "react";
 import { CheckCircle2, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveQuoteProfile, type QuoteProfileState } from "@/lib/actions/quote-profile";
 import { REPLY_OPTIONS } from "@/lib/quote-suggestions";
+import { digitsOnly } from "@/lib/dollars";
 
 export type PriceDisplay = "quote" | "from" | "range" | "packages";
 
@@ -30,7 +31,31 @@ const DISPLAY_OPTIONS: { value: PriceDisplay; label: string; hint: string }[] = 
   { value: "packages", label: "My packages", hint: "Customers see your packages" },
 ];
 
-const chip = "inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5";
+/** Dollar field: the $ is part of the field, the vendor types digits only. */
+function MoneyInput({ className, defaultValue, ...props }: Omit<ComponentProps<typeof Input>, "type" | "inputMode" | "defaultValue"> & { defaultValue: number | null }) {
+  return (
+    <span className={`relative inline-flex items-center ${className ?? ""}`}>
+      <span aria-hidden className="pointer-events-none absolute left-3 text-muted-foreground">
+        $
+      </span>
+      <Input
+        {...props}
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        autoComplete="off"
+        defaultValue={defaultValue ?? ""}
+        className="h-10 w-full rounded-xl pl-7"
+        onChange={(e) => {
+          const clean = digitsOnly(e.currentTarget.value);
+          if (clean !== e.currentTarget.value) e.currentTarget.value = clean;
+        }}
+      />
+    </span>
+  );
+}
+
+const chip ="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5";
 
 /**
  * For quote-priced vendors: stands in for a priced package. Pre-filled with
@@ -152,7 +177,7 @@ export function QuoteProfileForm({ providerId, initial, ideas }: { providerId: s
         {display === "from" && (
           <div className="space-y-1">
             <Label htmlFor="qp-from">Starting price (dollars)</Label>
-            <Input id="qp-from" name="priceFrom" inputMode="numeric" className="h-10 w-36 rounded-xl" defaultValue={initial.priceFrom ?? ""} />
+            <MoneyInput id="qp-from" name="priceFrom" className="w-36" defaultValue={initial.priceFrom} />
           </div>
         )}
       </fieldset>
@@ -160,9 +185,9 @@ export function QuoteProfileForm({ providerId, initial, ideas }: { providerId: s
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium">Typical price range {display === "range" ? "" : "(optional, private)"}</legend>
         <div className="flex items-center gap-2">
-          <Input aria-label="From (dollars)" name="rangeMin" inputMode="numeric" className="h-10 w-28 rounded-xl" defaultValue={initial.rangeMin ?? ""} placeholder="$ from" />
+          <MoneyInput aria-label="From (dollars)" name="rangeMin" className="w-28" defaultValue={initial.rangeMin} placeholder="from" />
           <span className="text-muted-foreground">to</span>
-          <Input aria-label="To (dollars)" name="rangeMax" inputMode="numeric" className="h-10 w-28 rounded-xl" defaultValue={initial.rangeMax ?? ""} placeholder="$ to" />
+          <MoneyInput aria-label="To (dollars)" name="rangeMax" className="w-28" defaultValue={initial.rangeMax} placeholder="to" />
         </div>
         {display === "range" ? (
           <label className="flex items-start gap-2 text-sm">
