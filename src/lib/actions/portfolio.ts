@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { recordProfileEnhanced } from "@/lib/vendor-journey/claim-funnel";
+import { recordFunnelEvent } from "@/lib/funnel-events";
 import {
   PORTFOLIO_BUCKET,
   isOwnPortfolioPath,
@@ -71,8 +72,12 @@ export async function addPortfolioItem(
     caption: caption || null,
   });
 
-  if (error) return { error: error.message };
+  if (error) {
+    await recordFunnelEvent("photo_failed", { source: null, detail: "save" });
+    return { error: error.message };
+  }
   await recordProfileEnhanced(ownListing.status, "photo");
+  if (ownListing.status === "draft") await recordFunnelEvent("photo_added", { source: null });
 
   revalidatePath("/vendor-dashboard/portfolio");
   revalidatePath("/vendor-dashboard/finish");

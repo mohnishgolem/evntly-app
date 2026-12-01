@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isValidAbn, normalizeAbn } from "@/lib/abn";
+import { abnLookupOn, fetchAbnDetails, type AbnDetails } from "@/lib/abn-lookup";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
@@ -61,8 +63,21 @@ export async function saveListingAbn(providerId: string, input: { abn: string; g
     .update({ abn, gst_registered: input.gstRegistered === true, ...(phone ? { phone } : {}) })
     .eq("id", providerId);
   if (error) return { error: "We couldn't save your ABN. Please try again." };
+  await recordFunnelEvent("abn_added", { source: null });
   revalidatePath(FINISH_PATH);
   return { ok: true };
+}
+
+/** Finish page: the registered name for an ABN, to confirm (null when off, unknown or the register is down). */
+export async function lookupAbn(raw: string): Promise<AbnDetails | null> {
+  const abn = normalizeAbn(typeof raw === "string" ? raw : "");
+  if (!abn || !isValidAbn(abn) || !abnLookupOn()) return null;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user || !(await checkRateLimit("abnLookupUser", user.id))) return null;
+  return fetchAbnDetails(abn);
 }
 
 /** Signed in with the wrong email for a prepared listing: sign out and try again (the draft stays on this browser). */

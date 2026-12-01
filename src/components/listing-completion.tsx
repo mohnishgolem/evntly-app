@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { CheckCircle2, Circle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -209,7 +209,21 @@ export function DescriptionCard({
   const [text, setText] = useState(initial.trim() ? initial : prepared);
   const [state, setState] = useState<{ error?: string; success?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
+  // Edited by the vendor: their changes save themselves a moment after they
+  // stop typing (a prepared description still needs their one-tap "looks right").
+  const [dirty, setDirty] = useState(false);
   const len = text.trim().length;
+  useEffect(() => {
+    if (!dirty || len < min) return;
+    const t = setTimeout(() => {
+      startTransition(async () => {
+        const res = await saveListingDescription(providerId, text);
+        setState(res);
+        if (res?.success) setDirty(false);
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [dirty, text, len, min, providerId]);
   return (
     <form
       className="space-y-2"
@@ -228,13 +242,17 @@ export function DescriptionCard({
         rows={6}
         className="rounded-2xl text-[16px]"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setDirty(true);
+          setState(null);
+        }}
         placeholder={serviceLed ? "How you plan the day with couples, run the room and work with the venue." : "Your style, what you offer and what customers can expect."}
       />
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground tabular-nums">{len >= min ? "Long enough" : `${len} of ${min} characters`}</p>
         <Button type="submit" size="sm" disabled={pending || len < min}>
-          {pending ? "Saving…" : "Save description"}
+          {pending ? "Saving…" : !initial.trim() && !dirty ? "Looks right: use it" : "Save description"}
         </Button>
       </div>
       {state?.error && (
@@ -242,7 +260,9 @@ export function DescriptionCard({
           {state.error}
         </p>
       )}
-      {state?.success && <p className="text-sm text-success-text">Saved.</p>}
+      <p aria-live="polite" className="text-sm text-success-text">
+        {state?.success && !dirty ? "Saved." : ""}
+      </p>
     </form>
   );
 }

@@ -49,3 +49,28 @@ describe("quote details form (regression: absent fields are empty, not errors)",
     expect(bad.error?.issues[0]?.message).toBe(DOLLARS_HINT);
   });
 });
+
+describe("photo prep: long edge at most 2560 px", async () => {
+  const { scaleFor } = await import("@/lib/image-prep");
+  it("shrinks big phone photos and leaves small ones", () => {
+    expect(scaleFor(4032, 3024)).toBeCloseTo(2560 / 4032);
+    expect(scaleFor(3024, 4032)).toBeCloseTo(2560 / 4032);
+    expect(scaleFor(1200, 800)).toBe(1);
+  });
+});
+
+describe("ABN Lookup answer (ABR JSONP)", async () => {
+  const { parseAbnDetails, abnLookupOn } = await import("@/lib/abn-lookup");
+  it("reads the registered name, status and GST", () => {
+    const d = parseAbnDetails('c({"Abn":"53004085616","AbnStatus":"Active","AddressPostcode":"2000","AddressState":"NSW","BusinessName":[],"EntityName":"EXAMPLE PTY LTD","Gst":"2000-07-01","Message":""})');
+    expect(d).toEqual({ name: "EXAMPLE PTY LTD", active: true, gst: true, state: "NSW", postcode: "2000" });
+  });
+  it("unknown ABN or garbage: nothing", () => {
+    expect(parseAbnDetails('c({"Abn":"","Message":"Search text is not a valid ABN or ACN"})')).toBeNull();
+    expect(parseAbnDetails("<html>")).toBeNull();
+  });
+  it("off without a GUID", () => {
+    expect(abnLookupOn({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(abnLookupOn({ ABR_GUID: "0e1d2c3b-4a59-6877-8695-a4b3c2d1e0f9" } as unknown as NodeJS.ProcessEnv)).toBe(true);
+  });
+});

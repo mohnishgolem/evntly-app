@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { addPortfolioItem, deletePortfolioItem } from "@/lib/actions/portfolio";
 import { createClient } from "@/lib/supabase/client";
+import { prepareImage } from "@/lib/image-prep";
 import {
   PORTFOLIO_ACCEPT,
   PORTFOLIO_BUCKET,
@@ -55,8 +56,10 @@ export function PortfolioUploader({
     startTransition(async () => {
       let ok = 0;
       const failures: string[] = [];
-      for (const [i, file] of files.entries()) {
+      for (const [i, picked] of files.entries()) {
         setProgress({ done: i, total: files.length });
+        // Smaller, and no location data, before it leaves the phone.
+        const file = await prepareImage(picked);
         const fileError = portfolioFileError(file);
         if (fileError) {
           failures.push(`${file.name}: ${fileError}`);

@@ -273,7 +273,7 @@ for (const name of FULL) {
     const descBox = p.locator("#listing-description");
     ok(`${name}: description editor on the finish page, prepared from their answers`, (await descBox.count()) === 1 && (await descBox.inputValue()).length > 40);
     if (dj) await descBox.fill("We plan the night with you beforehand, read the room from the first dance to the last song, work closely with the MC and venue, and bring our own lights and sound.");
-    await p.getByRole("button", { name: "Save description" }).click();
+    await p.getByRole("button", { name: /Save description|Looks right: use it/ }).click();
     await p.getByText("Saved.").waitFor({ timeout: 10000 }).catch(() => {});
     ok(`${name}: description meets the category minimum`, sql(`select (select description_ok from public.listing_completion('${sp}'))`) === "t");
 

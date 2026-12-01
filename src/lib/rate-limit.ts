@@ -71,6 +71,8 @@ export const RATE_LIMITS = {
   emailCodeEmail: { max: 5, windowSeconds: 60 * 60 },
   emailCodeVerifyIp: { max: 30, windowSeconds: 15 * 60 },
   emailCodeVerifyEmail: { max: 8, windowSeconds: 15 * 60 },
+  // ABN Lookup from the finish page (per account).
+  abnLookupUser: { max: 30, windowSeconds: 60 * 60 },
 } satisfies Record<string, RateLimitRule>;
 
 export const RATE_LIMIT_ERROR = "Too many attempts. Please wait a few minutes and try again.";
