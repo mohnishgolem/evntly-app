@@ -195,7 +195,7 @@ ok("Landing view recorded with its source", landingViews.some((v) => v.source ==
 
 // ── 2. Builder, one question per screen ─────────────────────────────────
 await p.locator("a", { hasText: "Start your free listing" }).first().click();
-await p.waitForURL("**/become-a-vendor/start");
+await p.waitForURL(/\/become-a-vendor\/start(\?|$)/); // #110 keeps ?src= on the link
 await p.waitForTimeout(500);
 ok("No account needed to start", !(await p.url()).includes("signup"));
 await shot(p, "06-q1-category");
