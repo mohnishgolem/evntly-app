@@ -23,3 +23,19 @@ describe("parseDollars: prices as vendors type them", () => {
     expect(digitsOnly("abc")).toBe("");
   });
 });
+
+describe("quote details form (regression: absent fields are empty, not errors)", async () => {
+  const { quoteProfileSchema, DOLLARS_HINT } = await import("@/lib/quote-profile-schema");
+  const base = { providerId: "p1", services: "Arbours\nFlorals\nSignage", needs: "Date, venue and guests", replyHours: "24", display: "quote" };
+  it("saves with no starting-price field on the page", () => {
+    const r = quoteProfileSchema.safeParse({ ...base, rangeMin: "1777", rangeMax: "4333" });
+    expect(r.success && r.data.priceFrom).toBe("");
+    expect(r.success && r.data.rangeMin).toBe(1777);
+  });
+  it("reads $ and commas, refuses words with a plain message", () => {
+    expect(quoteProfileSchema.safeParse({ ...base, display: "from", priceFrom: "$1,500" }).data?.priceFrom).toBe(1500);
+    const bad = quoteProfileSchema.safeParse({ ...base, rangeMin: "lots" });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues[0]?.message).toBe(DOLLARS_HINT);
+  });
+});

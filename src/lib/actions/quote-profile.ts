@@ -1,10 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { FINISH_PATH, quoteProfileEnabled } from "@/lib/listing-completion";
-import { parseDollars } from "@/lib/dollars";
+import { quoteProfileSchema } from "@/lib/quote-profile-schema";
 
 // Quote profile (20261206090000): quote-priced vendors describe what they
 // offer and how they quote instead of adding a priced package. Saved through
@@ -13,39 +12,9 @@ import { parseDollars } from "@/lib/dollars";
 
 export type QuoteProfileState = { ok?: boolean; error?: string } | null;
 
-const DOLLARS_HINT = "Enter prices in whole dollars, for example 800.";
-// "$500", "1,500" and "500.00" all save as whole dollars; anything else gets a
-// plain-English message instead of zod's "Invalid input".
-const dollars = z.unknown().transform((v, ctx) => {
-  const p = parseDollars(v);
-  if (p === null || (p !== "" && (p < 1 || p > 1_000_000))) {
-    ctx.addIssue({ code: "custom", message: DOLLARS_HINT });
-    return z.NEVER;
-  }
-  return p;
-});
-
-const schema = z
-  .object({
-    providerId: z.string().min(1).max(64),
-    services: z
-      .string()
-      .max(2000)
-      .transform((v) => [...new Set(v.split(/\n|,/).map((s) => s.trim()).filter((s) => s.length >= 2 && s.length <= 60))].slice(0, 12)),
-    needs: z.string().trim().max(300),
-    replyHours: z.coerce.number().int().min(1).max(168),
-    rangeMin: dollars,
-    rangeMax: dollars,
-    display: z.enum(["quote", "from", "range", "packages"]).catch("quote"),
-    priceFrom: dollars,
-    // Only an explicit tick publishes the range.
-    publishRange: z.literal("on").optional(),
-  })
-  .refine((d) => d.rangeMin === "" || d.rangeMax === "" || d.rangeMin <= d.rangeMax, { message: "The lower price should come first." });
-
 export async function saveQuoteProfile(_: QuoteProfileState, form: FormData): Promise<QuoteProfileState> {
   if (!quoteProfileEnabled()) return { error: "This isn't available yet." };
-  const parsed = schema.safeParse(Object.fromEntries(form));
+  const parsed = quoteProfileSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   const d = parsed.data;
   if (d.services.length < 3) return { error: "Add at least 3 things you offer." };
