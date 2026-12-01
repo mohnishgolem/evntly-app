@@ -70,8 +70,15 @@ async function device(name) {
   return { ctx, p, errors };
 }
 const go = async (p, path) => {
-  const r = await p.goto(BASE + path, { waitUntil: "networkidle" });
-  return r?.status();
+  try {
+    const r = await p.goto(BASE + path, { waitUntil: "networkidle" });
+    return r?.status();
+  } catch (e) {
+    // The app's own redirect to the same page raced us (after sign-up): fine.
+    if (!/interrupted by another navigation/.test(String(e.message))) throw e;
+    await p.waitForLoadState("networkidle");
+    return 200;
+  }
 };
 async function codeFor(email) {
   for (let i = 0; i < 30; i++) {
