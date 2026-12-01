@@ -129,7 +129,7 @@ as $$
     '20261201100000_claim_ownership_verification',
       to_regprocedure('public.admin_ownership_action(uuid, uuid, text, text, text)') is not null
       and exists (select 1 from pg_catalog.pg_trigger where tgname = 'trg_service_providers_claim_ownership_gate' and not tgisinternal),
-    '20261202090000_claim_funnel_events',
+    '20261202100000_claim_funnel_events',
       exists (select 1 from pg_catalog.pg_trigger where tgname = 'vendor_listing_drafts_ownership_verified_funnel' and not tgisinternal)
       and exists (select 1 from pg_catalog.pg_constraint where conname = 'funnel_events_event_check'
                   and pg_catalog.pg_get_constraintdef(oid) like '%claim_link_opened%'),
