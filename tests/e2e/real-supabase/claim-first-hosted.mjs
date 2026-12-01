@@ -77,7 +77,7 @@ function prepare(name, o = {}) {
   const token = randomBytes(32).toString("base64url");
   const data = JSON.stringify({ serviceType: o.category ?? "florist", businessName: name, city: "Parramatta", eventTypes: ["Wedding", "Corporate"], pricingModel: "quote", instagram: `qa_cfh_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`, bio: "", bioSource: "assisted" }).replace(/'/g, "''");
   const id = sql(
-    `select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${data}'::jsonb, ${o.email ? `'${o.email}'` : "null"}, ${o.email ? "'owner_provided'" : "null"}, null, '${ADMIN}', 'QA: owner said yes in an Instagram DM', now(), ${o.expired ? "now() - interval '1 minute'" : "now() + interval '14 days'"})`
+    `select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${data}'::jsonb, ${o.email ? `'${o.email}'` : "null"}, ${o.email ? "'owner_provided'" : "null"}, ${o.prospectId ? `'${o.prospectId}'` : "null"}, '${ADMIN}', 'QA: owner said yes in an Instagram DM', now(), ${o.expired ? "now() - interval '1 minute'" : "now() + interval '14 days'"})`
   );
   if (!o.notPilot) sql(`update public.vendor_listing_drafts set campaign = 'claim-first-pilot' where id = '${id}'`);
   return { id, token };
@@ -262,9 +262,9 @@ await (async () => {
   //    revoked, the business isn't marked do-not-contact, the owner can still
   //    claim. The request is logged for staff to confirm with the owner.
   const fo = `cfh-fwdowner-${run}@example.com`;
-  const fw = prepare(`CFH Forwarded ${run}`, { email: fo });
+  // The prospect is attached when the draft is prepared (a guard forbids changing it later).
   const pid = sql(`insert into public.vendor_prospects (business_name, category, stage, notes) values ('CFH Forwarded ${run}', 'florist', 'interested', 'QA synthetic') returning id`);
-  sql(`update public.vendor_listing_drafts set prospect_id = '${pid}' where id = '${fw.id}'`);
+  const fw = prepare(`CFH Forwarded ${run}`, { email: fo, prospectId: pid });
   const X = await device("android-chrome");
   await go(X.p, `/become-a-vendor/claim/${fw.token}`);
   await X.p.getByText(/Not your business, not interested/).click();
@@ -281,8 +281,8 @@ await (async () => {
   await Own.p.waitForURL("**/become-a-vendor/saved", { timeout: 30000 }).catch(() => {});
   ok("Forwarded link 'Not interested': the genuine owner can still claim", Own.p.url().includes("/saved") && !!listingOf(fw.id), Own.p.url());
   await Own.ctx.close();
-  sql(`update public.vendor_listing_drafts set prospect_id = null where id = '${fw.id}'`);
-  sql(`delete from public.vendor_prospects where id = '${pid}' and notes = 'QA synthetic'`);
+  // The synthetic prospect stays linked to its (now claimed) draft; it's
+  // recognisable by its QA note and name (staging only).
 })().catch((e) => ok("Security scenarios completed", false, String(e.message).split("\n")[0]));
 
 // 3. Real-life interruptions.
