@@ -26,13 +26,14 @@ The rollback archives pilot rows instead of deleting them.
 ### Tests (2 Dec, hosted staging)
 | Suite | Result |
 |---|---|
-| Claim-first, pilot mode, 4 phone profiles | 63/63 |
+| Claim-first, pilot mode, 4 phone profiles (incl. forwarded-link decline) | 67/67 |
 | Current flow, flag off | 74/74 |
 | Simultaneous saves (DB) | 1 listing from 8 (local) / 15 (staging) |
 | Rollback impact (transaction) | 7/7 |
-| Unit | 1,225 |
+| Reporting fixtures (KPIs, pilot scorecard) | 30/30 |
+| Unit | 1,235 |
 
-Report: docs/vendor-acquisition/claim-first-redesign.md §11–15.
+Report: docs/vendor-acquisition/claim-first-redesign.md §11–16; production steps: RELEASE-HANDOVER.md §8.
 
 ### Before merging
 - [ ] Sai's two phone checks (Instagram → Safari; Messenger, email button, resend)
