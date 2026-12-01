@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { openClaimLink } from "@/lib/actions/vendor-journey";
 import { draftByToken } from "@/lib/vendor-journey/server";
+import type { ListingDraft } from "@/lib/vendor-journey/draft";
 
 export const metadata: Metadata = {
   title: "Your Evntly listing draft",
@@ -13,12 +14,17 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-// A business owner opens the private link our team sent them. They see the
-// draft we prepared with their permission and choose to review it. Nothing
-// is public, and only their own verified email can save it as a listing.
+// A business owner opens the private link our team sent them. Either they
+// see the draft we prepared with their permission (assisted; only their own
+// verified email can save it), or the listing they started themselves that
+// got stuck on another browser (self). Either way they choose to review it;
+// nothing is public, and saving still needs a verified account, an ABN and
+// the vendor agreement.
 export default async function ClaimDraftPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const found = await draftByToken(token);
+
+  if (found?.row.origin === "self") return <OwnDraft token={token} draft={found.draft} />;
 
   if (!found || found.row.origin !== "assisted") {
     return (
@@ -86,6 +92,50 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
 
         <div>
           <ListingPreview draft={found.draft} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The vendor's own draft, re-linked by our team after it was left on another
+// browser. Same review step; no "prepared for you" wording.
+function OwnDraft({ token, draft }: { token: string; draft: ListingDraft }) {
+  const open = openClaimLink.bind(null, token);
+  return (
+    <div className="min-h-full bg-canvas">
+      <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-14">
+        <div>
+          <p className="text-eyebrow text-primary-text">Your saved listing</p>
+          <h1 className="mt-2 text-[30px] leading-tight font-bold tracking-tight sm:text-[38px]">Pick up where you left off</h1>
+          <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground">
+            This is the listing you started on Evntly. Open it to check your answers and finish it. It only becomes your listing when
+            you save it, and only goes live after you submit it and we&apos;ve checked it.
+          </p>
+          <ul className="mt-6 space-y-3 text-[15px]">
+            <li className="flex gap-3">
+              <Lock className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="font-semibold">Private.</span> Nobody else can see this draft. Don&apos;t forward this link.
+              </span>
+            </li>
+            <li className="flex gap-3">
+              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="font-semibold">You&apos;re in control.</span> To save it you&apos;ll log in with a confirmed email, add your ABN and
+                accept the vendor agreement.
+              </span>
+            </li>
+          </ul>
+          <form action={open} className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit" size="lg">
+              Open your saved listing
+            </Button>
+          </form>
+          <p className="mt-3 text-sm text-muted-foreground">Questions? Reply to the message we sent you, or email hello@evntlyapp.com.</p>
+        </div>
+        <div>
+          <ListingPreview draft={draft} />
         </div>
       </div>
     </div>
