@@ -35,8 +35,8 @@ function OneTimeLink({ link }: { link: string }) {
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days and only their verified email
-        can save it.
+        Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days. A draft we prepared can
+        only be saved by the owner&apos;s verified email; a vendor&apos;s own draft can be saved by whoever opens the link, so send it only to them.
       </p>
     </div>
   );
@@ -180,7 +180,7 @@ export function AdminDraftForm() {
   );
 }
 
-export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: boolean }) {
+export function AdminDraftActions({ id, canRelink, canRevoke = true }: { id: string; canRelink: boolean; canRevoke?: boolean }) {
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
   return (
@@ -194,16 +194,18 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
         <Button size="sm" variant="raised" disabled={pending} onClick={() => start(async () => setState(await adminMarkLinkSent(id)))}>
           Mark sent
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={pending}
-          onClick={() => {
-            if (confirm("Revoke this draft? The claim link stops working.")) start(async () => setState(await adminRevokeDraft(id)));
-          }}
-        >
-          Revoke
-        </Button>
+        {canRevoke && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => {
+              if (confirm("Revoke this draft? The claim link stops working.")) start(async () => setState(await adminRevokeDraft(id)));
+            }}
+          >
+            Revoke
+          </Button>
+        )}
       </div>
       {state?.link && <OneTimeLink link={state.link} />}
       {state?.error && <p className="text-xs text-destructive-text">{state.error}</p>}

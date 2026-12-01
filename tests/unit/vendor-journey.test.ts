@@ -161,9 +161,13 @@ describe("draft access", () => {
 
   it("only lets a verified owner email save an assisted draft", () => {
     const src = read("src/lib/vendor-journey/server.ts");
-    expect(src).toMatch(/if \(own\.row\.origin === "self"\) return own;/);
-    expect(src).toMatch(/if \(user\.emailVerified && own\.row\.email\?\.toLowerCase\(\) === email\) return own;/);
+    expect(src).toMatch(/if \(own\.row\.origin === "self"\) return \{ \.\.\.own, via: "cookie" \};/);
+    expect(src).toMatch(/if \(own\.row\.origin === "assisted" && user\.emailVerified && own\.row\.email\?\.toLowerCase\(\) === email\) return \{ \.\.\.own, via: "cookie" \};/);
     expect(src).toMatch(/if \(!user\.emailVerified \|\| !email\) return null;/);
+    // Account-linked drafts: verified accounts only, self drafts only (also a DB check).
+    expect(src).toMatch(/if \(!user\.emailVerified \|\| !user\.id\) return null;/);
+    expect(src).toMatch(/\.eq\("pending_user_id", user\.id\)\s*\.eq\("origin", "self"\)/);
+    expect(read("supabase/migrations/20261202090000_vendor_draft_pending_owner.sql")).toMatch(/check \(pending_user_id is null or origin = 'self'\)/);
     const action = read("src/lib/actions/vendor-journey.ts");
     expect(action).toMatch(/if \(!user\.email_confirmed_at\) return \{ error: "Confirm your email address first/);
   });

@@ -5,6 +5,7 @@ import { isFoundingPath } from "@/lib/founding/sources";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { recordShareAccount } from "@/lib/share-funnel";
 import { recordVendorRegistration } from "@/lib/meta-capi";
+import { linkCookieDraftToAccount } from "@/lib/vendor-journey/server";
 import type { AuthNoticeKey } from "@/lib/auth-notices";
 
 // Supabase redirects here after a Google/Apple OAuth sign-in, or after a
@@ -51,6 +52,9 @@ export async function GET(request: Request) {
           // account is brand new (a returning vendor also comes through here).
           if (Date.now() - new Date(user.created_at).getTime() < 10 * 60 * 1000) {
             await recordFunnelEvent("account_created", { detail: "google" });
+            // A listing started on this browser now belongs to this account
+            // (see linkCookieDraftToAccount), so it can be opened anywhere.
+            await linkCookieDraftToAccount(user.id);
             // Google has already verified the address, so this sign-up is
             // also a confirmed email. Without this the funnel showed fewer
             // confirmations than there were confirmed accounts.

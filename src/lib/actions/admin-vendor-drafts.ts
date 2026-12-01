@@ -17,7 +17,8 @@ import { claimPath, draftExpiry, draftsDb, newDraftToken } from "@/lib/vendor-jo
 //     email they want to use; only that verified email can turn it into a
 //     listing (pendingDraftFor);
 //   * nothing is sent from here. The admin copies the link and sends it
-//     themselves, so every first contact stays personal and approved;
+//     themselves, so every first contact stays personal and approved
+//     (also for a vendor's own stranded draft: see adminNewClaimLink);
 //   * a draft is never public. Once claimed it is an ordinary draft listing
 //     that the owner submits and an admin approves, as before.
 
@@ -83,21 +84,44 @@ export async function adminCreateAssistedDraft(input: {
 
 const idSchema = z.uuid();
 
-/** A fresh claim link (the old one stops working). Shown once. */
+/**
+ * A fresh claim link (the old one, and the browser cookie that held it, stop
+ * working). Shown once; the admin sends it themselves.
+ *
+ * Works for drafts the team prepared (assisted) and for a vendor's own
+ * unclaimed draft (self), e.g. one left on the Facebook in-app browser when
+ * they confirmed their email elsewhere. For a self draft the link replaces
+ * any account it was linked to: whoever opens it and saves it with a
+ * verified account owns it, so only send it to the person who started it.
+ * Who made the link and when is recorded (claim_link_by / claim_link_at).
+ */
 export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
   const { token, hash } = newDraftToken();
+  const now = new Date().toISOString();
   const { data, error } = await db
     .from("vendor_listing_drafts")
-    .update({ token_hash: hash, revoked_at: null, expires_at: draftExpiry(Date.now() + 30 * 86_400_000), updated_at: new Date().toISOString() })
+    .update({
+      token_hash: hash,
+      revoked_at: null,
+      expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
+      updated_at: now,
+      claim_link_by: session.user.id,
+      claim_link_at: now,
+    })
     .eq("id", id)
-    .eq("origin", "assisted")
+    .in("origin", ["assisted", "self"])
     .is("claimed_at", null)
-    .select("id");
-  if (error || !data?.length) return { error: "Only unclaimed drafts prepared by the team can get a new link." };
+    .select("id, origin");
+  if (error || !data?.length) return { error: "Only unclaimed drafts can get a new link." };
+  // A self draft follows the link from now on, not an earlier account.
+  if ((data[0] as { origin?: string }).origin === "self") {
+    await db.from("vendor_listing_drafts").update({ pending_user_id: null, pending_at: null }).eq("id", id).eq("origin", "self").is("claimed_at", null);
+  }
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };
 }
@@ -125,7 +149,7 @@ export async function adminMarkLinkSent(id: string): Promise<AdminDraftState> {
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  await db.from("vendor_listing_drafts").update({ link_sent_at: new Date().toISOString() }).eq("id", id).eq("origin", "assisted");
+  await db.from("vendor_listing_drafts").update({ link_sent_at: new Date().toISOString() }).eq("id", id).in("origin", ["assisted", "self"]);
   revalidatePath(PATH);
   return { success: true };
 }

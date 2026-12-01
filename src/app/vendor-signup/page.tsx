@@ -33,11 +33,12 @@ export default async function VendorSignupPage() {
     if (existing) redirect("/vendor-dashboard/business");
     // Started a listing before signing up (/become-a-vendor): continue it
     // rather than starting this form from scratch. Sign-up and email
-    // confirmation always land vendors here.
+    // confirmation always land vendors here, from whichever browser they
+    // confirmed in (the draft is linked to the account made on the first one).
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    const draft = await pendingDraftFor({ email: user?.email, emailVerified: !!user?.email_confirmed_at });
+    const draft = await pendingDraftFor({ id: user?.id, email: user?.email, emailVerified: !!user?.email_confirmed_at });
     if (draft) redirect("/become-a-vendor/save");
   }
 
