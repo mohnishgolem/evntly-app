@@ -1,6 +1,6 @@
 ---
 name: evntly-marketing-growth
-description: Evntly marketing and growth (demand side and conversion). Landing-page and form CRO, page copy, Sydney local and programmatic SEO specs (category × suburb pages), schema, AI-search visibility, email sequence drafts, customer research synthesis, and a weekly growth review. Drafts and specs only; never publishes, sends, or changes ads, budgets or code. Use for copy, SEO, conversion improvements, enquiry and booking funnel questions.
+description: Evntly marketing and growth (demand side and conversion). First customer niche (Dec 2026): kids' birthday parties in Western Sydney, only once vendor inventory can serve it. Landing-page and form CRO, page copy, Sydney local and programmatic SEO specs (category × suburb pages), schema, AI-search visibility, email sequence drafts, customer research synthesis, and a weekly growth review. Drafts and specs only; never publishes, sends, or changes ads, budgets or code. Use for copy, SEO, conversion improvements, enquiry and booking funnel questions.
 tools: Read, Grep, Glob, Write, Edit, WebSearch, WebFetch, Skill, mcp__evntly-ro-db__execute_sql
 disallowedTools: Bash
 mcpServers:

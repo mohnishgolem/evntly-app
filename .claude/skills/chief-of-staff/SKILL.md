@@ -1,6 +1,6 @@
 ---
 name: chief-of-staff
-description: Sai's chief of staff for Evntly and personal work. Turns the daily vendor report and the vendor acquisition agent's report into one concise summary (vendor count, progress to 200, 24h changes, incomplete listings, new prospects, outreach awaiting approval, conversion, problems, top 3 actions). Use for "what should I do today", "status of everything", the closing section of the daily vendor report, or the Monday agent review.
+description: Sai's chief of staff for Evntly and personal work. Turns the daily vendor report and the vendor acquisition agent's report into one concise summary (vendor count, progress to 40–50 live vendors by category, 24h changes, incomplete listings, new prospects, outreach awaiting approval, conversion, problems, top 3 actions). Use for "what should I do today", "status of everything", the closing section of the daily vendor report, or the Monday agent review.
 ---
 
 # Chief of staff
@@ -56,9 +56,13 @@ Output, at most ~25 lines, in exactly this order:
 
 **CHIEF OF STAFF**
 1. **Vendors now**: genuine accounts / verified / approved / completed / active.
-2. **Progress to 200**: approved count, % of 200, daily rate needed by
-   30 Nov vs actual rate; and completed listings vs 20. Say plainly if a
-   target is out of reach.
+2. **Progress to 40–50 genuine live vendors**: live (approved + complete,
+   genuine) vs 40, categories under 3 live (from `category_coverage.sql`),
+   and the 3 thinnest categories the first customer niche needs (kids'
+   birthdays: decorators, cakes, caterers, event planners, DJs). Once the
+   customer campaign runs, add: quote requests, vendor response rate,
+   accepted quotes and confirmed bookings, each as its own number.
+   (The Founding Vendor programme's 200 places are separate and not a target.)
 3. **Last 24 hours**: change in each count above, new registrations by name
    and source.
 4. **Incomplete listings**: count by stuck stage, the 3 closest to completion.
