@@ -18,11 +18,11 @@ describe("deploy gate: no app version before its migrations", () => {
     expect(shouldEnforce({ VERCEL_ENV: "production", RELEASE_GATE: "off" })).toBe(false);
   });
   it("all 7 migrations must be confirmed true", () => {
-    expect(REQUIRED_MIGRATIONS).toHaveLength(7);
+    expect(REQUIRED_MIGRATIONS).toHaveLength(8); // the release's 7 + #110's
     expect(missingMigrations(all)).toEqual([]);
     expect(missingMigrations({ ...all, "20261202100000_claim_funnel_events": false })).toEqual(["20261202100000_claim_funnel_events"]);
     expect(missingMigrations({ ...all, "20261207090000_category_photo_minimum": "true" })).toHaveLength(1); // only a real true counts
-    expect(missingMigrations(null)).toHaveLength(7);
+    expect(missingMigrations(null)).toHaveLength(8);
   });
   it("passes when the database is ready", async () => {
     expect(await runGate(asEnv(env), reply(200, all), quiet)).toBe(0);
