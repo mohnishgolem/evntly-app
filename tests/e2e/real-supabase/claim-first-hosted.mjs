@@ -159,8 +159,16 @@ for (const name of Object.keys(DEVICES)) {
     const tFinish = Date.now() - t1;
     const st = sql(`select status from public.service_providers where id = '${sp}'`);
     ok(`${name}: submitted with ONE photo (1-photo rule live on staging)`, st === "pending_review" && sql(`select count(*) from public.portfolio_items where provider_id = '${sp}'`) === "1", st);
-    const size = Number(sql(`select coalesce(max((metadata->>'size')::int),0) from storage.objects where bucket_id='portfolio' and owner_id = '${user}'`));
-    ok(`${name}: photo compressed before upload`, size > 0 && size < 1_600_000, `${Math.round(size / 1024)} KB stored (original ${PHOTO ? Math.round(readFileSync(PHOTO).length / 1024) : "?"} KB)`);
+    // Download what was stored and inspect it: resized, and no EXIF/GPS left.
+    const obj = sql(`select name from storage.objects where bucket_id='portfolio' and owner_id = '${user}' order by created_at desc limit 1`);
+    const bytes = obj ? Buffer.from(await (await fetch(`${API}/storage/v1/object/authenticated/portfolio/${obj}`, { headers: h })).arrayBuffer()) : Buffer.alloc(0);
+    const f = `${out}/${name}-stored.jpg`;
+    writeFileSync(f, bytes);
+    const info = bytes.length
+      ? execSync(`python3 -c "from PIL import Image;import sys;i=Image.open(sys.argv[1]);e=i.getexif();print(i.size[0],i.size[1],bool(e.get_ifd(0x8825)),len(e))" ${f}`).toString().trim().split(" ")
+      : [];
+    ok(`${name}: photo resized (long edge <= 2560 px) and its GPS location removed`, info.length === 4 && Math.max(+info[0], +info[1]) <= 2560 && info[2] === "False",
+      `stored ${Math.round(bytes.length / 1024)} KB, ${info[0]}x${info[1]}, GPS ${info[2]}, EXIF tags ${info[3]} (original ${PHOTO ? Math.round(readFileSync(PHOTO).length / 1024) : "?"} KB, 4032x3024, GPS)`);
     notes.push(`${name}: claim ${Math.round(tClaim / 1000)} s (sign-in by link, no email wait), finish to submitted ${Math.round(tFinish / 1000)} s (automated)`);
   } catch (e) {
     ok(`${name}: journey completed`, false, String(e.message).split("\n")[0]);
