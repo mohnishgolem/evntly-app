@@ -195,6 +195,48 @@ Staging: migration `20261208090000_claim_first` applied, rolled back and re-appl
 
 Found on staging and fixed: duplicate listings from simultaneous saves (database guard in the link trigger); signed-in claim stuck on `/continue`; signed-in claim of a draft without an email blocked by a required field; double consent prompt on the claim page; silent failure for refused email addresses; iPhone photos not compressed (GPS kept); dropped-connection uploads silent; raw "Load failed" text; 2 contrast issues.
 
-Measurement: `docs/vendor-acquisition/claim-first-funnel.sql` (time to claim and to submit, with vs without an owner-given email; synthetic accounts excluded). Reserved test domains are excluded from vendor counts in the app; the SQL copies of that rule still need the same line (follow-up).
+Measurement: `docs/vendor-acquisition/claim-first-funnel.sql` (time to claim and to submit, with vs without an owner-given email; synthetic accounts excluded). Reserved test domains are excluded from vendor counts in the app and (since 2 Dec) in every acquisition-truth SQL query.
 
 Outreach: `.claude/skills/evntly-outreach-drafter/references/claim-first-email-ask.md`.
+
+---
+
+## 13. Pilot rollout plan (production, 5–10 interested vendors, needs your approval)
+
+**Mode.** `CLAIM_FIRST=pilot`: only invitations ticked **Claim-first pilot** in Admin → Vendor drafts get the new journey. Every other invitation, and every self-serve vendor, keeps today's flow. Nothing changes for anyone until you tick the box on a draft.
+
+**Order (each step needs your go-ahead):**
+
+1. Merge, then apply the 9 release migrations to production (deploy gate: `scripts/release/check-db-ready.mjs`). Migrations go in before the app.
+2. Deploy with `CLAIM_FIRST=off`. Smoke-check: home, vendor sign-in, an existing vendor's dashboard.
+3. Switch to `CLAIM_FIRST=pilot` (env change + redeploy). Prepare one draft for a team inbox, tick the pilot box, claim it on a real iPhone (Instagram → Open in browser), then revoke it.
+4. Invite 5–10 vendors who have said yes in a DM, over about a week. Ask for the email with the approved line (`claim-first-email-ask.md`). Don't chase.
+5. Review after 7 days, or as soon as 5 pilot vendors have reached "submitted" or gone quiet for 3 days.
+
+**Scorecard:** `docs/vendor-acquisition/claim-first-pilot-scorecard.sql` (read-only, one row).
+
+| Measure | How | Go-wide signal | Stop/rethink signal |
+|---|---|---|---|
+| Interest → email | owner gave email / invited | ≥ 70 % | < 50 % (the question is costing us; send links without asking) |
+| Email → claim | claimed / gave email | ≥ 70 % | < 40 % |
+| Claim → submission | submitted / claimed | ≥ 60 % | < 30 % |
+| Submission → publication | approved / submitted | ≥ 80 % | quality rejections > 2 |
+| Median completion time | link opened → submitted | ≤ 24 h | > 72 h |
+| Technical failures | `code_failed`, `photo_failed`, error reports | 0 blocking | any vendor who couldn't finish because of a bug |
+| Staff intervention | manual codes, done-for-you requests, new-link requests | ≤ 1 in 3 vendors | most vendors needed us |
+
+Also read every pilot vendor's journey by hand (draft events + listing) and note where they paused. If a number is borderline with so few vendors, extend the pilot rather than decide.
+
+**Go wide:** `CLAIM_FIRST=on` (all prepared invitations). Self-serve sign-up is unaffected either way.
+
+**Rollback, fastest first:**
+
+1. `CLAIM_FIRST=off` and redeploy (minutes). New invitations use the existing flow. Vendors who already claimed or submitted carry on as normal: the dashboard, finish and save pages don't read the flag (tested on hosted staging with a flag-off preview).
+2. Revoke any unclaimed pilot invitations in Admin → Vendor drafts if their links shouldn't work at all.
+3. Only if the database change itself is at fault: `supabase/rollbacks/20261208090000_claim_first.down.sql`. Tested inside a transaction on local and staging (`tests/e2e/real-supabase/claim-rollback-impact.sh`): listings, photos and consent records are untouched; claim-first funnel rows and new-link requests move to `archive.*` tables instead of being deleted. Limitation: after this rollback the old 3-photo rule is back, so a 1-photo listing still waiting for review can't be approved until it has 3 photos (or the migration is re-applied).
+
+---
+
+## 14. Reporting definitions (2 Dec 2026)
+
+Separate counts, not one funnel; full rules and changelog in `.claude/skills/evntly-acquisition-truth/SKILL.md`, query `sql/vendor_kpis.sql`. Headline KPI: **genuine published Sydney vendors**. "Completed" now means the category's mandatory requirements (1 quality photo minimum). The old definition (approved + 3 photos + package) is kept as `legacy_completed`, so earlier reports stay comparable. "Optimised" = published with 3+ photos (recommended, never required).

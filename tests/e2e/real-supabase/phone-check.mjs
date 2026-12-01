@@ -52,7 +52,7 @@ function prepare() {
     const data = JSON.stringify({ serviceType: c.cat, businessName: c.biz, city: "Parramatta", eventTypes: ["Wedding", "Corporate"], pricingModel: "quote", instagram: `qa_phone_${c.key}_${Date.now() % 100000}`, bio: "", bioSource: "assisted" });
     const email = OWNER_EMAIL ? `'${esc(OWNER_EMAIL)}'` : "null";
     const source = OWNER_EMAIL ? "'owner_provided'" : "null";
-    const id = sql(`select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${esc(data)}'::jsonb, ${email}, ${source}, null, '${admin}', 'QA phone check: synthetic business, tester is Sai', now(), now() + interval '7 days')`);
+    const id = sql(`select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${esc(data)}'::jsonb, ${email}, ${source}, null, '${admin}', 'QA phone check: synthetic business, tester is Sai', now(), now() + interval '14 days')`);
     sql(`update public.vendor_listing_drafts set campaign = 'claim-first-pilot' where id = '${id}'`);
     return { ...c, id, link: `${SITE}/become-a-vendor/claim/${token}` };
   });

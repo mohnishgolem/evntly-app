@@ -18,6 +18,7 @@ const KEY = process.env.QA_SERVICE_ROLE_KEY;
 const BYPASS = process.env.VERCEL_BYPASS_SECRET;
 const AXE = process.env.AXE ? readFileSync(process.env.AXE, "utf8") : null;
 const PHOTO = process.env.PHOTO; // a synthetic JPEG
+const OFF_BASE = process.env.OFF_BASE; // optional: a CLAIM_FIRST=off preview on the same staging database
 if (!BASE || !process.env.QA_DB_URL?.includes("postgres.ksrsjavkfulhznjhexqj:")) throw new Error("staging only");
 mkdirSync(out, { recursive: true });
 
@@ -56,8 +57,9 @@ async function device(name, { route } = {}) {
   await ctx.route("**/*", (r) => {
     const u = r.request().url();
     if (route && route(r)) return;
-    if (BYPASS && u.startsWith(BASE + "/")) return r.continue({ headers: { ...r.request().headers(), "x-vercel-protection-bypass": BYPASS } });
-    return u.startsWith(BASE + "/") || u.startsWith(API + "/") ? r.continue() : r.abort();
+    const ours = u.startsWith(BASE + "/") || (OFF_BASE && u.startsWith(OFF_BASE + "/"));
+    if (BYPASS && ours) return r.continue({ headers: { ...r.request().headers(), "x-vercel-protection-bypass": BYPASS } });
+    return ours || u.startsWith(API + "/") ? r.continue() : r.abort();
   });
   await ctx.addInitScript(() => {
     document.cookie = "evntly_ad_consent=denied; path=/";
@@ -65,7 +67,7 @@ async function device(name, { route } = {}) {
   const p = await ctx.newPage();
   return { ctx, p };
 }
-const go = async (p, path) => (await p.goto(BASE + path, { waitUntil: "networkidle" }))?.status();
+const go = async (p, path, base = BASE) => (await p.goto(base + path, { waitUntil: "networkidle" }))?.status();
 
 const ADMIN =
   sql(`select id from auth.users where email = 'release-admin@example.test'`) ||
@@ -81,11 +83,11 @@ function prepare(name, o = {}) {
   return { id, token };
 }
 // The owner signs in exactly as the email's button would (new account: unconfirmed until this link).
-async function signIn(p, email, next) {
+async function signIn(p, email, next, base = BASE) {
   await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: h, body: JSON.stringify({ email, email_confirm: false }) });
   const r = await (await fetch(`${API}/auth/v1/admin/generate_link`, { method: "POST", headers: h, body: JSON.stringify({ type: "magiclink", email }) })).json();
   const th = r.hashed_token ?? r.properties?.hashed_token;
-  await go(p, `/auth/confirm?token_hash=${th}&type=email&next=${encodeURIComponent(next)}`);
+  await go(p, `/auth/confirm?token_hash=${th}&type=email&next=${encodeURIComponent(next)}`, base);
   await p.getByRole("button", { name: /Continue/ }).first().click({ noWaitAfter: true });
   await p.waitForURL((u) => !u.pathname.startsWith("/auth/confirm"), { timeout: 30000 });
   await p.waitForLoadState("networkidle");
@@ -327,6 +329,113 @@ await (async () => {
   ok("Slow 3G: claim still completes", S.p.url().includes("/saved"), `claim page ${Math.round(tPage / 1000)} s, claim to saved ${Math.round((Date.now() - t1) / 1000)} s`);
   await S.ctx.close();
 })().catch((e) => ok("Interruption scenarios completed", false, String(e.message).split("\n")[0]));
+
+// 5. Focused journey, invitations and the fallback (regressions for issues found on hosted staging).
+await (async () => {
+  // a. No bottom navigation on the focused claim pages, and the main button isn't covered.
+  const fe = `cfh-focus-${run}@example.com`;
+  const f = prepare(`CFH Focus ${run}`, { email: fe });
+  const F = await device("iphone-safari");
+  await go(F.p, `/become-a-vendor/claim/${f.token}`);
+  ok("Claim page: no bottom navigation", (await F.p.locator('nav[aria-label="Main"]').count()) === 0);
+  const btn = F.p.getByRole("button", { name: "Claim my profile" });
+  await btn.scrollIntoViewIfNeeded();
+  const covered = await btn.evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !(hit && (hit === b || b.contains(hit))) || r.bottom > window.innerHeight;
+  });
+  ok("Claim page: 'Claim my profile' is fully visible and tappable (nothing on top of it)", !covered);
+  ok("Claim page: says 'Free to list' at most once", (await F.p.getByText(/free to list/i).count()) <= 1, String(await F.p.getByText(/free to list/i).count()));
+  ok("Claim page: a clear way to leave and come back later", (await F.p.getByText(/Not ready yet\? Close this page/i).count()) > 0);
+  await F.p.screenshot({ path: `${out}/focus-claim.png`, fullPage: false });
+  await signIn(F.p, fe, `/become-a-vendor/claim/${f.token}`);
+  await tickAndClaim(F.p);
+  await F.p.waitForURL("**/become-a-vendor/saved", { timeout: 30000 });
+  ok("Saved screen: no bottom navigation", (await F.p.locator('nav[aria-label="Main"]').count()) === 0);
+  await F.p.screenshot({ path: `${out}/focus-saved.png`, fullPage: false });
+  await go(F.p, "/vendor-dashboard/finish");
+  await F.p.getByText("Photos of your work").first().waitFor({ timeout: 30000 });
+  ok("Finish page: the offer to set it up for them appears once", (await F.p.getByText(/We can add your photos and package for you/i).count()) === 1);
+  await F.ctx.close();
+
+  // b. Already claimed: opening the link again (signed out) says so, no second claim form.
+  const A = await device("android-chrome");
+  await go(A.p, `/become-a-vendor/claim/${f.token}`);
+  ok("Claimed link opened again: 'already saved', no claim form", (await A.p.getByText("Your listing is already saved").count()) > 0 && (await A.p.getByRole("button", { name: "Claim my profile" }).count()) === 0);
+  await A.ctx.close();
+
+  // c. Expired invitation (14 days): one tap asks for a new link, logged once, no claim possible.
+  const x = prepare(`CFH Expired ${run}`, { email: `cfh-expired-${run}@example.com`, expired: true });
+  const X = await device("instagram-ios");
+  await go(X.p, `/become-a-vendor/claim/${x.token}`);
+  ok("Expired link: says it has expired, no claim form", (await X.p.getByText("This invitation has expired").count()) > 0 && (await X.p.getByRole("button", { name: "Claim my profile" }).count()) === 0);
+  await X.p.getByRole("button", { name: "Ask for a new link" }).click();
+  await X.p.getByRole("status").filter({ hasText: /new link/ }).waitFor({ timeout: 15000 }).catch(() => {});
+  ok("Expired link: 'Ask for a new link' confirms", (await X.p.getByText(/We'll send you a new link/).count()) > 0);
+  await X.p.screenshot({ path: `${out}/expired.png`, fullPage: false });
+  await go(X.p, `/become-a-vendor/claim/${x.token}`);
+  await X.p.getByRole("button", { name: "Ask for a new link" }).click();
+  await wait(2500);
+  ok("Expired link: asking twice logs one request (no spam to the team)", sql(`select count(*) from public.vendor_listing_draft_events where draft_id = '${x.id}' and action = 'link_requested'`) === "1");
+  await X.ctx.close();
+
+  // d. Reissue (what Admin -> Vendor drafts -> New link does): same draft, new token; the old link stops working.
+  const fresh = randomBytes(32).toString("base64url");
+  sql(`update public.vendor_listing_drafts set token_hash = '${createHash("sha256").update(fresh).digest("hex")}', expires_at = now() + interval '14 days', revoked_at = null where id = '${x.id}'`);
+  const R = await device("android-chrome");
+  await go(R.p, `/become-a-vendor/claim/${x.token}`);
+  ok("Reissued: the old link no longer opens the claim form", (await R.p.getByRole("button", { name: "Claim my profile" }).count()) === 0);
+  await go(R.p, `/become-a-vendor/claim/${fresh}`);
+  ok("Reissued: the new link opens the same prepared listing", (await R.p.getByRole("button", { name: "Claim my profile" }).count()) === 1 && sql(`select count(*) from public.vendor_listing_drafts where data->>'businessName' = 'CFH Expired ${run}'`) === "1");
+  await R.ctx.close();
+
+  // e. Cancelled invitation: no claim, even by the right person.
+  const c = prepare(`CFH Cancelled ${run}`, { email: `cfh-cancel-${run}@example.com` });
+  sql(`update public.vendor_listing_drafts set revoked_at = now() where id = '${c.id}'`);
+  const C = await device("iphone-safari");
+  await signIn(C.p, `cfh-cancel-${run}@example.com`, `/become-a-vendor/claim/${c.token}`);
+  ok("Cancelled link: says so, no claim form even for the right email", (await C.p.getByText("This invitation was cancelled").count()) > 0 && (await C.p.getByRole("button", { name: "Claim my profile" }).count()) === 0);
+  await C.ctx.close();
+
+  // f. Pilot mode: an invitation outside the pilot keeps the current flow.
+  const ne = `cfh-nonpilot-${run}@example.com`;
+  const np = prepare(`CFH NonPilot ${run}`, { email: ne, notPilot: true });
+  const N = await device("android-chrome");
+  await go(N.p, `/become-a-vendor/claim/${np.token}`);
+  const isOld = (await N.p.getByRole("button", { name: "Claim my profile" }).count()) === 0 && (await N.p.getByRole("button", { name: /Looks right: save it as mine|Review and edit my listing/ }).count()) > 0;
+  ok("Pilot mode: invitations outside the pilot keep the current flow", isOld);
+
+  // g. Fallback save screen: an owner who already accepted the current agreement isn't asked again.
+  await signIn(N.p, ne, `/become-a-vendor/claim/${np.token}`);
+  const nu = sql(`select id from auth.users where email = '${ne}'`);
+  sql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${nu}","role":"authenticated"}', true);
+    select public.record_legal_acceptance(array['customer_terms','privacy_policy','cancellation_policy','vendor_agreement','vendor_fee_schedule'], 'vendor_onboarding'); commit;`);
+  const consentsBefore = sql(`select count(*) from public.legal_consents where user_id::text = '${nu}'`);
+  await N.p.getByRole("button", { name: /Looks right: save it as mine/ }).click().catch(() => {});
+  await N.p.waitForURL("**/become-a-vendor/save**", { timeout: 30000 }).catch(() => {});
+  if (N.p.url().includes("/save")) {
+    ok("Fallback save screen: 'already accepted', no second agreement tick", (await N.p.getByText(/already accepted the/i).count()) > 0 && (await N.p.getByRole("checkbox", { name: /Vendor Service Agreement/i }).count()) === 0);
+    await N.p.screenshot({ path: `${out}/fallback-save.png`, fullPage: true });
+    const save = N.p.getByRole("button", { name: /Save my listing|Save listing|Save/ }).last();
+    await save.click().catch(() => {});
+    await N.p.waitForURL((u) => !u.pathname.endsWith("/save"), { timeout: 30000 }).catch(() => {});
+    ok("Fallback save: listing created without recording the agreement twice", !!listingOf(np.id) && sql(`select count(*) from public.legal_consents where user_id::text = '${nu}'`) === consentsBefore, `consents ${consentsBefore} -> ${sql(`select count(*) from public.legal_consents where user_id::text = '${nu}'`)}`);
+  } else ok("Fallback save screen reached", false, N.p.url());
+  await N.ctx.close();
+
+  // h. Flag turned off afterwards: a vendor who claimed and saved under claim-first carries on as normal.
+  if (OFF_BASE) {
+    const O = await device("android-chrome");
+    await signIn(O.p, fe, "/vendor-dashboard/finish", OFF_BASE);
+    await O.p.getByText("Photos of your work").first().waitFor({ timeout: 30000 }).catch(() => {});
+    ok("CLAIM_FIRST off later: the saved vendor signs in and finishes as normal", O.p.url().startsWith(OFF_BASE + "/vendor-dashboard") && (await O.p.getByText("Photos of your work").count()) > 0, O.p.url());
+    await O.p.screenshot({ path: `${out}/flag-off-finish.png`, fullPage: false });
+    await go(O.p, `/become-a-vendor/claim/${f.token}`, OFF_BASE);
+    ok("CLAIM_FIRST off later: the claimed link still can't be claimed again", (await O.p.getByRole("button", { name: "Claim my profile" }).count()) === 0);
+    await O.ctx.close();
+  }
+})().catch((e) => ok("Focused journey and invitation scenarios completed", false, String(e.message).split("\n")[0]));
 
 // 4. Analytics on staging: steps recorded, nothing sensitive, synthetic accounts recognisable.
 const ev = sql(`select string_agg(event || ':' || n, ',' order by event) from (select event, count(*) n from public.funnel_events where created_at >= '${since}' group by event) x`);
