@@ -1,3 +1,4 @@
+import { hasQuoteProfile } from "@/lib/listing-completion";
 import { cache } from "react";
 import { priceSummary } from "@/lib/pricing-model";
 import { createClient } from "@/lib/supabase/server";
@@ -120,7 +121,7 @@ export const getMyFoundingStatus = cache(async function getMyFoundingStatus(): P
       .maybeSingle(),
     supabase
       .rpc("my_service_providers")
-      .select("id, name, status, bio, abn, locations_serviced, event_types, created_at")
+      .select("id, name, status, bio, abn, locations_serviced, event_types, created_at, pricing_model, quote_services, quote_needs, quote_reply_hours")
       .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle(),
@@ -132,7 +133,7 @@ export const getMyFoundingStatus = cache(async function getMyFoundingStatus(): P
       supabase.from("portfolio_items").select("id", { count: "exact", head: true }).eq("provider_id", listing.id),
       supabase.from("vendor_packages").select("id", { count: "exact", head: true }).eq("provider_id", listing.id).eq("active", true),
     ]);
-    checklist = profileChecklist({ ...listing, photoCount: photoCount ?? 0, packageCount: packageCount ?? 0 });
+    checklist = profileChecklist({ ...listing, photoCount: photoCount ?? 0, packageCount: packageCount ?? 0, quoteProfile: hasQuoteProfile(listing) });
   }
 
   return {

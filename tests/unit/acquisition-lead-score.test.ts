@@ -79,7 +79,7 @@ describe("test accounts (pinned: same rules as the SQL)", () => {
     expect(vendorStage({ verified: false, listingStatus: "approved", photos: 9, packages: 9 })).toBe("account");
     expect(vendorStage({ verified: true, listingStatus: null, photos: 0, packages: 0 })).toBe("verified");
     expect(vendorStage({ verified: true, listingStatus: "draft", photos: 3, packages: 1 })).toBe("listing_created");
-    expect(vendorStage({ verified: true, listingStatus: "approved", photos: 2, packages: 1 })).toBe("approved");
+    expect(vendorStage({ verified: true, listingStatus: "approved", photos: 0, packages: 1 })).toBe("approved");
     expect(vendorStage({ verified: true, listingStatus: "approved", photos: 3, packages: 1 })).toBe("completed");
   });
 });

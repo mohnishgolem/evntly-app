@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
 import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
-import { FINISH_PATH, completionSteps, descriptionMinFor, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, quoteProfileEnabled } from "@/lib/listing-completion";
+import { FINISH_PATH, completionSteps, descriptionMinFor, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, recommendedPhotosFor, quoteProfileEnabled } from "@/lib/listing-completion";
 import { QuoteProfileForm, type QuoteProfileValues } from "@/components/quote-profile-form";
 import { moreServiceIdeas, quoteSuggestions } from "@/lib/quote-suggestions";
 
@@ -91,6 +91,7 @@ export default async function FinishListingPage() {
   const category = listing.service_type as string | null;
   const description = listing.bio as string | null;
   const minPhotos = minPhotosFor(category);
+  const recommendedPhotos = recommendedPhotosFor(category);
   const complete = isListingComplete({ ...counts, quoteProfile: quoteDone, category, description });
   const hasAbn = !!listing.abn;
   const steps = completionSteps({ ...counts, status: listing.status, hasAbn, quoteOption, quoteProfile: quoteDone, category, description });
@@ -124,7 +125,7 @@ export default async function FinishListingPage() {
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
-          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${minPhotos === 1 ? "a photo of you at work" : `${minPhotos} photos of your work`}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
+          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${isServiceLed(category) ? "a photo of you at work" : "a photo of your work"}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 
@@ -199,22 +200,23 @@ export default async function FinishListingPage() {
         <section id="photos" aria-labelledby="photos-heading" className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h2 id="photos-heading" className="text-lg font-semibold">
-              {minPhotos === 1 ? "A photo of you at work" : `Photos of your work (at least ${minPhotos})`}
+              {isServiceLed(category) ? "A photo of you at work" : "Photos of your work"}
             </h2>
             <p
               className={`flex items-center gap-1.5 text-sm font-medium ${counts.photos >= minPhotos ? "text-success-text" : "text-muted-foreground"}`}
               aria-live="polite"
             >
               {counts.photos >= minPhotos && <CheckCircle2 className="size-4" aria-hidden />}
-              {Math.min(counts.photos, minPhotos)} of {minPhotos} added
+              {counts.photos >= minPhotos ? `${counts.photos} added` : "1 needed to submit"}
             </p>
           </div>
-          {counts.photos < minPhotos && (
-            <p className="text-sm text-muted-foreground">
-              You need {minPhotos === 1 ? "1 photo" : `${minPhotos} photos`} before you can submit
-              {counts.photos > 0 ? `: ${minPhotos - counts.photos} more to go.` : "."} You can pick several at once.
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            {counts.photos < minPhotos
+              ? `One good photo is enough to submit. We recommend ${recommendedPhotos} or more: you can pick several at once, and add more any time, even after you're live.`
+              : counts.photos < recommendedPhotos
+                ? `You can submit now. Listings with ${recommendedPhotos} or more photos get more enquiries, so add more whenever you can.`
+                : "Great portfolio. You can add or remove photos any time."}
+          </p>
           <PortfolioUploader providerId={listing.id} userId={session.user.id} items={items ?? []} />
         </section>
 

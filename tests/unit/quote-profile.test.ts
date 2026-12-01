@@ -18,9 +18,9 @@ describe("quote profile rule (same as public.quote_profile_complete)", () => {
     expect(hasQuoteProfile({ ...row, pricing_model: "quote" })).toBe(true);
     expect(hasQuoteProfile({ ...row, pricing_model: "hourly" })).toBe(false);
   });
-  it("3 photos are still required; the profile replaces only the package", () => {
-    expect(isListingComplete({ photos: 3, packages: 0, quoteProfile: true })).toBe(true);
-    expect(isListingComplete({ photos: 2, packages: 0, quoteProfile: true })).toBe(false);
+  it("a photo is still required; the profile replaces only the package", () => {
+    expect(isListingComplete({ photos: 1, packages: 0, quoteProfile: true })).toBe(true);
+    expect(isListingComplete({ photos: 0, packages: 0, quoteProfile: true })).toBe(false);
     expect(isListingComplete({ photos: 3, packages: 0 })).toBe(false);
     expect(isListingComplete({ photos: 3, packages: 1 })).toBe(true);
   });

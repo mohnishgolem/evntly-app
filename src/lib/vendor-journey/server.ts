@@ -143,6 +143,8 @@ export async function pendingDraftFor(user: DraftViewer): Promise<(StoredDraft &
       .eq("claimed_by", user.id)
       .is("provider_id", null)
       .not("claimed_at", "is", null)
+      // A revoked claim is never resumed (20261208090000).
+      .is("revoked_at", null)
       .maybeSingle();
     if (held) return { row: held as DraftRow, draft: parseDraft((held as DraftRow).data), tokenHash: null, via: "claim" };
   }

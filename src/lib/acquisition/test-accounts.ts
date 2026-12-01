@@ -48,7 +48,7 @@ export type VendorProgress = {
 
 export type FunnelStage = "account" | "verified" | "listing_created" | "approved" | "completed";
 
-/** Furthest stage reached. Completed = approved + 3 photos + 1 active package. */
+/** Furthest stage reached. Completed = approved + meets the submission rule (1 photo + 1 active package, 20261208090000). */
 export function vendorStage(v: VendorProgress): FunnelStage {
   if (!v.verified) return "account";
   if (!v.listingStatus) return "verified";

@@ -22,8 +22,19 @@ export const DESCRIPTION_MIN_VISUAL = 80;
 export function isServiceLed(category: string | null | undefined): boolean {
   return (SERVICE_LED_CATEGORIES as readonly string[]).includes(category ?? "");
 }
-export function minPhotosFor(category: string | null | undefined): number {
-  return isServiceLed(category) ? 1 : MIN_PHOTOS;
+/** Photos needed to submit: one quality photo for every category (20261208090000). */
+export function minPhotosFor(category?: string | null): number {
+  void category;
+  return MIN_PHOTOS;
+}
+/**
+ * What we suggest, by category (never a blocker; reviewers judge quality):
+ * portfolio-led work needs more, service-led work fewer.
+ */
+export function recommendedPhotosFor(category: string | null | undefined): number {
+  if (category === "photographer" || category === "videographer") return 6;
+  if (isServiceLed(category)) return 2;
+  return 3;
 }
 export function descriptionMinFor(category: string | null | undefined): number {
   return isServiceLed(category) ? DESCRIPTION_MIN : DESCRIPTION_MIN_VISUAL;
@@ -107,8 +118,8 @@ export function completionSteps(c: {
       : { key: "details", label: "Add your ABN", detail: "Needed before you submit. Applying is free at abr.gov.au", done: false },
     {
       key: "photos",
-      label: minPhotos === 1 ? "Add a photo of you at work or your setup" : `Add at least ${minPhotos} photos of your work`,
-      detail: `${Math.min(c.photos, minPhotos)} of ${minPhotos} added`,
+      label: isServiceLed(c.category) ? "Add a photo of you at work or your setup" : "Add a photo of your work",
+      detail: c.photos >= minPhotos ? `${c.photos} added${c.photos < recommendedPhotosFor(c.category) ? ` · ${recommendedPhotosFor(c.category)} recommended` : ""}` : `1 needed · ${recommendedPhotosFor(c.category)} recommended`,
       done: c.photos >= minPhotos,
     },
     ...(c.category !== undefined

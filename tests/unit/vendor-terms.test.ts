@@ -56,9 +56,9 @@ describe("vendor fee promise", () => {
 
 describe("setup promises", () => {
   it("states the photo and package minimum the database enforces", () => {
-    expect(MIN_PHOTOS).toBe(3);
+    expect(MIN_PHOTOS).toBe(1);
     expect(MIN_PACKAGES).toBe(1);
-    expect(PHOTO_RULE).toContain(`${MIN_PHOTOS} photos`);
+    expect(PHOTO_RULE).toContain("a photo of your work");
     expect(PHOTO_RULE).toContain("one package");
   });
 

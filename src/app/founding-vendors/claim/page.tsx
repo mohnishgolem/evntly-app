@@ -10,7 +10,6 @@ import { getFoundingPlaces, getMyFoundingStatus } from "@/lib/data/founding";
 import { createClient } from "@/lib/supabase/server";
 import { hashInviteToken, looksLikeInviteToken } from "@/lib/founding/tokens";
 import { campaignFromParams, CLAIM_PATH, FOUNDING_PATH, referralFromParams, sourceFromParams, wantsAutoClaim, withAutoClaim, type FoundingSource } from "@/lib/founding/sources";
-import { MIN_PHOTOS } from "@/lib/profile-completeness";
 import { builderPath, singleVendorEntry, tagsFromNext } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = {
@@ -155,7 +154,7 @@ function WhatYouNeed() {
     "Your business name and category",
     "Your ABN (don't have one? Applying is free at abr.gov.au)",
     "A short description, your starting rate and the Sydney areas you service",
-    `At least ${MIN_PHOTOS} photos of your work (DJs, MCs, celebrants and event planners: 1 photo and a short description of how you run the day). You add these after you submit, before we approve your listing`,
+    "A photo of your work (3 or more recommended; DJs, MCs, celebrants and event planners: a photo and a short description of how you run the day). You add these after you submit, before we approve your listing",
   ];
   return (
     <div className="surface-raised mt-8 rounded-card p-5">

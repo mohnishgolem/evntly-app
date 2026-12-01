@@ -57,7 +57,7 @@ describe("pickProofListings (onboarding review item 3)", () => {
   it("shows only genuine, complete listings with a photo, up to three, in order", () => {
     const listings = [
       proof("a", "o1"),
-      proof("b", "o2"), // only 2 photos
+      proof("b", "o2"), // no photos
       proof("c", "o3", { avatar_url: null }),
       proof("d", "o4", { is_demo: true }),
       proof("e", "adm"),
@@ -68,7 +68,7 @@ describe("pickProofListings (onboarding review item 3)", () => {
     ];
     const owners = ["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"].map((id) => owner(id)).concat(owner("adm", { role: "admin" }));
     const counts = {
-      photos: ["a", "c", "d", "e", "f", "g", "h", "i"].flatMap((id) => photos(id, 3)).concat(photos("b", 2)),
+      photos: ["a", "c", "d", "e", "f", "g", "h", "i"].flatMap((id) => photos(id, 3)),
       packages: ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((id) => ({ provider_id: id })),
     };
     expect(pickProofListings(listings, owners, [], counts).map((l) => l.id)).toEqual(["a", "f", "h"]);
