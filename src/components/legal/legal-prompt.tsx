@@ -32,10 +32,13 @@ export function LegalPrompt({
   outstanding,
   firstTime,
   askMarketing,
+  alsoHiddenOn = [],
 }: {
   outstanding: LegalDocumentKey[];
   firstTime: boolean;
   askMarketing: boolean;
+  /** Extra paths that collect the same consent themselves. */
+  alsoHiddenOn?: string[];
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -46,7 +49,7 @@ export function LegalPrompt({
   const [marketing, setMarketing] = useState(false);
   const [done, setDone] = useState(false);
 
-  if (done || HIDDEN_ON.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
+  if (done || [...HIDDEN_ON, ...alsoHiddenOn].some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
   // The fee schedule is part of the Vendor Agreement page; list it once.
   const shown = outstanding.filter((d) => !(d === "vendor_fee_schedule" && outstanding.includes("vendor_agreement")));

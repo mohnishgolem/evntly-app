@@ -265,6 +265,36 @@ await (async () => {
   await ctx.close();
 })().catch((e) => ok("Scenario 6. completed", false, String(e.message).split("\n")[0]));
 
+// 6b. Expired / replaced code, and a pre-bound email that can't be swapped.
+await (async () => {
+  const email = `cf-expire-${run}@example.test`;
+  const d = prepare(`CF Expire ${run}`, { email });
+  const { ctx, p } = await device("android-chrome");
+  // Inject a different address into the claim form: the server must ignore it.
+  await go(p, `/become-a-vendor/claim/${d.token}`);
+  await p.evaluate(() => {
+    const f = [...document.forms].find((x) => x.textContent.includes("Claim your profile"));
+    const i = document.createElement("input");
+    i.type = "hidden"; i.name = "email"; i.value = "intruder-${run}@example.test";
+    f.appendChild(i);
+  });
+  await p.locator("form", { hasText: "Claim your profile" }).getByRole("checkbox").first().click();
+  sql("delete from public.rate_limit_buckets");
+  await p.getByRole("button", { name: "Claim my profile" }).click();
+  await p.waitForURL("**/become-a-vendor/sign-in?claim=1", { timeout: 20000 });
+  const first = await codeFor(email);
+  ok("Pre-bound email: the code went to the owner, not the injected address", !!first && (await mailIds(`intruder-${run}@example.test`)).length === 0);
+  sql("delete from public.rate_limit_buckets");
+  await p.getByRole("button", { name: "Send a new code" }).click();
+  const second = await codeFor(email, first ? [first.id] : []);
+  await typeCode(p, first?.code ?? "000000");
+  const oldRefused = p.url().includes("/sign-in");
+  ok("Replaced code: the old code is refused after 'Send a new code'", oldRefused || first?.code === second?.code, first?.code === second?.code ? "same code re-sent" : "");
+  if (oldRefused) await typeCode(p, second?.code ?? "000000");
+  ok("Replaced code: the new code works", p.url().includes("/become-a-vendor/saved"), p.url());
+  await ctx.close();
+})().catch((e) => ok("Scenario 6b completed", false, String(e.message).split("\n")[0]));
+
 // 7. Revoked claims can't block or be resumed (database hardening).
 {
   const u = sql(`select id from auth.users where email like 'cf-typed-${run}@example.test'`);
