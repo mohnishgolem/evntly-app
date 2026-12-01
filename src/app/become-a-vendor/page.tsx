@@ -11,7 +11,7 @@ import { getFoundingPlaces, getLiveVendorCount, getProofListings, type ProofList
 import { getCurrentUser } from "@/lib/data/user";
 import { hasPhoneTabBar, navRole } from "@/lib/nav";
 import { categoryLabel, LAUNCH_CITY } from "@/lib/config";
-import { campaignFromParams, referralFromParams, sourceFromParams } from "@/lib/founding/sources";
+import { campaignFromParams, referralFromParams, sourceFromParams, withFoundingTags } from "@/lib/founding/sources";
 import { pageMetadata } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import { EMPTY_DRAFT, type ListingDraft } from "@/lib/vendor-journey/draft";
@@ -74,10 +74,15 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
   const [session, liveVendors, proof, places] = await Promise.all([getCurrentUser(), getLiveVendorCount(), getProofListings(), getFoundingPlaces()]);
   const hasTabBar = hasPhoneTabBar(navRole(session?.profile?.role, !!session));
   const expired = params.link === "expired";
+  const tags = { source: sourceFromParams(params), referral: referralFromParams(params), campaign: campaignFromParams(params) };
+  // The builder link keeps this visit's tags (?src=, ?utm_content=), so the
+  // builder and the saved draft credit the post even if the in-app browser
+  // drops the cookie between pages.
+  const start = withFoundingTags(START, tags);
 
   return (
     <div className="bg-canvas">
-      <SourceCookie source={sourceFromParams(params)} referral={referralFromParams(params)} campaign={campaignFromParams(params)} />
+      <SourceCookie source={tags.source} referral={tags.referral} campaign={tags.campaign} />
 
       {expired && (
         <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl bg-secondary px-4 py-3 text-center text-[15px]">
@@ -97,7 +102,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             quote requests. Free to list.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" className="h-13 px-7 text-[17px]" nativeButton={false} render={<VendorCta href={START} where="hero">Start your free listing <ArrowRight aria-hidden /></VendorCta>} />
+            <Button size="lg" className="h-13 px-7 text-[17px]" nativeButton={false} render={<VendorCta href={start} where="hero">Start your free listing <ArrowRight aria-hidden /></VendorCta>} />
             <Button size="lg" variant="raised" className="h-13 px-7 text-[17px]" nativeButton={false} render={<VendorCta href="#help" where="hero_help">Set it up with me</VendorCta>} />
           </div>
           <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
@@ -187,7 +192,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             </li>
           ))}
         </ol>
-        <Button size="lg" className="mt-6 w-full sm:w-auto" nativeButton={false} render={<VendorCta href={START} where="how">Start your free listing</VendorCta>} />
+        <Button size="lg" className="mt-6 w-full sm:w-auto" nativeButton={false} render={<VendorCta href={start} where="how">Start your free listing</VendorCta>} />
       </section>
 
       {/* Pricing, eligibility, verification */}
@@ -285,7 +290,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
           hasTabBar ? "bottom-[calc(var(--tabbar-height)+var(--consent-h,0px))]" : "bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         )}
       >
-        <Button size="lg" className="w-full" nativeButton={false} render={<VendorCta href={START} where="sticky">Start your free listing</VendorCta>} />
+        <Button size="lg" className="w-full" nativeButton={false} render={<VendorCta href={start} where="sticky">Start your free listing</VendorCta>} />
       </div>
     </div>
   );

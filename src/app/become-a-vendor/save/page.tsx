@@ -39,8 +39,9 @@ export default async function SaveListingPage() {
       <Shell>
         <h1 className="text-title">We couldn&apos;t find your draft</h1>
         <p className="mt-3 text-muted-foreground">
-          Drafts are kept for 30 days on the device you started on, or under the email you saved them with. You can start
-          again (it only takes a few minutes) or use the listing form.
+          Drafts are kept for 30 days, on the device you started on and with the account you created there. You can start
+          again (it only takes a few minutes) or use the listing form. If you made an account with a different email, log in
+          with that one, or email hello@evntlyapp.com and we&apos;ll help.
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button size="lg" nativeButton={false} render={<Link href="/become-a-vendor/start">Build my listing</Link>} />
@@ -55,6 +56,7 @@ export default async function SaveListingPage() {
     <div className="min-h-full bg-canvas">
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-12">
         <div className="min-w-0">
+          <SavedListingFound name={pending.draft.businessName} />
           <p className="text-eyebrow text-primary-text">Last step</p>
           <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Your ABN and our agreement</h1>
           <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
@@ -66,6 +68,21 @@ export default async function SaveListingPage() {
           <ListingPreview draft={pending.draft} compact />
         </div>
       </div>
+    </div>
+  );
+}
+
+// After confirming their email (often in a different browser from the one
+// they built it in), the vendor sees their own listing is safe and can open
+// it to check or change anything before saving. Nothing is saved for them.
+function SavedListingFound({ name }: { name: string }) {
+  return (
+    <div role="status" className="mb-6 flex flex-col gap-3 rounded-2xl bg-secondary p-4 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-[15px] leading-relaxed">
+        <span className="font-semibold">Your email is confirmed.</span> {name.trim() ? `${name.trim()} is` : "Your listing is"} saved to your
+        account. It&apos;s still private.
+      </p>
+      <Button variant="raised" className="shrink-0" nativeButton={false} render={<Link href="/become-a-vendor/start?review=1">Open your saved listing</Link>} />
     </div>
   );
 }
