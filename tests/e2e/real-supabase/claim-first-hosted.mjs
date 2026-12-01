@@ -261,6 +261,7 @@ await (async () => {
   // a. Undeliverable address (typo'd domain): told straight away, no dead-end code screen.
   const n = prepare(`CFH Undeliverable ${run}`);
   const U = await device("android-chrome");
+  sql("delete from public.rate_limit_buckets"); // staging only: every test run shares one IP
   await go(U.p, `/become-a-vendor/claim/${n.token}`);
   await U.p.locator("#claim-email").fill(`cfh-typo-${run}@example.com`);
   await tickAndClaim(U.p);
@@ -287,7 +288,7 @@ await (async () => {
   await L2.p.getByText("Photos of your work").first().waitFor({ timeout: 30000 });
   if (PHOTO) {
     let failOnce = true;
-    await L2.ctx.route("**/storage/v1/object/portfolio/**", (r) => (failOnce && r.request().method() === "POST" ? ((failOnce = false), r.abort("failed")) : r.continue()));
+    await L2.ctx.route("**/storage/v1/object/portfolio/**", (r) => (failOnce ? ((failOnce = false), r.abort("failed")) : r.continue()));
     await L2.p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(PHOTO);
     await L2.p.getByText(/couldn't upload|Check your connection/i).first().waitFor({ timeout: 30000 }).catch(() => {});
     await L2.p.screenshot({ path: `${out}/upload-failed.png`, fullPage: true });
