@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isValidAbn, normalizeAbn } from "@/lib/abn";
 import { abnLookupOn, fetchAbnDetails, type AbnDetails } from "@/lib/abn-lookup";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { recordFunnelEvent } from "@/lib/funnel-events";
+import { recordFunnelEvent, visitorIdFromCookie } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { claimFirstFor, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
@@ -108,6 +108,12 @@ export async function startClaim(token: string, _prev: StartClaimState, formData
   const found = await markClaimLinkOpened(token);
   if (!found) redirect("/become-a-vendor?link=expired");
   await recordFunnelEvent("claim_started", { source: null });
+  // Pilot measurement: link this browser's analytics id (already set by the
+  // visitor cookie; nothing new collected) to the invitation, first browser
+  // only, so failure events can be attributed to a participant.
+  const vid = await visitorIdFromCookie();
+  const vdb = draftsDb();
+  if (vid && vdb) await vdb.from("vendor_listing_drafts").update({ visitor_id: vid }).eq("id", found.row.id).is("visitor_id", null);
 
   const supabase = await createClient();
   const {
@@ -154,7 +160,6 @@ const DECLINE_REASONS = { not_mine: "Not my business", not_interested: "Not inte
  * (Admin → Vendor drafts, admin + MFA). Outreach to that business pauses
  * meanwhile. Found in the 2 Dec security review.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes the previous state first
 export async function declineClaim(token: string, _prev: DeclineState, formData: FormData): Promise<DeclineState> {
   const reason = formData.get("reason")?.toString() as keyof typeof DECLINE_REASONS;
   if (!(reason in DECLINE_REASONS)) return { error: "Choose an option." };

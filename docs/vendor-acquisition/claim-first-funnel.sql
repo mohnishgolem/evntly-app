@@ -1,14 +1,32 @@
 -- Claim-first conversion review. READ-ONLY. Run on production with the
 -- read-only connection (or on staging to check the queries).
--- Synthetic and internal accounts are excluded the same way as
--- src/lib/acquisition/test-accounts.ts (reserved test domains, evntlyapp.com,
--- +qa/+test aliases) and drafts made by the QA staff account.
+-- Synthetic and internal accounts: the canonical block shared with
+-- vendor_kpis.sql (pinned by tests/unit/reporting-sql.test.ts), plus drafts
+-- made by the QA staff account.
 
-with test_users as (
-  select u.id from auth.users u
-  where lower(u.email) ~ '@(example\.(com|net|org)|[^@]+\.(test|invalid|example|localhost)|evntlyapp\.com)$'
-     or lower(split_part(u.email, '@', 1)) ~ '\+(qa|test)'
+with
+-- BEGIN canonical test accounts (keep identical in every current query)
+test_accounts as (
+  select u.id::text as user_id
+  from public.users u
+  join auth.users au on au.id::text = u.id::text
+  where u.role = 'admin'
+     or split_part(lower(u.email), '@', 2) = 'evntlyapp.com'
+     or split_part(lower(u.email), '@', 2) ~ '^example\.(com|net|org)$'
+     or split_part(lower(u.email), '@', 2) ~ '\.(test|invalid|example|localhost)$'
+     or split_part(lower(u.email), '@', 1) ~ '\+(qa|test)'
+     or coalesce(au.raw_user_meta_data->>'full_name', au.raw_user_meta_data->>'name', '') ~* '(^|[^a-z])(qa|test)([^a-z]|$)'
+     or u.id::text in ('75ff584a-0dc5-41cc-b69e-566f4bd731fa') -- "saim", internal test vendor
+     or exists (select 1 from public.beta_applications ba where ba.user_id::text = u.id::text and coalesce(ba.campaign, '') ilike 'qa%')
 ),
+test_listings as (
+  select sp.id::text as provider_id
+  from public.service_providers sp
+  where coalesce(sp.is_demo, false)
+     or coalesce(sp.name, '') ~* '(^|[^a-z])(qa|test)([^a-z]|$)'
+     or sp.owner_user_id::text in (select user_id from test_accounts)
+),
+-- END canonical test accounts
 drafts as (
   select d.*,
          (d.email_source = 'owner_provided') as email_given
@@ -16,7 +34,7 @@ drafts as (
   left join auth.users staff on staff.id = d.created_by
   where d.origin = 'assisted'
     and coalesce(staff.email, '') not like '%@example.test'
-    and (d.claimed_by is null or d.claimed_by not in (select id from test_users))
+    and (d.claimed_by is null or d.claimed_by::text not in (select user_id from test_accounts))
     and d.created_at >= now() - interval '60 days'
 ),
 listing as (

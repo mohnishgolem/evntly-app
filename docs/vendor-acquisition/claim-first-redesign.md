@@ -213,7 +213,7 @@ Outreach: `.claude/skills/evntly-outreach-drafter/references/claim-first-email-a
 4. Invite 5–10 vendors who have said yes in a DM, over about a week. Ask for the email with the approved line (`claim-first-email-ask.md`). Don't chase.
 5. Review after 7 days, or as soon as 5 pilot vendors have reached "submitted" or gone quiet for 3 days.
 
-**Scorecard:** `docs/vendor-acquisition/claim-first-pilot-scorecard.sql` (read-only, one row).
+**Scorecard:** `docs/vendor-acquisition/claim-first-pilot-scorecard.sql` (read-only; one row per measure with vendor counts, denominators and percentages). Its cohort is the list of selected interested businesses, so vendors who never give an email or never get a link are counted. **Where each vendor stops:** `claim-first-pilot-journeys.sql`. Both are checked against synthetic fixtures with known answers (`tests/e2e/real-supabase/reporting-fixtures.sh`).
 
 | Measure | How | Go-wide signal | Stop/rethink signal |
 |---|---|---|---|
