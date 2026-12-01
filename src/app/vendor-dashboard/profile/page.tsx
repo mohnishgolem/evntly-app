@@ -23,6 +23,7 @@ import { logout } from "@/lib/actions/auth";
 import { categoryLabel } from "@/lib/config";
 import { formatAbn } from "@/lib/abn";
 import { getPaymentsStatus } from "@/lib/payments/server";
+import { ModeSwitchCard } from "@/components/site/mode-switch-card";
 
 export const metadata: Metadata = {
   title: "Profile",
@@ -119,6 +120,9 @@ export default async function VendorProfilePage() {
           {primary?.abn && <p className="text-xs text-muted-foreground">ABN {formatAbn(primary.abn)}</p>}
         </div>
       </div>
+
+      {/* One account: plan personal events without a second sign-up. */}
+      <ModeSwitchCard to="planning" />
 
       <Group
         title="Business"

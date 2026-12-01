@@ -26,7 +26,8 @@ export type VendorCtaPlacement =
   | "home_section"
   | "home_empty"
   | "nav_drawer"
-  | "header";
+  | "header"
+  | "profile";
 
 export function listBusinessHref(where: VendorCtaPlacement): string {
   return `${LIST_BUSINESS_PATH}?utm_content=${where}`;

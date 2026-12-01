@@ -2,7 +2,7 @@ import Link from "next/link";
 import { sessionNavRole } from "@/lib/data/account-mode";
 import { SWITCH_TARGET, canSwitchMode } from "@/lib/account-mode";
 import { Suspense } from "react";
-import { ArrowLeftRight, Menu, Store } from "lucide-react";
+import { Menu, Store } from "lucide-react";
 import { getCurrentUser, getUnreadMessageCount } from "@/lib/data/user";
 import { Button } from "@/components/ui/button";
 import { NavDrawer } from "@/components/site/nav-drawer";
@@ -67,37 +67,21 @@ async function HeaderActions() {
   return (
     <div className="flex items-center gap-1 sm:gap-1.5">
       {switchTo && <ModeSync rendered={role === "vendor" ? "business" : "planning"} />}
-      {/* The account pill, in the top bar at every width: business accounts
-          switch between planning and business; customers can add a business
-          to the same account. Phones get the short label (the icon says
-          "switch"); the full one is the accessible name. */}
-      {switchTo ? (
+      {/* Customers: "List your business" in the top bar at every width (it
+          adds a business to the same account). Business accounts switch
+          between planning and business from their Profile page and the menu. */}
+      {role === "customer" && !switchTo && (
         <Button
           variant="outline"
           className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
           nativeButton={false}
           render={
-            <Link href={switchTo.href} aria-label={switchTo.label}>
-              <ArrowLeftRight className="size-4" strokeWidth={1.9} aria-hidden />
-              <span className="sm:hidden">{role === "vendor" ? "Planning" : "Business"}</span>
-              <span className="hidden sm:inline">{switchTo.label}</span>
-            </Link>
+            <VendorCta href={listBusinessHref("header")} where="header">
+              <Store className="hidden size-4 md:block" strokeWidth={1.9} aria-hidden />
+              {LIST_BUSINESS_LABEL}
+            </VendorCta>
           }
         />
-      ) : (
-        role === "customer" && (
-          <Button
-            variant="outline"
-            className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
-            nativeButton={false}
-            render={
-              <VendorCta href={listBusinessHref("header")} where="header">
-                <Store className="hidden size-4 md:block" strokeWidth={1.9} aria-hidden />
-                {LIST_BUSINESS_LABEL}
-              </VendorCta>
-            }
-          />
-        )
       )}
       {/* Customers have Messages in the phone tab bar; vendors don't. */}
       {role === "vendor" && <MessagesButton unread={unread} />}

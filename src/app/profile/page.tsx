@@ -19,6 +19,9 @@ import {
   Lock,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/data/user";
+import { sessionNavRole } from "@/lib/data/account-mode";
+import { canSwitchMode } from "@/lib/account-mode";
+import { ModeSwitchCard } from "@/components/site/mode-switch-card";
 import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/lib/actions/auth";
 
@@ -68,6 +71,14 @@ export default async function ProfilePage() {
   const pushPublicKey = await getVapidPublicKey();
   const savedCount = session.profile?.saved_providers?.length ?? 0;
   const isAdmin = session.profile?.role === "admin";
+  // Business accounts switch modes here; customers can add a business.
+  const switchTo = canSwitchMode(session.profile?.role)
+    ? (await sessionNavRole(session)) === "vendor"
+      ? "planning"
+      : "business"
+    : isAdmin
+      ? null
+      : "list";
   const label = session.displayName || email;
   const initial = (label ?? "?").charAt(0).toUpperCase();
 
@@ -82,6 +93,8 @@ export default async function ProfilePage() {
         <p className="text-lg font-semibold">{session.displayName || "Your account"}</p>
         <p className="text-sm text-muted-foreground">{email}</p>
       </div>
+
+      {switchTo && <ModeSwitchCard to={switchTo} />}
 
       <div className="mb-6 grid grid-cols-2 gap-3">
         <Link
@@ -124,12 +137,8 @@ export default async function ProfilePage() {
         <Row icon={Bell} label="Notification preferences" href="/dashboard/settings/notifications" />
         <Row icon={Heart} label="Saved vendors" href="/saved" />
         <Row icon={KeyRound} label="Security (two-factor)" href="/profile/security" />
-        <Row icon={Ban} label="Blocked people" href="/profile/blocked" />
-        {vendorListing ? (
-          <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />
-        ) : (
-          <Row icon={Store} label="List your business" href="/vendor-signup" last />
-        )}
+        <Row icon={Ban} label="Blocked people" href="/profile/blocked" last={!vendorListing} />
+        {vendorListing && <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />}
       </div>
 
       <div className="mb-6 overflow-hidden rounded-2xl bg-secondary">
