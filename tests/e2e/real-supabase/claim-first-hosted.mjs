@@ -96,7 +96,11 @@ async function tickAndClaim(p) {
 async function axe(p, label) {
   if (!AXE) return;
   await p.addScriptTag({ content: AXE });
-  const v = await p.evaluate(async () => (await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa"] })).violations.map((x) => `${x.impact}:${x.id}(${x.nodes.length})`));
+  const v = await p.evaluate(async () =>
+    (await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa"] })).violations.map(
+      (x) => `${x.impact}:${x.id}(${x.nodes.length}: ${x.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} "${(n.html || "").replace(/<[^>]+>/g, "").trim().slice(0, 40)}"`).join("; ")})`
+    )
+  );
   const bad = v.filter((x) => /^(critical|serious)/.test(x));
   ok(`Accessibility (axe, WCAG A/AA): ${label}: no critical or serious issues`, bad.length === 0, v.join(", ") || "none");
 }
@@ -146,7 +150,8 @@ for (const name of Object.keys(DEVICES)) {
       await p.getByText("Saved.").first().waitFor({ timeout: 15000 }).catch(() => {});
     }
     await p.getByRole("button", { name: /Confirm quote details|Save quote details/ }).click();
-    await p.getByText("Saved").first().waitFor({ timeout: 15000 }).catch(() => {});
+    // The quote form's own confirmation (the description shows "Saved." too).
+    await p.locator("form", { hasText: "How customers see your price" }).getByRole("status").waitFor({ timeout: 20000 }).catch(() => {});
     await go(p, "/vendor-dashboard/finish");
     await p.screenshot({ path: `${shots}-3-finish.png`, fullPage: true });
     await p.getByRole("button", { name: "Submit for review" }).click();

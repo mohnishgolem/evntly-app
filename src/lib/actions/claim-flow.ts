@@ -116,7 +116,7 @@ export async function startClaim(token: string, _prev: StartClaimState, formData
     // Save here and go straight to a page (a server action's redirect can't
     // land on the /continue route handler from the client router).
     await rememberClaim(user.email ?? "", marketing);
-    const saved = await claimFirstAutoSave({ marketing });
+    const saved = await claimFirstAutoSave({ marketing }, token);
     redirect(saved ?? "/become-a-vendor/save");
   }
 

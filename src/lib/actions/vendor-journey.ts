@@ -230,7 +230,7 @@ function socialLink(d: ListingDraft) {
  * for claim-first, by /become-a-vendor/continue once the vendor ticked the
  * Vendor Service Agreement on the claim page (createVendorListing records it).
  */
-export async function saveClaimedDraft(input: unknown): Promise<{ to: string } | { error: string }> {
+export async function saveClaimedDraft(input: unknown, linkToken?: string): Promise<{ to: string } | { error: string }> {
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the form and try again." };
   const supabase = await createClient();
@@ -240,7 +240,7 @@ export async function saveClaimedDraft(input: unknown): Promise<{ to: string } |
   if (!user?.email) return { error: "Log in to save your listing." };
   if (!user.email_confirmed_at) return { error: "Confirm your email address first. We sent you a code when you signed up." };
 
-  const pending = await pendingDraftFor({ id: user.id, email: user.email, emailVerified: true });
+  const pending = await pendingDraftFor({ id: user.id, email: user.email, emailVerified: true }, linkToken);
   if (!pending) return { error: "We couldn't find your draft. It may have expired; start again from Become a vendor." };
   const { row, draft } = pending;
   if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };

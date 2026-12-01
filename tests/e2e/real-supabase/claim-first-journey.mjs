@@ -285,11 +285,12 @@ await (async () => {
   const first = await codeFor(email);
   ok("Pre-bound email: the code went to the owner, not the injected address", !!first && (await mailIds(`intruder-${run}@example.test`)).length === 0);
   sql("delete from public.rate_limit_buckets");
+  await wait(61000); // Supabase sends one code per address per 60 s; a new code replaces the old one
   await p.getByRole("button", { name: "Send a new code" }).click();
   const second = await codeFor(email, first ? [first.id] : []);
   await typeCode(p, first?.code ?? "000000");
   const oldRefused = p.url().includes("/sign-in");
-  ok("Replaced code: the old code is refused after 'Send a new code'", oldRefused || first?.code === second?.code, first?.code === second?.code ? "same code re-sent" : "");
+  ok("Replaced code: the old code is refused after 'Send a new code'", oldRefused && !!second && second.code !== first?.code, `old ${oldRefused ? "refused" : "accepted"}, new code ${second ? "sent" : "not sent"}`);
   if (oldRefused) await typeCode(p, second?.code ?? "000000");
   ok("Replaced code: the new code works", p.url().includes("/become-a-vendor/saved"), p.url());
   await ctx.close();

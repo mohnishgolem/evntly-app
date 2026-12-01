@@ -132,7 +132,12 @@ export async function draftForAccount(user: DraftViewer): Promise<StoredDraft | 
  * Assisted drafts are only ever returned for the email the owner gave
  * permission with.
  */
-export async function pendingDraftFor(user: DraftViewer): Promise<(StoredDraft & { via: "claim" | "cookie" | "account" | "email" }) | null> {
+/**
+ * `linkToken`: the claim link this very request holds (claim-first, signed
+ * in): used instead of the cookie, which the same request has only just set
+ * and may not read back. Same bearer rules as the cookie.
+ */
+export async function pendingDraftFor(user: DraftViewer, linkToken?: string): Promise<(StoredDraft & { via: "claim" | "cookie" | "account" | "email" }) | null> {
   const db = draftsDb();
   // A claim this account already holds (a retry after a lost reply or a
   // failed save): continue it, whatever link or cookie this browser has.
@@ -148,7 +153,7 @@ export async function pendingDraftFor(user: DraftViewer): Promise<(StoredDraft &
       .maybeSingle();
     if (held) return { row: held as DraftRow, draft: parseDraft((held as DraftRow).data), tokenHash: null, via: "claim" };
   }
-  const own = await draftFromCookie();
+  const own = linkToken ? await draftByToken(linkToken).then((f) => (f ? { ...f, token: linkToken } : null)) : await draftFromCookie();
   const email = user.email?.trim().toLowerCase() ?? "";
   // The cookie is the draft's bearer credential, as before. Prepared drafts
   // without an email (owner known by Instagram or website) only reach a

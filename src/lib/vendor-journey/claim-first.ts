@@ -53,7 +53,7 @@ export async function forgetClaim(): Promise<void> {
  * Save screen (another browser, no consent, or an error it will explain).
  * Called by /become-a-vendor/continue and by the email-code action.
  */
-export async function claimFirstAutoSave(given?: { marketing: boolean }): Promise<string | null> {
+export async function claimFirstAutoSave(given?: { marketing: boolean }, linkToken?: string): Promise<string | null> {
   // `given`: consent ticked in this very request (the cookie may not read back yet).
   const consent = claimFirst() ? (given ?? (await claimConsent())) : null;
   if (!consent) return null;
@@ -75,7 +75,7 @@ export async function claimFirstAutoSave(given?: { marketing: boolean }): Promis
   const { saveClaimedDraft } = await import("@/lib/actions/vendor-journey");
   const { FINISH_PATH } = await import("@/lib/listing-completion");
   const { recordFunnelEvent } = await import("@/lib/funnel-events");
-  const res = await saveClaimedDraft({ abn: "", gstRegistered: false, acceptedVendorAgreement: true, phone: "", photoHelp: false });
+  const res = await saveClaimedDraft({ abn: "", gstRegistered: false, acceptedVendorAgreement: true, phone: "", photoHelp: false }, linkToken);
   if ("error" in res) {
     console.error("[claim-first] auto-save fell back to the Save screen:", res.error);
     return null;
