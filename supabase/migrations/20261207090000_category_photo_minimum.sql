@@ -126,6 +126,9 @@ security definer
 set search_path to ''
 as $$
   select jsonb_build_object(
+    -- #110 (live since 1 Dec): the app writes its pending_user_id column.
+    '20261202090000_vendor_draft_pending_owner',
+      exists (select 1 from pg_catalog.pg_attribute where attrelid = 'public.vendor_listing_drafts'::regclass and attname = 'pending_user_id' and not attisdropped),
     '20261201100000_claim_ownership_verification',
       to_regprocedure('public.admin_ownership_action(uuid, uuid, text, text, text)') is not null
       and exists (select 1 from pg_catalog.pg_trigger where tgname = 'trg_service_providers_claim_ownership_gate' and not tgisinternal),
