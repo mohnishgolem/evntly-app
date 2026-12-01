@@ -223,7 +223,14 @@ function socialLink(d: ListingDraft) {
  * the owner then adds photos and submits it for review on the finish page,
  * and an admin approves it before anyone can see it.
  */
-export async function saveDraftAsListing(input: unknown): Promise<SaveListingState> {
+/**
+ * Saves this browser's (or this verified email's) draft as the signed-in
+ * vendor's private listing: the claim reservation, the listing, the links
+ * and the extras. Returns where to go next. Shared by the Save screen and,
+ * for claim-first, by /become-a-vendor/continue once the vendor ticked the
+ * Vendor Service Agreement on the claim page (createVendorListing records it).
+ */
+export async function saveClaimedDraft(input: unknown): Promise<{ to: string } | { error: string }> {
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the form and try again." };
   const supabase = await createClient();
@@ -275,9 +282,9 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     // Saved on an earlier attempt (the reply was lost): finish the extras.
     await finishSavedListing(supabase, row, draft, parsed.data.photoHelp);
     await clearDraftCookie();
-    redirect(FINISH_PATH);
+    return { to: FINISH_PATH };
   }
-  if (claim === "has_listing") redirect("/vendor-dashboard");
+  if (claim === "has_listing") return { to: "/vendor-dashboard" };
   if (claim !== "claimed" && claim !== "resumed") return { error: CLAIM_ERRORS[claim] ?? CLAIM_ERRORS.not_found };
 
   // Founding place first (same RPC as the claim page). Never blocks saving.
@@ -306,7 +313,7 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement, deferAbn: claimSaveBeforeAbn() }
   );
   if ("error" in result) return { error: result.error };
-  if ("existing" in result) redirect("/vendor-dashboard");
+  if ("existing" in result) return { to: "/vendor-dashboard" };
   // The claim must now read as saved (linked to this listing). If not, say so loudly:
   // the approval gate still blocks every listing of this account by claimant.
   if ((await reserve()) !== "saved") console.error("[vendor-journey] listing created but claim not linked", row.id);
@@ -326,7 +333,13 @@ export async function saveDraftAsListing(input: unknown): Promise<SaveListingSta
     "listing_created",
     cookieSource ? { detail: row.origin } : { detail: row.origin, source: draftSource, campaign: draftSource ? row.campaign : null }
   );
-  redirect(FINISH_PATH);
+  return { to: FINISH_PATH };
+}
+
+export async function saveDraftAsListing(input: unknown): Promise<SaveListingState> {
+  const res = await saveClaimedDraft(input);
+  if ("error" in res) return { error: res.error };
+  redirect(res.to);
 }
 
 const CLAIM_ERRORS: Record<string, string> = {

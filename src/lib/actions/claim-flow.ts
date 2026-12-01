@@ -7,7 +7,11 @@ import { isValidAbn, normalizeAbn } from "@/lib/abn";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
-import { claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimFirst, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { rememberClaim } from "@/lib/vendor-journey/claim-first";
+import { draftByToken, draftsDb, logDraftEvent } from "@/lib/vendor-journey/server";
+import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
+import { requestEmailCode } from "@/lib/actions/auth";
 
 // The three-screen claim of a prepared listing (workstream B, PR 4):
 //   1. Review  (the claim link page)  → "Yes, it's my business"
@@ -66,4 +70,91 @@ export async function signOutToClaim() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/become-a-vendor/sign-in");
+}
+
+export type StartClaimState = { error?: string; fieldErrors?: { email?: string[]; agree?: string[] } } | null;
+
+/**
+ * Claim-first: the claim page's one form. One consent tick (Terms, Vendor
+ * Service Agreement, Privacy Policy) and an emailed code. The code goes to
+ * the email the owner gave us in our chat when there is one (never one we
+ * found published, and never an address typed over it); otherwise to the
+ * address they type. The address is never echoed back to the page. Rate
+ * limits, the claim reservation and the ownership rules are the existing
+ * ones: this only removes screens.
+ */
+export async function startClaim(token: string, _prev: StartClaimState, formData: FormData): Promise<StartClaimState> {
+  if (!claimFirst()) redirect(`/become-a-vendor/claim/${encodeURIComponent(token)}`);
+  if (formData.get("agree") !== "on") return { fieldErrors: { agree: ["Tick the box to agree and continue"] } };
+  const marketing = formData.get("marketingOptIn") === "on";
+
+  const found = await markClaimLinkOpened(token);
+  if (!found) redirect("/become-a-vendor?link=expired");
+  await recordFunnelEvent("claim_started", { source: null });
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) {
+    // Already signed in on this browser: the consent is all that's missing.
+    await rememberClaim(user.email ?? "", marketing);
+    redirect(CONTINUE_PATH);
+  }
+
+  const given = found.row.email_source === "owner_provided" && found.row.email ? found.row.email : null;
+  const email = given ?? formData.get("email")?.toString().trim() ?? "";
+  const fd = new FormData();
+  fd.set("email", email);
+  fd.set("agreedToTerms", "on");
+  fd.set("next", CONTINUE_PATH);
+  const sent = await requestEmailCode(null, fd);
+  if (!sent?.codeSent) {
+    await recordFunnelEvent("code_failed", { source: null, detail: sent?.fieldErrors?.email ? "bad_email" : "send_failed" });
+    if (sent?.fieldErrors?.email) return { fieldErrors: { email: sent.fieldErrors.email } };
+    return { error: sent?.error ?? "We couldn't send a code just now. Please try again." };
+  }
+  await rememberClaim(email, marketing);
+  await recordFunnelEvent("code_requested", { source: null, detail: given ? "owner_email" : "typed_email" });
+  redirect("/become-a-vendor/sign-in?claim=1");
+}
+
+export type DeclineState = { done?: "declined" | "reported"; error?: string } | null;
+const DECLINE_REASONS = { not_mine: "Not my business", not_interested: "Not interested", wrong_details: "Details are wrong" } as const;
+
+/**
+ * "Not my business / Not interested / Something's wrong", in the page (a
+ * mailto: often does nothing inside Instagram or Facebook). Declining
+ * revokes the link and stops outreach to that business; "something's wrong"
+ * keeps the link and flags it for the team. Logged either way.
+ */
+export async function declineClaim(token: string, _prev: DeclineState, formData: FormData): Promise<DeclineState> {
+  const reason = formData.get("reason")?.toString() as keyof typeof DECLINE_REASONS;
+  if (!(reason in DECLINE_REASONS)) return { error: "Choose an option." };
+  const found = await draftByToken(token);
+  const db = draftsDb();
+  if (!found || found.row.origin !== "assisted" || found.row.claimed_at || !db) return { done: reason === "wrong_details" ? "reported" : "declined" };
+  const note = `${DECLINE_REASONS[reason]} (from the claim page)`;
+  if (reason === "wrong_details") {
+    await logDraftEvent(found.row.id, "removal_requested", null, note.slice(0, 500));
+    await recordFunnelEvent("claim_declined", { source: null, detail: reason });
+    return { done: "reported" };
+  }
+  await db.from("vendor_listing_drafts").update({ revoked_at: new Date().toISOString() }).eq("id", found.row.id).is("revoked_at", null);
+  await logDraftEvent(found.row.id, "removal_requested", null, note);
+  if (found.row.prospect_id) {
+    await db
+      .from("vendor_prospects")
+      .update({ do_not_contact: true, do_not_contact_reason: note, do_not_contact_at: new Date().toISOString() })
+      .eq("id", found.row.prospect_id)
+      .eq("do_not_contact", false);
+  }
+  await recordFunnelEvent("claim_declined", { source: null, detail: reason });
+  return { done: "declined" };
+}
+
+/** Success screen: "I'll finish later". The checklist keeps everything. */
+export async function finishLater() {
+  await recordFunnelEvent("finish_later", { source: null });
+  redirect("/vendor-dashboard");
 }

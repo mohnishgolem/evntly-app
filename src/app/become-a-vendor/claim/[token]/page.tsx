@@ -6,7 +6,9 @@ import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { openClaimLink } from "@/lib/actions/vendor-journey";
 import { confirmClaimLink } from "@/lib/actions/claim-flow";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
-import { claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
+import { claimFirst, claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
+import { ClaimForm, DeclinePanel } from "@/components/vendor-journey/claim-form";
+import { FunnelPing } from "@/components/founding/funnel-ping";
 import { draftByToken } from "@/lib/vendor-journey/server";
 import type { ListingDraft } from "@/lib/vendor-journey/draft";
 
@@ -49,6 +51,7 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
   const confirm = confirmClaimLink.bind(null, token);
   const abnLater = claimSaveBeforeAbn();
   const threeScreens = claimThreeScreens();
+  if (claimFirst()) return <ClaimFirstPage token={token} found={found} />;
 
   return (
     <div className="min-h-full bg-canvas">
@@ -159,6 +162,67 @@ function OwnDraft({ token, draft }: { token: string; draft: ListingDraft }) {
         </div>
         <div>
           <ListingPreview draft={draft} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Claim-first (Sai, 1 Dec 2026): review, then claim right here with one
+// consent tick and an emailed code. Trust details up front.
+function ClaimFirstPage({ token, found }: { token: string; found: NonNullable<Awaited<ReturnType<typeof draftByToken>>> }) {
+  const open = openClaimLink.bind(null, token);
+  const emailGiven = found.row.email_source === "owner_provided" && !!found.row.email;
+  const prepared = new Date(found.row.created_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" });
+  return (
+    <div className="min-h-full bg-canvas">
+      <FunnelPing event="claim_reviewed" />
+      <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-14">
+        <div className="min-w-0">
+          <p className="text-eyebrow text-primary-text">Prepared for you by Evntly</p>
+          <h1 className="mt-2 text-[30px] leading-tight font-bold tracking-tight sm:text-[38px]">Your Evntly profile is ready to claim</h1>
+          <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground">
+            You said yes in our chat, so on {prepared} we drafted this from your public business profile. Check it, then claim it: it takes about a
+            minute. It stays private until you submit it and we&apos;ve checked it.
+          </p>
+          <ul className="mt-6 space-y-3 text-[15px]">
+            <li className="flex gap-3">
+              <Lock className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="font-semibold">Private.</span> Nobody else can see this draft. Don&apos;t forward this link.
+              </span>
+            </li>
+            <li className="flex gap-3">
+              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="font-semibold">Free to list.</span> See the{" "}
+                <Link href="/founding-vendors" target="_blank" className="underline underline-offset-2">
+                  Founding Vendor terms
+                </Link>{" "}
+                for how it works. We can&apos;t promise enquiries or bookings, and a real person checks every listing.
+                {!emailGiven && found.row.email_source !== "published" && (
+                  <> After you claim it, we&apos;ll send a short code to your business&apos;s Instagram or Facebook to confirm it&apos;s really yours.</>
+                )}
+              </span>
+            </li>
+          </ul>
+          <ClaimForm token={token} emailGiven={emailGiven} />
+          <form action={open} className="mt-3">
+            <Button type="submit" size="lg" variant="raised" className="w-full">
+              Change something first
+            </Button>
+          </form>
+          <DeclinePanel token={token} />
+          <p className="mt-4 text-sm text-muted-foreground">
+            Questions? Reply to the message we sent you, or email hello@evntlyapp.com. How we handle your details:{" "}
+            <Link href="/privacy-policy" target="_blank" className="underline underline-offset-2">
+              Privacy Policy
+            </Link>
+            .
+          </p>
+        </div>
+        <div>
+          <ListingPreview draft={found.draft} />
         </div>
       </div>
     </div>

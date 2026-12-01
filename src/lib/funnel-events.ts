@@ -41,6 +41,16 @@ export const FUNNEL_EVENTS = [
   "ownership_verified",
   "listing_published",
   "profile_enhanced",
+  // Claim-first (20261208090000). Never a code, token, email or ABN in detail.
+  "claim_reviewed",
+  "code_requested",
+  "code_failed",
+  "claim_saved",
+  "finish_later",
+  "abn_added",
+  "photo_added",
+  "photo_failed",
+  "claim_declined",
 ] as const;
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];
 
@@ -57,6 +67,8 @@ export const CLIENT_FUNNEL_EVENTS: readonly FunnelEvent[] = [
   "builder_preview",
   "save_clicked",
   "claim_started",
+  // Claim page actually shown in a browser (link-preview bots don't run scripts).
+  "claim_reviewed",
 ];
 
 export function isFunnelEvent(value: unknown): value is FunnelEvent {
@@ -110,6 +122,11 @@ export async function foundingCampaignFromCookie(): Promise<string | null> {
 /** The claim-funnel steps added by migration 20261202100000. */
 export const CLAIM_FUNNEL_EVENTS: readonly FunnelEvent[] = ["claim_started", "auth_completed", "ownership_verified", "listing_published", "profile_enhanced"];
 
+/** The claim-first steps (migration 20261208090000): off until CLAIM_FIRST=on, as the database refuses them before it. */
+export const CLAIM_FIRST_EVENTS: readonly FunnelEvent[] = [
+  "claim_reviewed", "code_requested", "code_failed", "claim_saved", "finish_later", "abn_added", "photo_added", "photo_failed", "claim_declined",
+];
+
 /**
  * Off unless CLAIM_FUNNEL_EVENTS=on: before migration 20261202100000 the
  * database's event list refuses them (every attempt would log an error).
@@ -123,6 +140,7 @@ export async function recordFunnelEvent(
   opts: { source?: FoundingSource | null; campaign?: string | null; detail?: string | null; visitorId?: string | null } = {}
 ): Promise<void> {
   if (CLAIM_FUNNEL_EVENTS.includes(event) && !claimFunnelEventsOn()) return;
+  if (CLAIM_FIRST_EVENTS.includes(event) && process.env.CLAIM_FIRST !== "on") return;
   try {
     const admin = createAdminClient();
     if (!admin) return;

@@ -125,7 +125,35 @@ export function EmailCodeSignIn({ next, inAppBrowser = false }: { next: string; 
   );
 }
 
-function CodeStep({ email, next, marketing, onChangeEmail }: { email: string; next: string; marketing: boolean; onChangeEmail: () => void }) {
+/**
+ * Claim-first code screen: the address stays in an httpOnly cookie on the
+ * server, so the page only names it ("the email you gave us in our chat").
+ */
+export function ClaimCodeStep({ next, given }: { next: string; given: boolean }) {
+  return (
+    <CodeStep
+      email=""
+      next={next}
+      marketing={false}
+      claim={{ label: given ? "the email you gave us in our chat" : "your email", given }}
+      onChangeEmail={() => history.back()}
+    />
+  );
+}
+
+function CodeStep({
+  email,
+  next,
+  marketing,
+  onChangeEmail,
+  claim,
+}: {
+  email: string;
+  next: string;
+  marketing: boolean;
+  onChangeEmail: () => void;
+  claim?: { label: string; given: boolean };
+}) {
   const [state, verifyAction, verifying] = useActionState(verifyEmailCode, null as EmailCodeState);
   const [resendState, resendAction, resending] = useActionState(requestEmailCode, null as EmailCodeState);
   const [code, setCode] = useState("");
@@ -144,8 +172,8 @@ function CodeStep({ email, next, marketing, onChangeEmail }: { email: string; ne
       <div className="rounded-2xl bg-secondary px-4 py-4 text-[15px]">
         <p className="font-semibold">Check your email</p>
         <p className="mt-1 text-muted-foreground">
-          We sent a 6-digit code to <span className="font-medium break-all text-foreground">{email}</span>. Keep this page
-          open and type it here.
+          We sent a 6-digit code to <span className="font-medium break-all text-foreground">{claim ? claim.label : email}</span>. Keep this
+          page open and type it here{claim ? ": your listing saves as soon as it's right" : ""}.
         </p>
       </div>
 
@@ -158,7 +186,7 @@ function CodeStep({ email, next, marketing, onChangeEmail }: { email: string; ne
           startTransition(() => verifyAction(data));
         }}
       >
-        <input type="hidden" name="email" value={email} />
+        {claim ? <input type="hidden" name="fromClaim" value="1" /> : <input type="hidden" name="email" value={email} />}
         <input type="hidden" name="next" value={next} />
         {marketing && <input type="hidden" name="marketingOptIn" value="on" />}
         <Label htmlFor="email-code" className="sr-only">
@@ -195,7 +223,7 @@ function CodeStep({ email, next, marketing, onChangeEmail }: { email: string; ne
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <form action={resendAction}>
-          <input type="hidden" name="email" value={email} />
+          {claim ? <input type="hidden" name="fromClaim" value="1" /> : <input type="hidden" name="email" value={email} />}
           <input type="hidden" name="next" value={next} />
           <input type="hidden" name="resend" value="1" />
           {resendState?.resent ? (
@@ -206,9 +234,13 @@ function CodeStep({ email, next, marketing, onChangeEmail }: { email: string; ne
             </button>
           )}
         </form>
-        <button type="button" onClick={onChangeEmail} className="font-medium text-foreground underline underline-offset-2">
-          Use a different email
-        </button>
+        {claim?.given ? (
+          <span>Not your inbox any more? Email hello@evntlyapp.com</span>
+        ) : (
+          <button type="button" onClick={onChangeEmail} className="font-medium text-foreground underline underline-offset-2">
+            Use a different email
+          </button>
+        )}
       </div>
       {resendState?.error && <p className="text-sm text-destructive-text">{resendState.error}</p>}
     </div>

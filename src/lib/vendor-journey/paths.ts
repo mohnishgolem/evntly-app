@@ -102,3 +102,13 @@ export function lockedEmailHint(row: { origin: string; email: string | null; ema
 export function claimThreeScreens(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.CLAIM_THREE_SCREENS === "on";
 }
+
+/**
+ * Claim-first (Sai, 1 Dec 2026): claim on the claim page itself with one
+ * consent tick and an emailed code; the listing saves on its own once the
+ * code is right. Needs PASSWORDLESS_VENDOR_SIGNIN and CLAIM_SAVE_BEFORE_ABN
+ * too (it never asks for the ABN before saving). Off unless CLAIM_FIRST=on.
+ */
+export function claimFirst(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CLAIM_FIRST === "on" && passwordlessVendorSignIn(env) && claimSaveBeforeAbn(env);
+}

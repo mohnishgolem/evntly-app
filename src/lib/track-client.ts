@@ -63,7 +63,7 @@ export function sendTrack(payload: Record<string, unknown>) {
 // cache, a remount on navigation) must not record the step twice. Production
 // showed 3 same-visitor repeats within 10 seconds in 30 days. Clicks and
 // attempts are real repeated actions and are still sent each time.
-const ONCE_PER_SESSION = new Set(["signup_view", "listing_started"]);
+const ONCE_PER_SESSION = new Set(["signup_view", "listing_started", "claim_reviewed"]);
 
 /** True the first time this browser session records `event`. */
 export function firstInSession(event: string): boolean {
@@ -78,7 +78,7 @@ export function firstInSession(event: string): boolean {
 }
 
 /** Records a founding funnel step from the browser (claim click, sign-up attempt). */
-export function trackFunnelEvent(event: "claim_click" | "signup_view" | "signup_attempt" | "listing_started") {
+export function trackFunnelEvent(event: "claim_click" | "signup_view" | "signup_attempt" | "listing_started" | "claim_reviewed") {
   if (event === "claim_click") metaPixelTrack("Lead"); // no-op until the pixel is switched on
   const visitorId = analyticsVisitorId();
   if (!visitorId) return;

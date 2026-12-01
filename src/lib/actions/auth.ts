@@ -8,6 +8,7 @@ import { recordVendorRegistration } from "@/lib/meta-capi";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
+import { claimConsent, claimEmail, claimFirstAutoSave } from "@/lib/vendor-journey/claim-first";
 import { createClient } from "@/lib/supabase/server";
 import { LEGACY_SITE_URL, SITE_URL } from "@/lib/config";
 import { safeNextPath } from "@/lib/safe-redirect";
@@ -514,16 +515,19 @@ async function journeyNext(raw: FormDataEntryValue | null, email: string): Promi
 
 export async function requestEmailCode(_prevState: EmailCodeState, formData: FormData): Promise<EmailCodeState> {
   const resend = formData.get("resend") === "1";
+  // Claim-first resend: the address lives in an httpOnly cookie, never in the page.
+  const claimAddress = formData.get("fromClaim") === "1" ? await claimEmail() : null;
   const parsed = emailCodeRequestSchema.safeParse({
-    email: formData.get("email")?.toString().trim(),
+    email: claimAddress ?? formData.get("email")?.toString().trim(),
     // A resend comes from the code screen, after the Terms were agreed.
     agreedToTerms: resend ? "on" : (formData.get("agreedToTerms") ?? undefined),
   });
   if (!parsed.success) return { fieldErrors: parsed.error.flatten().fieldErrors };
   const email = parsed.data.email;
+  const shown = claimAddress ? "" : email; // a claim's address never goes back to the page
 
   const [ipOk, emailOk] = await Promise.all([checkRateLimit("emailCodeIp", await clientIp()), checkRateLimit("emailCodeEmail", email)]);
-  if (!ipOk || !emailOk) return resend ? { codeSent: true, email, error: RATE_LIMIT_ERROR } : { error: RATE_LIMIT_ERROR };
+  if (!ipOk || !emailOk) return resend ? { codeSent: true, email: shown, error: RATE_LIMIT_ERROR } : { error: RATE_LIMIT_ERROR };
 
   const next = await journeyNext(formData.get("next"), email);
   const confirmUrl = new URL("/auth/callback", await appOrigin());
@@ -544,16 +548,18 @@ export async function requestEmailCode(_prevState: EmailCodeState, formData: For
   // and outages are reported.
   if (error && (error.status === 429 || (error.status ?? 0) >= 500)) {
     await recordFunnelEvent("signup_error", { detail: error.code ?? "otp_send_failed" });
-    return { ...(resend ? { codeSent: true, email, next } : {}), error: "We couldn't send a code just now. Please wait a minute and try again." };
+    return { ...(resend ? { codeSent: true, email: shown, next } : {}), error: "We couldn't send a code just now. Please wait a minute and try again." };
   }
   if (!resend) await recordFunnelEvent("signup_attempt", { detail: "email_code" });
-  return { codeSent: true, email, next, resent: resend };
+  return { codeSent: true, email: shown, next, resent: resend };
 }
 
 export async function verifyEmailCode(_prevState: EmailCodeState, formData: FormData): Promise<EmailCodeState> {
-  const rawEmail = formData.get("email")?.toString().trim() ?? "";
+  const fromClaim = formData.get("fromClaim") === "1";
+  const rawEmail = (fromClaim ? await claimEmail() : null) ?? formData.get("email")?.toString().trim() ?? "";
   const rawNext = formData.get("next")?.toString();
-  const keep = { codeSent: true, email: rawEmail, next: rawNext } as const;
+  // Never echo a claim's address back to the page (it only shows "the email you gave us").
+  const keep = { codeSent: true, email: fromClaim ? "" : rawEmail, next: rawNext } as const;
 
   const parsed = codeSchema.safeParse({ email: rawEmail, code: formData.get("code")?.toString() ?? "" });
   if (!parsed.success) return { ...keep, fieldErrors: parsed.error.flatten().fieldErrors };
@@ -567,7 +573,10 @@ export async function verifyEmailCode(_prevState: EmailCodeState, formData: Form
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
-  if (error || !data.session || !data.user) return { ...keep, fieldErrors: { code: [EMAIL_CODE_FAILED] } };
+  if (error || !data.session || !data.user) {
+    if (fromClaim) await recordFunnelEvent("code_failed", { detail: "wrong_or_expired" });
+    return { ...keep, fieldErrors: { code: [EMAIL_CODE_FAILED] } };
+  }
 
   const user = data.user;
   const destination = safeNextPath(rawNext, CONTINUE_PATH);
@@ -579,7 +588,8 @@ export async function verifyEmailCode(_prevState: EmailCodeState, formData: Form
   const confirmedNow = !!user.email_confirmed_at && Date.now() - new Date(user.email_confirmed_at).getTime() < 2 * 60 * 1000;
   const isNew = confirmedNow && !user.user_metadata?.full_name && !user.user_metadata?.signup_recorded;
   if (isNew) {
-    await recordSignupConsents(user.id, "vendor", formData.get("marketingOptIn") === "on");
+    const claimMarketing = fromClaim ? (await claimConsent())?.marketing === true : false;
+    await recordSignupConsents(user.id, "vendor", formData.get("marketingOptIn") === "on" || claimMarketing);
     await supabase.auth.updateUser({ data: { signup_recorded: true } });
     await recordFunnelEvent("account_created", { detail: "email_code" });
     await recordFunnelEvent("email_confirmed", { detail: "email_code" });
@@ -594,7 +604,9 @@ export async function verifyEmailCode(_prevState: EmailCodeState, formData: Form
   // handler): bring a draft sealed for this email, then the save page.
   if (next === CONTINUE_PATH || next.startsWith(`${CONTINUE_PATH}?`)) {
     await adoptHandoff(handoffFrom(next), user);
-    redirect(AFTER_SIGN_IN_PATH);
+    // Claim-first: the listing saves itself on the browser that ticked the agreements.
+    const saved = await claimFirstAutoSave();
+    redirect(saved ?? AFTER_SIGN_IN_PATH);
   }
   redirect(next);
 }
