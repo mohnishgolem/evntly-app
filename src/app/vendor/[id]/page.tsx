@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import { notFound } from "next/navigation";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
 import { Star, MapPin, ShieldCheck, Clock, Building2, Car, Check, ChevronDown, ChevronRight, MessageCircle } from "lucide-react";
@@ -23,7 +24,7 @@ import { CategoryArt } from "@/components/category-art";
 import { ContactVendor } from "@/components/contact-vendor";
 import { BookVendor, type OpenRequest } from "@/components/request-quote";
 import { getPaymentsStatus } from "@/lib/payments/server";
-import { hasPhoneTabBar, navRole } from "@/lib/nav";
+import { hasPhoneTabBar } from "@/lib/nav";
 import { SaveVendorButton } from "@/components/save-vendor-button";
 import { ShareButton } from "@/components/share-button";
 import { ReportVendor } from "@/components/report-vendor";
@@ -146,7 +147,7 @@ export default async function VendorDetailPage({
     isOwnListing = !!own;
     if (open) openRequest = { id: open.id, status: open.status, eventDate: open.event_date };
   }
-  const role = navRole(session?.profile?.role, !!session);
+  const role = await sessionNavRole(session);
   const canWriteReview = !vendor.is_demo && !isOwnListing && vendor.status === "approved";
   const [reviewDraft, reviewed] = canWriteReview
     ? await Promise.all([

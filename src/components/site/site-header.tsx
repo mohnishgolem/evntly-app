@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { sessionNavRole } from "@/lib/data/account-mode";
+import { SWITCH_TARGET, canSwitchMode } from "@/lib/account-mode";
 import { Suspense } from "react";
-import { Menu, Store } from "lucide-react";
+import { ArrowLeftRight, Menu, Store } from "lucide-react";
 import { getCurrentUser, getUnreadMessageCount } from "@/lib/data/user";
 import { Button } from "@/components/ui/button";
 import { NavDrawer } from "@/components/site/nav-drawer";
+import { ModeSync } from "@/components/site/mode-sync";
 import { HeaderLinks } from "@/components/site/header-links";
 import { Logo } from "@/components/site/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { navRole } from "@/lib/nav";
 import { getVendorAttention } from "@/lib/data/vendor-attention";
 import { MessagesButton, NotificationsBell } from "@/components/site/header-actions";
 import { getCustomerAttention } from "@/lib/data/customer-attention";
@@ -53,7 +55,9 @@ export function SiteHeader() {
 // permissions itself.
 async function HeaderActions() {
   const session = await getCurrentUser();
-  const role = navRole(session?.profile?.role, !!session);
+  const role = await sessionNavRole(session);
+  // Business accounts switch between planning and business (Airbnb-style).
+  const switchTo = canSwitchMode(session?.profile?.role) ? SWITCH_TARGET[role === "vendor" ? "planning" : "business"] : null;
 
   const [unread, attention] = await Promise.all([
     getUnreadMessageCount(),
@@ -62,6 +66,22 @@ async function HeaderActions() {
 
   return (
     <div className="flex items-center gap-1.5">
+      {switchTo && <ModeSync rendered={role === "vendor" ? "business" : "planning"} />}
+      {/* Laptops: the switch sits in the header; phones and tablets have it
+          at the top of the menu so the header stays uncrowded. */}
+      {switchTo && (
+        <Button
+          variant="ghost"
+          className="hidden h-10 gap-1.5 rounded-full px-3 text-sm font-semibold lg:inline-flex"
+          nativeButton={false}
+          render={
+            <Link href={switchTo.href}>
+              <ArrowLeftRight className="size-4" strokeWidth={1.9} aria-hidden />
+              {switchTo.label}
+            </Link>
+          }
+        />
+      )}
       {(role === "customer" || role === "vendor") && <MessagesButton unread={unread} />}
       {(role === "customer" || role === "vendor") && (
         <NotificationsBell
@@ -98,6 +118,7 @@ async function HeaderActions() {
       <ThemeToggle />
       <NavDrawer
         role={role}
+        switchTo={switchTo}
         name={session?.displayName}
         email={session?.user.email}
         unread={unread}

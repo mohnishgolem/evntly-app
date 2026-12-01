@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowRight, LogOut, Menu, Store, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, LogOut, Menu, Store, X } from "lucide-react";
 import { logout } from "@/lib/actions/auth";
 import { Logo } from "@/components/site/logo";
 import { NavList } from "@/components/site/nav-list";
@@ -43,11 +43,14 @@ const ROLE_LABEL: Record<NavRole, string | null> = {
 // focus trap, Escape-to-close, scroll lock and focus return to the trigger.
 export function NavDrawer({
   role,
+  switchTo = null,
   name,
   email,
   unread = 0,
 }: {
   role: NavRole;
+  /** Business accounts: the other mode's link (planning ↔ business). */
+  switchTo?: { href: string; label: string } | null;
   name?: string | null;
   email?: string | null;
   unread?: number;
@@ -140,9 +143,22 @@ export function NavDrawer({
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-semibold">{label}</p>
                 <p className="truncate text-[13px] text-drawer-muted">
-                  {ROLE_LABEL[role] ? `${ROLE_LABEL[role]} account` : email}
+                  {switchTo ? (role === "vendor" ? "Business mode" : "Planning mode") : ROLE_LABEL[role] ? `${ROLE_LABEL[role]} account` : email}
                 </p>
               </div>
+            </div>
+          )}
+
+          {switchTo && (
+            <div className="px-3 pt-2">
+              <Link
+                href={switchTo.href}
+                onClick={close}
+                className="flex h-12 items-center gap-3.5 rounded-xl bg-white/10 px-3 text-[17px] font-semibold text-drawer-foreground outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeftRight className="size-5 text-drawer-muted" strokeWidth={1.75} aria-hidden />
+                {switchTo.label}
+              </Link>
             </div>
           )}
 
@@ -166,7 +182,7 @@ export function NavDrawer({
             {/* Event businesses: one clearly separate way in. Customers can
                 add a business to the same account (no second sign-up);
                 vendors already have their business section above. */}
-            {(role === "guest" || role === "customer") && (
+            {(role === "guest" || role === "customer") && !switchTo && (
               <div className="mt-4 border-t border-drawer-border pt-4">
                 <p className="px-3 pb-1.5 text-xs font-semibold tracking-wide text-drawer-muted uppercase">For event businesses</p>
                 <VendorCta

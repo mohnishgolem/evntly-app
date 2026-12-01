@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import Link from "next/link";
 import { Award, CalendarCheck, Camera, Check, FileText, MessageCircle, Search, Store, Users, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { getFoundingPlaces, getLiveVendorCount, getProofListings, getSampleListi
 import { landingVariant } from "@/lib/founding/landing-variants";
 import { categoryLabel } from "@/lib/config";
 import { getCurrentUser } from "@/lib/data/user";
-import { hasPhoneTabBar, navRole } from "@/lib/nav";
+import { hasPhoneTabBar } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { campaignFromParams, CLAIM_PATH, referralFromParams, sourceFromParams, withAutoClaim } from "@/lib/founding/sources";
 import { LAUNCH_CITY } from "@/lib/config";
@@ -140,7 +141,7 @@ export default async function FoundingVendorsPage({
     variant?.proof ? getProofListings() : Promise.resolve([] as ProofListing[]),
   ]);
   const showProof = !!variant?.proof && proofListings.length >= MIN_PROOF_LISTINGS;
-  const role = navRole(session?.profile?.role, !!session);
+  const role = await sessionNavRole(session);
   const hasTabBar = hasPhoneTabBar(role);
   const full = places ? places.remaining <= 0 : false;
   const claimQuery = new URLSearchParams();
