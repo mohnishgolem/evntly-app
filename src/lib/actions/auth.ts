@@ -544,6 +544,12 @@ export async function requestEmailCode(_prevState: EmailCodeState, formData: For
       data: { role: "vendor" },
     },
   });
+  // An address the mail server won't take (a typo'd domain): say so, or the
+  // vendor waits for an email that never comes. Says nothing about accounts.
+  if (error?.code === "email_address_invalid" || error?.code === "email_address_not_authorized") {
+    await recordFunnelEvent("signup_error", { detail: error.code });
+    return { fieldErrors: { email: ["We can't send to that address. Check it's typed correctly."] } };
+  }
   // Same answer whether or not the address has an account; only rate limits
   // and outages are reported.
   if (error && (error.status === 429 || (error.status ?? 0) >= 500)) {

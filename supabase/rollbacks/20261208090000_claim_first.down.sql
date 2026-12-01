@@ -46,6 +46,29 @@ end;
 $$;
 revoke all on function public.link_claimed_draft_to_listing() from public, anon, authenticated;
 
+-- Marketing choices recorded from the claim page stay (they are real consents).
+create or replace function public.set_marketing_consent(p_granted boolean, p_context text)
+returns void
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not logged in';
+  end if;
+  if p_granted is null or p_context not in ('signup_google', 'terms_update', 'settings') then
+    raise exception 'Invalid request';
+  end if;
+  insert into public.legal_consents (user_id, document, version, status, context)
+  select auth.uid()::text, 'marketing_emails', v.version,
+         case when p_granted then 'granted' else 'withdrawn' end, p_context
+  from public.legal_document_versions v where v.document = 'marketing_emails';
+end;
+$$;
+revoke execute on function public.set_marketing_consent(boolean, text) from public, anon;
+grant execute on function public.set_marketing_consent(boolean, text) to authenticated;
+
 delete from public.funnel_events where event in ('claim_reviewed', 'code_requested', 'code_failed', 'claim_saved', 'finish_later', 'abn_added', 'photo_added', 'photo_failed', 'claim_declined');
 alter table public.funnel_events drop constraint if exists funnel_events_event_check;
 alter table public.funnel_events add constraint funnel_events_event_check check (

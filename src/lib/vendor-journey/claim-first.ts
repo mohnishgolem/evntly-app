@@ -54,7 +54,23 @@ export async function forgetClaim(): Promise<void> {
  * Called by /become-a-vendor/continue and by the email-code action.
  */
 export async function claimFirstAutoSave(): Promise<string | null> {
-  if (!claimFirst() || !(await claimConsent())) return null;
+  const consent = claimFirst() ? await claimConsent() : null;
+  if (!consent) return null;
+  // The one tick covered Terms, Privacy, the Vendor Service Agreement and its
+  // fee schedule: record them all (current versions, server timestamps),
+  // whichever way they signed in (the code here, or the email's button on
+  // this same browser, which skips the code form's own sign-up records).
+  {
+    const { USER_DOCUMENTS, VENDOR_DOCUMENTS } = await import("@/lib/legal/versions");
+    const { createClient } = await import("@/lib/supabase/server");
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("record_legal_acceptance", { p_documents: [...USER_DOCUMENTS, ...VENDOR_DOCUMENTS], p_context: "vendor_onboarding" });
+    if (error) {
+      console.error("[claim-first] consent not recorded; Save screen instead:", error.message);
+      return null;
+    }
+    if (consent.marketing) await supabase.rpc("set_marketing_consent", { p_granted: true, p_context: "vendor_onboarding" });
+  }
   const { saveClaimedDraft } = await import("@/lib/actions/vendor-journey");
   const { FINISH_PATH } = await import("@/lib/listing-completion");
   const { recordFunnelEvent } = await import("@/lib/funnel-events");
