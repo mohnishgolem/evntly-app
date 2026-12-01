@@ -4,7 +4,7 @@
 // keeps serving the previous deployment, so no app version goes live before
 // the database changes it needs.
 //
-// Runs in `prebuild`. Enforced when VERCEL_ENV=production (merges to main),
+// Runs as part of `npm run build` (before next build), so it can't be skipped by pre-script settings. Enforced when VERCEL_ENV=production (merges to main),
 // or anywhere with RELEASE_GATE=on. Skipped for preview/local builds.
 // Emergency only (e.g. deliberately redeploying after a database rollback):
 // RELEASE_GATE=off in the Vercel production environment, then remove it.
@@ -15,6 +15,8 @@
 import { pathToFileURL } from "node:url";
 
 export const REQUIRED_MIGRATIONS = [
+  // #110 (live since 1 Dec): the app writes its pending_user_id column.
+  "20261202090000_vendor_draft_pending_owner",
   "20261201100000_claim_ownership_verification",
   "20261202100000_claim_funnel_events",
   "20261203090000_listing_submit_requirements",

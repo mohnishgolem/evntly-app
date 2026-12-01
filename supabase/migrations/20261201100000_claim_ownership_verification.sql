@@ -196,6 +196,14 @@ begin
   if old.revoked_at is not null and new.revoked_at is distinct from old.revoked_at then
     raise exception 'A revoked link can''t be restored. Prepare a new draft.' using errcode = 'P0001';
   end if;
+  -- A new link for a vendor's own draft also drops the account it was linked
+  -- to (#110's pending_user_id), unless this same update sets one: otherwise
+  -- that account could still save it without the new link (re-review S1/S3).
+  -- Via jsonb, so this also works where #110's columns don't exist.
+  if old.origin = 'self' and new.token_hash is distinct from old.token_hash
+     and (to_jsonb(new) -> 'pending_user_id') is not distinct from (to_jsonb(old) -> 'pending_user_id') then
+    new := jsonb_populate_record(new, jsonb_build_object('pending_user_id', null, 'pending_at', null));
+  end if;
   if new.provider_id is not null and new.claimed_at is null then
     raise exception 'Only a claimed draft can be linked to a listing.' using errcode = 'P0001';
   end if;
@@ -456,7 +464,7 @@ begin
   -- drafts only). Read through to_jsonb so this also works before #110's column.
   if em = ''
      or (p_token_hash is null and (d.email is null or lower(btrim(d.email)) <> em)
-         and not (d.origin = 'self' and (to_jsonb(d) ->> 'pending_user_id') = p_user_id::text))
+         and not coalesce(d.origin = 'self' and (to_jsonb(d) ->> 'pending_user_id') = p_user_id::text, false))
      or (d.origin = 'assisted' and d.email is not null and lower(btrim(d.email)) <> em) then
     return query select 'forbidden', null::text, null::text; return;
   end if;
@@ -582,7 +590,7 @@ grant execute on function public.verify_ownership_code(uuid, text) to service_ro
 --                thread or expired; resets tries and "sent"
 --   verify       email_review claims; channel_code only after lockout
 --   reject       not the owner (permanent; blocks approval)
--- Returns: done | not_waiting | wrong_code | bad_input
+-- Returns: done | not_waiting | wrong_code | expired | bad_input
 create or replace function public.admin_ownership_action(
   p_draft_id uuid, p_admin uuid, p_action text, p_note text, p_code text default null
 )
@@ -608,7 +616,12 @@ begin
   if p_action = 'code_sent' then
     if d.ownership_method <> 'channel_code' then return 'not_waiting'; end if;
     if p_code is distinct from d.ownership_code then return 'wrong_code'; end if;
-    update public.vendor_listing_drafts set ownership_code_sent_at = now(), updated_at = now() where id = d.id;
+    -- Sent again (a second thread, or they asked): logged, but the 72 hours
+    -- still run from the first send. An expired code needs a new one (re-review S4).
+    if d.ownership_code_sent_at is not null and d.ownership_code_sent_at < now() - interval '72 hours' then
+      return 'expired';
+    end if;
+    update public.vendor_listing_drafts set ownership_code_sent_at = coalesce(ownership_code_sent_at, now()), updated_at = now() where id = d.id;
     insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action, note) values (d.id, p_admin, 'code_sent', note);
   elsif p_action = 'replace_code' then
     if d.ownership_method <> 'channel_code' then return 'not_waiting'; end if;
