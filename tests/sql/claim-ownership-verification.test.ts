@@ -451,3 +451,33 @@ it("#110: a self draft linked to an account can be saved by that account from an
   expect(await reserve(db, id, B, "bob@dj.com.au", null)).toMatchObject({ status: "forbidden" }); // someone else, no link
   expect(await reserve(db, id, A, "alice@photo.com.au", null)).toMatchObject({ status: "claimed", ownership_method: null }); // the linked account
 });
+
+it("re-review: a new link for a self draft drops the linked account; an expired code can't be re-marked sent", { timeout: 60_000 }, async () => {
+  const { db } = await setupDb([prereqs, drafts, up]);
+  await db.exec(`alter table public.vendor_listing_drafts add column if not exists pending_user_id uuid, add column if not exists pending_at timestamptz`);
+  const id = (await db.query(`insert into public.vendor_listing_drafts (token_hash, origin, pending_user_id, pending_at) values ('${hash()}', 'self', '${A}', now()) returning id`)).rows[0].id;
+  await db.exec(`update public.vendor_listing_drafts set token_hash = '${hash()}' where id='${id}'`);
+  expect(await draftRow(db, id)).toMatchObject({ pending_user_id: null, pending_at: null });
+  expect(await reserve(db, id, A, "alice@photo.com.au", null)).toMatchObject({ status: "forbidden" }); // the old account needs the new link now
+  // Setting a new account in the same update keeps it (#110's own re-link).
+  await db.exec(`update public.vendor_listing_drafts set token_hash = '${hash()}', pending_user_id = '${B}' where id='${id}'`);
+  expect((await draftRow(db, id)).pending_user_id).toBe(B);
+
+  const a = await prepare(db);
+  await reserve(db, a.id, B, "bob@dj.com.au", a.token);
+  expect(await sendCode(db, a.id)).toBe("done");
+  const first = (await draftRow(db, a.id)).ownership_code_sent_at;
+  expect(await sendCode(db, a.id)).toBe("done"); // sent again within 72 h: the window doesn't restart
+  expect((await draftRow(db, a.id)).ownership_code_sent_at).toEqual(first);
+  await db.exec(`update public.vendor_listing_drafts set ownership_code_sent_at = now() - interval '73 hours' where id='${a.id}'`);
+  expect(await sendCode(db, a.id)).toBe("expired"); // needs a new code
+  expect(await code(db, B, "K7M2PQ")).toBe("expired");
+});
+
+it("a self draft with no link, no matching email and no linked account is refused (NULL-safe rule)", { timeout: 60_000 }, async () => {
+  const { db } = await setupDb([prereqs, drafts, up]);
+  const id = (await db.query(`insert into public.vendor_listing_drafts (token_hash, origin) values ('${hash()}', 'self') returning id`)).rows[0].id;
+  expect(await reserve(db, id, A, "alice@photo.com.au", null)).toMatchObject({ status: "forbidden" }); // column absent
+  await db.exec(`alter table public.vendor_listing_drafts add column if not exists pending_user_id uuid`);
+  expect(await reserve(db, id, A, "alice@photo.com.au", null)).toMatchObject({ status: "forbidden" }); // column present, NULL
+});
