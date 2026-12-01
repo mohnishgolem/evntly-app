@@ -450,9 +450,13 @@ begin
     return query select 'replaced', null::text, null::text; return;
   end if;
   -- Found by email (no link): only that email. Prepared drafts tied to an
-  -- email: only that email, link or not. Self drafts: whoever holds the link.
+  -- email: only that email, link or not. Self drafts: whoever holds the link,
+  -- or the account the draft was linked to when it signed up on that browser
+  -- (#110, 20261202090000_vendor_draft_pending_owner: verified accounts, self
+  -- drafts only). Read through to_jsonb so this also works before #110's column.
   if em = ''
-     or (p_token_hash is null and (d.email is null or lower(btrim(d.email)) <> em))
+     or (p_token_hash is null and (d.email is null or lower(btrim(d.email)) <> em)
+         and not (d.origin = 'self' and (to_jsonb(d) ->> 'pending_user_id') = p_user_id::text))
      or (d.origin = 'assisted' and d.email is not null and lower(btrim(d.email)) <> em) then
     return query select 'forbidden', null::text, null::text; return;
   end if;

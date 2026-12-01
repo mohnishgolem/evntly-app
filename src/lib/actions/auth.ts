@@ -16,6 +16,7 @@ import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { isFoundingPath } from "@/lib/founding/sources";
 import { recordSignupConsents } from "@/lib/actions/legal";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
+import { linkCookieDraftToAccount } from "@/lib/vendor-journey/server";
 
 // Origin for links Supabase emails or redirects to (OAuth callback, password
 // reset). Taken from the request only when it's one of ours — never echo an
@@ -139,6 +140,10 @@ export async function signup(
   if (data.user) await recordSignupConsents(data.user.id, role, marketing);
   if (role === "vendor" && data.user) {
     await recordFunnelEvent("account_created", { detail: "email" });
+    // A listing started on this browser (/become-a-vendor) now belongs to
+    // this account, so it's still there when they confirm their email in
+    // another browser (Mail, Safari, Gmail) and log in there.
+    await linkCookieDraftToAccount(data.user.id);
   }
   // A customer signing up to request a quote from a shared vendor profile.
   if (role === "customer" && data.user) await recordShareAccount(data.user.id, next, "email");
@@ -282,7 +287,10 @@ export async function login(
   if (!ipOk || !emailOk) return { error: RATE_LIMIT_ERROR };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data: signedIn, error } = await supabase.auth.signInWithPassword(parsed.data);
+
+  // A listing started on this browser before logging in joins this account.
+  if (!error && signedIn?.user) await linkCookieDraftToAccount(signedIn.user.id);
 
   if (error) {
     // Right password, email never confirmed (e.g. they closed the code
