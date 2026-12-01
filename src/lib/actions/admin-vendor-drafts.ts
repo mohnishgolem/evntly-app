@@ -261,6 +261,7 @@ async function ownershipAction(id: string, action: OwnershipAction, note: string
     return { error: "That didn't save. Nothing changed; try again." };
   }
   if (data === "wrong_code") return { error: "The code changed since this page loaded. Reload and send the current one." };
+  if (data === "expired") return { error: "That code has expired. Press New code and send the new one." };
   if (data !== "done") return { error: "This claim isn't waiting for that step (reload the page)." };
   revalidatePath(PATH);
   return { success: true };
