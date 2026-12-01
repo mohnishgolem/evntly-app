@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { readMigration, setupDb } from "./supabase-stub";
 
-// 20261202090000_claim_funnel_events, offline in PGlite. Never against production.
+// 20261202100000_claim_funnel_events, offline in PGlite. Never against production.
 const prereqs = `
   alter table auth.users add column email_confirmed_at timestamptz, add column raw_user_meta_data jsonb default '{}'::jsonb;
   create table public.page_views (id bigserial primary key, created_at timestamptz default now(), kind text, visitor_id text, user_id uuid,
@@ -19,8 +19,8 @@ const prereqs = `
 `;
 const drafts = readMigration("migrations/20261130090000_vendor_listing_drafts.sql");
 const ownership = readMigration("migrations/20261201100000_claim_ownership_verification.sql");
-const up = readMigration("migrations/20261202090000_claim_funnel_events.sql");
-const down = readMigration("rollbacks/20261202090000_claim_funnel_events.down.sql");
+const up = readMigration("migrations/20261202100000_claim_funnel_events.sql");
+const down = readMigration("rollbacks/20261202100000_claim_funnel_events.down.sql");
 
 const ADMIN = "00000000-0000-0000-0000-00000000000a";
 const A = "00000000-0000-0000-0000-0000000000a1";
