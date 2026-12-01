@@ -182,7 +182,7 @@ export async function suggestListingCopy(input: unknown, notes: string) {
  */
 export async function openClaimLink(token: string) {
   // Same bookkeeping as the three-screen claim's confirmClaimLink.
-  if (!(await markClaimLinkOpened(token))) redirect("/become-a-vendor?link=expired");
+  if (!(await markClaimLinkOpened(token, { allowSelf: true }))) redirect("/become-a-vendor?link=expired");
   redirect("/become-a-vendor/start?review=1");
 }
 
