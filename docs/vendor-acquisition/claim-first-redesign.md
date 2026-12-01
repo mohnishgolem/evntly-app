@@ -260,3 +260,63 @@ Found and fixed: pilot mode recorded no claim-first funnel events (gate allowed 
 Known and not caused by this release: WebKit reports Next.js route prefetches cancelled by a navigation as "…?_rsc=… due to access control checks" (reproduced on production evntlyapp.com, 2 Dec). The flag-off suite reports them separately; any other page error fails.
 
 Report: https://claude.ai/artifact/Fsoj9aBvcd8zxwR4syQtbS · phone checks: https://claude.ai/artifact/6poiUwfiaq6sszTfqsPiEL
+
+---
+
+## 16. Release readiness (2 Dec 2026, final)
+
+### Feature-flag isolation (checked in code and the migration)
+
+| Change | `off` | `pilot` | `on` |
+|---|---|---|---|
+| Claim-first claim page, one consent tick, emailed code = ownership (email_match) | no | ticked invitations only | all invitations |
+| Untagged invitations | today's flow | **today's flow** (hosted 5f) | claim-first |
+| Claim-first funnel events | not recorded | recorded (fixed 2 Dec) | recorded |
+| Expired / claimed / cancelled invitation pages, "Ask for a new link" | today's page | yes | yes |
+| Legal prompt hidden on the claim page (consent is in the form) | no | yes | yes |
+| Visitor id stored on the invitation at "Claim my profile" | no | yes | yes |
+| **One photo to submit (all categories)**: DB `min_photos_for` + app | **yes, from the migration** | yes | yes |
+| One listing per claim; cancelled claims ignored (DB) | yes, from the migration | yes | yes |
+| New invitations last 14 days (admin action) | yes | yes | yes |
+| No bottom bar on sign-in / save / saved (claim page in claim-first only) | yes | yes | yes |
+| No second agreement tick on the fallback Save screen (server-checked) | yes | yes | yes |
+| Finish page: one done-for-you offer, description autosave, photo compression + GPS removal, upload error message, quote-save and $ fixes | yes | yes | yes |
+| Decline on the claim page = staff-confirmed request | n/a (claim-first page only) | yes | yes |
+| Ownership rules for existing flows (email_match, channel code, approval gate) | unchanged (previous release) | unchanged | unchanged |
+| Reporting SQL | independent of the flag | | |
+
+So with the flag off, vendors still see changes, but only release-wide improvements and fixes, never the claim-first journey. The one rule change for everyone is **one photo to submit**, which applies from the moment the migration runs, whatever the flag. That matches the approved photo decision. Turning the flag off doesn't bring back the 3-photo rule; rolling back the migration does.
+
+### Previously open issues: evidence
+
+| Issue | Status | Evidence |
+|---|---|---|
+| Bottom navigation covering the claim button | Resolved | Hosted 5a: no nav on claim or saved; "Claim my profile" hit-tested as fully visible and tappable (iPhone profile). Real phone: check 1 step 1. |
+| Duplicate wording | Resolved | Hosted 5a: "Free to list" ≤ 1; done-for-you offer exactly 1 |
+| Repeated agreement in the fallback flow | Resolved | Hosted 5g: "already accepted", no tick, consent rows 5 → 5 |
+| Staging email redirect | **Not resolved** | Staging Site URL still `evntly-r9d3fyhaz` (read 2 Dec from an admin-generated link). Needs `set-staging-auth.sh` with your token. |
+| 14-day expiry and secure reissue | Resolved | Hosted 5c–5e (expired, ask once, reissue rotates the token on the same draft, cancelled refused) |
+| Outreach template integration | Resolved, uncommitted on your side | `claim-first-email-ask.md` on the branch; one bullet in your uncommitted `templates.md` (only difference from your backup) |
+| Mobile browser switching | **Not resolved until the phone checks** | Emulated: "closed before claiming, back later in Safari" and "came back on another device" pass. Real Instagram → Safari = phone check 1 |
+
+### Security (2 Dec)
+
+- **Fixed:** someone holding a forwarded link could revoke the owner's invitation and mark the business do-not-contact from the claim page. Now a decline is only a request: logged once a day, the team is emailed, and staff confirm in the original chat. Hosted: the invitation stays valid, the prospect isn't marked, and the genuine owner can still claim.
+- **Authorisation:**
+  - cancel (revoke), reissue, verify ownership, reject ownership: admin + MFA server actions;
+  - "Ask for a new link": logs only, and the new link goes to the original chat, never to the requester;
+  - claim: requires the bound owner email (email_match) or a channel code;
+  - the draft guard forbids changing owner details or permission after preparation (seen in testing).
+- **Secrets:** the release diff contains no keys, only the public local-demo anon key and staging's publishable key. Service-role keys stay in `~/.evntly-staging.env`. Production access in this work was read-only.
+- **Privacy:** pilot attribution uses the existing first-party visitor id, with no new data. Reporting returns no emails. The pilot cohort file is git-ignored.
+
+### Final automated results
+
+| Suite | Result |
+|---|---|
+| Claim-first hosted, pilot mode, final build `evntly-17sib8uqh` | **67/67** |
+| Current flow, flag off (`evntly-3y3z5ixk3`) | 74/74 (built before the decline fix, which only touches the claim-first page) |
+| Reporting fixtures (KPIs, scorecard, journeys, empty cohort) | 30/30 |
+| Concurrency (DB) / rollback impact | 1 listing from 8 and 15 simultaneous saves / 7/7 |
+| Unit | 1,235 |
+| Production smoke (read-only, today's production) | 14/15: the vendor sign-in page ships with this release |
