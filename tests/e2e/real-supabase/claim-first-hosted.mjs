@@ -257,6 +257,32 @@ await (async () => {
     await fetch(`${BASE}/become-a-vendor/claim/${lp.token}`, { headers: { "user-agent": ua, ...(BYPASS ? { "x-vercel-protection-bypass": BYPASS } : {}) } });
   }
   ok("Link previews: opening the link doesn't mark it opened, claim it or use it up", sql(`select (claim_opened_at is null)::text || '|' || (claimed_at is null)::text || '|' || (revoked_at is null)::text from public.vendor_listing_drafts where id = '${lp.id}'`) === "true|true|true");
+
+  // g. Someone holding a FORWARDED link presses "Not interested": nothing is
+  //    revoked, the business isn't marked do-not-contact, the owner can still
+  //    claim. The request is logged for staff to confirm with the owner.
+  const fo = `cfh-fwdowner-${run}@example.com`;
+  const fw = prepare(`CFH Forwarded ${run}`, { email: fo });
+  const pid = sql(`insert into public.vendor_prospects (business_name, category, stage, notes) values ('CFH Forwarded ${run}', 'florist', 'interested', 'QA synthetic') returning id`);
+  sql(`update public.vendor_listing_drafts set prospect_id = '${pid}' where id = '${fw.id}'`);
+  const X = await device("android-chrome");
+  await go(X.p, `/become-a-vendor/claim/${fw.token}`);
+  await X.p.getByText(/Not your business, not interested/).click();
+  await X.p.getByRole("button", { name: "Not interested" }).click();
+  await X.p.getByRole("status").first().waitFor({ timeout: 15000 }).catch(() => {});
+  ok("Forwarded link 'Not interested': invitation NOT revoked, business NOT marked do-not-contact",
+    sql(`select (revoked_at is null)::text from public.vendor_listing_drafts where id = '${fw.id}'`) === "true" && sql(`select do_not_contact::text from public.vendor_prospects where id = '${pid}'`) === "false");
+  ok("Forwarded link 'Not interested': logged once for staff to confirm", sql(`select count(*) from public.vendor_listing_draft_events where draft_id = '${fw.id}' and action = 'removal_requested'`) === "1");
+  ok("Forwarded link 'Not interested': doesn't claim to have deleted anything", (await X.p.getByText(/passed this to our team/).count()) > 0 && (await X.p.getByText(/deleted this draft/).count()) === 0);
+  await X.ctx.close();
+  const Own = await device("iphone-safari");
+  await signIn(Own.p, fo, `/become-a-vendor/claim/${fw.token}`);
+  await tickAndClaim(Own.p);
+  await Own.p.waitForURL("**/become-a-vendor/saved", { timeout: 30000 }).catch(() => {});
+  ok("Forwarded link 'Not interested': the genuine owner can still claim", Own.p.url().includes("/saved") && !!listingOf(fw.id), Own.p.url());
+  await Own.ctx.close();
+  sql(`update public.vendor_listing_drafts set prospect_id = null where id = '${fw.id}'`);
+  sql(`delete from public.vendor_prospects where id = '${pid}' and notes = 'QA synthetic'`);
 })().catch((e) => ok("Security scenarios completed", false, String(e.message).split("\n")[0]));
 
 // 3. Real-life interruptions.

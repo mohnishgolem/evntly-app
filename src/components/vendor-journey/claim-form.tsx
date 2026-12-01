@@ -123,7 +123,7 @@ export function DeclinePanel({ token }: { token: string }) {
   if (state?.done === "declined") {
     return (
       <p role="status" className="mt-4 rounded-xl bg-secondary p-3 text-sm">
-        Done. We&apos;ve deleted this draft and won&apos;t contact you about it again.
+        Thanks, we&apos;ve passed this to our team. They&apos;ll remove this draft and stop contacting you about it within 2 business days.
       </p>
     );
   }

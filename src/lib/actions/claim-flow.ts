@@ -144,33 +144,46 @@ const DECLINE_REASONS = { not_mine: "Not my business", not_interested: "Not inte
 
 /**
  * "Not my business / Not interested / Something's wrong", in the page (a
- * mailto: often does nothing inside Instagram or Facebook). Declining
- * revokes the link and stops outreach to that business; "something's wrong"
- * keeps the link and flags it for the team. Logged either way.
+ * mailto: often does nothing inside Instagram or Facebook).
+ *
+ * Anyone holding the link can press these, including someone it was
+ * forwarded to, so a decline is a REQUEST, never an action: it doesn't revoke
+ * the invitation or mark the business do-not-contact. It's logged and the team
+ * is emailed (at most once a day per invitation); staff confirm with the owner
+ * in the original chat, then revoke and mark do-not-contact themselves
+ * (Admin → Vendor drafts, admin + MFA). Outreach to that business pauses
+ * meanwhile. Found in the 2 Dec security review.
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes the previous state first
 export async function declineClaim(token: string, _prev: DeclineState, formData: FormData): Promise<DeclineState> {
   const reason = formData.get("reason")?.toString() as keyof typeof DECLINE_REASONS;
   if (!(reason in DECLINE_REASONS)) return { error: "Choose an option." };
+  const done = reason === "wrong_details" ? "reported" : "declined";
   const found = await draftByToken(token);
   const db = draftsDb();
-  if (!found || found.row.origin !== "assisted" || found.row.claimed_at || !db) return { done: reason === "wrong_details" ? "reported" : "declined" };
-  const note = `${DECLINE_REASONS[reason]} (from the claim page)`;
-  if (reason === "wrong_details") {
+  if (!found || found.row.origin !== "assisted" || found.row.claimed_at || !db) return { done };
+  const note = `${DECLINE_REASONS[reason]} (from the claim page; not yet confirmed with the owner)`;
+  const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const { count } = await db
+    .from("vendor_listing_draft_events")
+    .select("id", { count: "exact", head: true })
+    .eq("draft_id", found.row.id)
+    .eq("action", "removal_requested")
+    .gte("created_at", since);
+  if (!count) {
     await logDraftEvent(found.row.id, "removal_requested", null, note.slice(0, 500));
     await recordFunnelEvent("claim_declined", { source: null, detail: reason });
-    return { done: "reported" };
+    const name = found.draft.businessName.trim() || "A prepared listing";
+    const { emailAdmins } = await import("@/lib/founding/notify");
+    await emailAdmins(
+      reason === "wrong_details" ? "A vendor says their prepared details are wrong" : "Someone asked us to remove a prepared listing",
+      reason === "wrong_details"
+        ? `${name}: someone with the claim link says the details are wrong. Check and fix the draft, then reply in the original chat.`
+        : `${name}: someone with the claim link chose "${DECLINE_REASONS[reason]}". Pause outreach to this business. Confirm with the owner in the original chat within 2 business days, then Revoke the draft in Vendor drafts and mark the prospect do-not-contact. The link may have been forwarded, so nothing was removed automatically.`,
+      { label: "Open vendor drafts", path: "/admin/vendor-drafts" }
+    );
   }
-  await db.from("vendor_listing_drafts").update({ revoked_at: new Date().toISOString() }).eq("id", found.row.id).is("revoked_at", null);
-  await logDraftEvent(found.row.id, "removal_requested", null, note);
-  if (found.row.prospect_id) {
-    await db
-      .from("vendor_prospects")
-      .update({ do_not_contact: true, do_not_contact_reason: note, do_not_contact_at: new Date().toISOString() })
-      .eq("id", found.row.prospect_id)
-      .eq("do_not_contact", false);
-  }
-  await recordFunnelEvent("claim_declined", { source: null, detail: reason });
-  return { done: "declined" };
+  return { done };
 }
 
 /** Success screen: "I'll finish later". The checklist keeps everything. */
