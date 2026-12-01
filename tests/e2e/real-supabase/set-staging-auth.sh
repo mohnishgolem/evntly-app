@@ -12,7 +12,7 @@ SB_TOKEN=$(printf '%s' "$SB_TOKEN" | tr -d '[:space:]')
 SB_TOKEN="$SB_TOKEN" python3 -I - <<'PY'
 import os, json, sys, time, pathlib, urllib.request, urllib.error
 REF = "ksrsjavkfulhznjhexqj"
-SITE = "https://evntly-r9d3fyhaz-mohnishgolems-projects.vercel.app"
+SITE = os.environ.get("STAGING_SITE", "https://evntly-staging-claim.vercel.app")
 TOK = os.environ["SB_TOKEN"]
 
 def call(method, path, body=None):
@@ -51,6 +51,11 @@ want = {
     "site_url": SITE,
     "uri_allow_list": ",".join(allow),
     "mailer_otp_length": 6,
+    # STAGING ONLY: automated test runs come from one machine and sign in
+    # hundreds of times; production keeps Supabase's defaults.
+    "rate_limit_verify": max(int(cur.get("rate_limit_verify") or 30), 500),
+    "rate_limit_otp": max(int(cur.get("rate_limit_otp") or 30), 200),
+    "rate_limit_token_refresh": max(int(cur.get("rate_limit_token_refresh") or 150), 1000),
     "mailer_otp_exp": min(int(cur.get("mailer_otp_exp") or 3600), 3600),
     "mailer_subjects_confirmation": "Confirm your Evntly account",
     "mailer_templates_confirmation_content":
@@ -77,6 +82,7 @@ bad = [k for k, v in patch.items() if after.get(k) != v]
 print("Site URL:", after.get("site_url"))
 print("Redirect URLs:", after.get("uri_allow_list"))
 print("OTP length:", after.get("mailer_otp_length"), "| OTP expiry (s):", after.get("mailer_otp_exp"))
+print("Staging rate limits: verify", after.get("rate_limit_verify"), "| otp", after.get("rate_limit_otp"), "| token refresh", after.get("rate_limit_token_refresh"))
 print("Templates set: confirm signup, magic link, reset password (links use {{ .SiteURL }})")
 if bad: sys.exit("These didn't stick: " + ", ".join(bad))
 print("Done. All staging auth settings applied. You can revoke the token now.")

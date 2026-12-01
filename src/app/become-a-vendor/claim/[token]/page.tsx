@@ -6,7 +6,7 @@ import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { openClaimLink } from "@/lib/actions/vendor-journey";
 import { confirmClaimLink } from "@/lib/actions/claim-flow";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
-import { claimFirst, claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
+import { claimFirst, claimFirstFor, claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
 import { createClient } from "@/lib/supabase/server";
 import { ClaimForm, DeclinePanel, NewLinkRequest } from "@/components/vendor-journey/claim-form";
 import { FunnelPing } from "@/components/founding/funnel-ping";
@@ -88,7 +88,7 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
   const confirm = confirmClaimLink.bind(null, token);
   const abnLater = claimSaveBeforeAbn();
   const threeScreens = claimThreeScreens();
-  if (claimFirst()) {
+  if (claimFirstFor(found.row)) {
     const supabase = await createClient();
     const {
       data: { user },

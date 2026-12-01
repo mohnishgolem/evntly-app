@@ -77,6 +77,7 @@ function prepare(name, o = {}) {
   const id = sql(
     `select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${data}'::jsonb, ${o.email ? `'${o.email}'` : "null"}, ${o.email ? "'owner_provided'" : "null"}, null, '${ADMIN}', 'QA: owner said yes in an Instagram DM', now(), ${o.expired ? "now() - interval '1 minute'" : "now() + interval '14 days'"})`
   );
+  if (!o.notPilot) sql(`update public.vendor_listing_drafts set campaign = 'claim-first-pilot' where id = '${id}'`);
   return { id, token };
 }
 // The owner signs in exactly as the email's button would (new account: unconfirmed until this link).

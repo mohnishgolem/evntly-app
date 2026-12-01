@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getAdminSession } from "@/lib/data/user";
 import { SITE_URL } from "@/lib/config";
 import { parseDraft } from "@/lib/vendor-journey/draft";
+import { CLAIM_FIRST_PILOT } from "@/lib/vendor-journey/paths";
 import { claimPath, inviteExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
 import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
 
@@ -55,6 +56,8 @@ const createSchema = z.object({
     .max(1000),
   permissionDate: z.iso.date("Pick the date they gave permission."),
   confirmPermission: z.literal(true, { error: "Confirm the owner said yes to us preparing a draft." }),
+  // Put this invitation in the claim-first pilot (CLAIM_FIRST=pilot).
+  pilot: z.boolean().optional(),
 });
 
 function linkFor(token: string) {
@@ -71,6 +74,7 @@ export async function adminCreateAssistedDraft(input: {
   permissionNote: string;
   permissionDate: string;
   confirmPermission: boolean;
+  pilot?: boolean;
 }): Promise<AdminDraftState> {
   const session = await requireAdmin();
   if (!session) return { error: "Not authorized." };
@@ -114,6 +118,9 @@ export async function adminCreateAssistedDraft(input: {
     if (error.code === "P0001") return { error: error.message };
     console.error("[admin-drafts] prepare failed:", error.message);
     return { error: "Couldn't save the draft." };
+  }
+  if (parsed.data.pilot && typeof draftId === "string") {
+    await db.from("vendor_listing_drafts").update({ campaign: CLAIM_FIRST_PILOT }).eq("id", draftId);
   }
   if (businessEmail && typeof draftId === "string") {
     const { error: beError } = await db

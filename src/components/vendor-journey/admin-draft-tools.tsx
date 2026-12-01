@@ -64,6 +64,7 @@ export function AdminDraftForm() {
   const [permissionNote, setPermissionNote] = useState("");
   const [permissionDate, setPermissionDate] = useState(new Date().toISOString().slice(0, 10));
   const [confirm, setConfirm] = useState(false);
+  const [pilot, setPilot] = useState(false);
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
   const update = (p: Partial<ListingDraft>) => setDraft((d) => ({ ...d, ...p }));
@@ -99,7 +100,7 @@ export function AdminDraftForm() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm })));
+          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm, pilot })));
         }}
       >
         <fieldset className="space-y-3 rounded-2xl border border-border p-4">
@@ -157,6 +158,10 @@ export function AdminDraftForm() {
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={confirm} onCheckedChange={(v) => setConfirm(v === true)} className="mt-0.5" />
             The business owner said yes to Evntly preparing a private draft for them to review. Everything below comes from them or their own public pages.
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={pilot} onCheckedChange={(v) => setPilot(v === true)} className="mt-0.5" />
+            Claim-first pilot: they claim with one tick and an emailed code (best with the email they gave you above).
           </label>
         </fieldset>
 

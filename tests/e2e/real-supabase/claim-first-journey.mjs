@@ -76,6 +76,7 @@ function prepare(name, o = {}) {
   const id = sql(
     `select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${data}'::jsonb, ${email}, ${src}, null, '${ADMIN}', 'QA: owner said yes in an Instagram DM', now(), ${o.expired ? "now() - interval '1 minute'" : "now() + interval '14 days'"})`
   );
+  if (!o.notPilot) sql(`update public.vendor_listing_drafts set campaign = 'claim-first-pilot' where id = '${id}'`);
   return { id, token };
 }
 const funnel = (since, ev) => Number(sql(`select count(*) from public.funnel_events where event = '${ev}' and created_at >= '${since}'`));

@@ -110,5 +110,18 @@ export function claimThreeScreens(env: NodeJS.ProcessEnv = process.env): boolean
  * too (it never asks for the ABN before saving). Off unless CLAIM_FIRST=on.
  */
 export function claimFirst(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.CLAIM_FIRST === "on" && passwordlessVendorSignIn(env) && claimSaveBeforeAbn(env);
+  return (env.CLAIM_FIRST === "on" || env.CLAIM_FIRST === "pilot") && passwordlessVendorSignIn(env) && claimSaveBeforeAbn(env);
+}
+
+/** The campaign tag that puts an invitation in the claim-first pilot (admin tool). */
+export const CLAIM_FIRST_PILOT = "claim-first-pilot";
+
+/**
+ * Does THIS invitation get the claim-first journey? CLAIM_FIRST=on: every
+ * invitation. CLAIM_FIRST=pilot: only those tagged for the pilot; everyone
+ * else keeps today's journey until Sai has reviewed the pilot.
+ */
+export function claimFirstFor(row: { campaign?: string | null }, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!claimFirst(env)) return false;
+  return env.CLAIM_FIRST === "on" || row.campaign === CLAIM_FIRST_PILOT;
 }

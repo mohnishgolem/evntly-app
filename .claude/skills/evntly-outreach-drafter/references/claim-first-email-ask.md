@@ -14,10 +14,10 @@ DMs.
    An email we only *found* (website, Google, directory, Instagram bio) does
    NOT count: we still ask.
 3. Otherwise draft this one reply (no link yet):
-   > Amazing, thanks <name>! What email should we set your listing up under? I'll send your private link as soon as it's ready 🙌
+   > Great! I can prepare your free Evntly profile so you don't have to fill everything out yourself. What's the best email to send your invitation to?
 4. When they reply with an email: prepare the draft in Admin → Vendor drafts
    with that email and **"Where did the email come from: they gave it to us"**
-   (`owner_provided`), and the permission note ("said yes + gave email in IG
+   (`owner_provided`), tick **Claim-first pilot** while the pilot runs, and the permission note ("said yes + gave email in IG
    DM, <date>"). That binds the link to that inbox: anyone else holding the
    link can't claim it, and the address is never shown on the claim page.
 5. Draft the link message in the same thread:

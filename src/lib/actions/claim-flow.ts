@@ -9,7 +9,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
-import { claimFirst, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
+import { claimFirstFor, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 import { claimFirstAutoSave, rememberClaim } from "@/lib/vendor-journey/claim-first";
 import { draftByToken, draftsDb, inviteStateByToken, logDraftEvent } from "@/lib/vendor-journey/server";
 import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
@@ -99,10 +99,12 @@ export type StartClaimState = { error?: string; fieldErrors?: { email?: string[]
  * ones: this only removes screens.
  */
 export async function startClaim(token: string, _prev: StartClaimState, formData: FormData): Promise<StartClaimState> {
-  if (!claimFirst()) redirect(`/become-a-vendor/claim/${encodeURIComponent(token)}`);
   if (formData.get("agree") !== "on") return { fieldErrors: { agree: ["Tick the box to agree and continue"] } };
   const marketing = formData.get("marketingOptIn") === "on";
 
+  // Only invitations in the claim-first journey (all, or the pilot's).
+  const preview = await draftByToken(token);
+  if (!preview || !claimFirstFor(preview.row)) redirect(`/become-a-vendor/claim/${encodeURIComponent(token)}`);
   const found = await markClaimLinkOpened(token);
   if (!found) redirect("/become-a-vendor?link=expired");
   await recordFunnelEvent("claim_started", { source: null });
