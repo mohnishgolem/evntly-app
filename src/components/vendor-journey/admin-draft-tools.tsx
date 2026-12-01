@@ -356,7 +356,7 @@ export function OwnershipCheck({
             <Button
               size="sm"
               type="button"
-              disabled={pending || channel.trim().length < 5 || !code}
+              disabled={pending || channel.trim().length < 5 || !code || expired}
               onClick={() => start(async () => setState(await adminMarkCodeSent(id, channel, code ?? "")))}
             >
               Mark sent
