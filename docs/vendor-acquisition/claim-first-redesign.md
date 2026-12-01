@@ -240,3 +240,23 @@ Also read every pilot vendor's journey by hand (draft events + listing) and note
 ## 14. Reporting definitions (2 Dec 2026)
 
 Separate counts, not one funnel; full rules and changelog in `.claude/skills/evntly-acquisition-truth/SKILL.md`, query `sql/vendor_kpis.sql`. Headline KPI: **genuine published Sydney vendors**. "Completed" now means the category's mandatory requirements (1 quality photo minimum). The old definition (approved + 3 photos + package) is kept as `legacy_completed`, so earlier reports stay comparable. "Optimised" = published with 3+ photos (recommended, never required).
+
+---
+
+## 15. Hosted staging results (2 Dec 2026, final builds)
+
+Previews: pilot `evntly-czpr3pwi9` (alias `evntly-staging-claim.vercel.app`, `CLAIM_FIRST=pilot`), flag off `evntly-3y3z5ixk3`. Migration re-applied with `link_requested` (roll back → apply → roll back → re-apply; 69 listings, 73 photos, 133 drafts unchanged; readiness 9/9).
+
+| Suite | Result |
+|---|---|
+| Claim-first hosted, pilot mode (`claim-first-hosted.mjs`, with `OFF_BASE`) | 63/63 |
+| Current flow, flag off (`release-journey.mjs`) | 74/74 |
+| `claim-concurrency.sh` | local 8 → 1 listing; staging 15 reached the DB (pooler cap) → 1 listing |
+| `claim-rollback-impact.sh` | 7/7 local and staging |
+| Unit | 1,225 |
+
+Found and fixed: pilot mode recorded no claim-first funnel events (gate allowed only `on`); the rollback deleted pilot funnel history (now archived) and could fail on cancelled + open claims. Test infrastructure: WebKit uploads bypass Playwright routing (go offline instead); Vercel bypass cookie on every context; description check waits for the database (autosave); hit test ticks the box first.
+
+Known and not caused by this release: WebKit reports Next.js route prefetches cancelled by a navigation as "…?_rsc=… due to access control checks" (reproduced on production evntlyapp.com, 2 Dec). The flag-off suite reports them separately; any other page error fails.
+
+Report: https://claude.ai/artifact/Fsoj9aBvcd8zxwR4syQtbS · phone checks: https://claude.ai/artifact/6poiUwfiaq6sszTfqsPiEL
