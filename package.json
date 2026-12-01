@@ -4,12 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/release/check-db-ready.mjs && next build",
     "start": "next start",
     "lint": "eslint",
     "copy-maplibre-worker": "mkdir -p public/maplibre && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs node_modules/maplibre-gl/dist/maplibre-gl-shared.mjs public/maplibre/",
     "predev": "npm run copy-maplibre-worker",
-    "prebuild": "npm run copy-maplibre-worker && node scripts/release/check-db-ready.mjs",
+    "prebuild": "npm run copy-maplibre-worker",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
     "test:security": "vitest run tests/unit"
