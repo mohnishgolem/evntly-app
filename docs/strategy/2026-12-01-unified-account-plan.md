@@ -1,6 +1,6 @@
 # One Evntly account for planning and business (audit and plan, 1 Dec 2026)
 
-**Status:** audit done, plan ready, **not implemented** (waiting for your approval). Read-only checks only; nothing changed in any database.
+**Status:** implemented on local branch `feat/unified-account` (based on `feat/home-vendor-cta`), not pushed. No migration. Read-only checks only on production.
 
 ## Verdict
 
@@ -31,7 +31,15 @@
 - **Admins:** no switcher; admin navigation unchanged.
 - **Verification:** unchanged. Business mode shows the listing whatever its status; publishing still needs ownership verification, the submit gate and admin approval.
 
-## Implementation (one branch, `feat/unified-account`, after the release)
+## As built (differences from the original plan)
+
+- No server action: the mode follows the area you open. The proxy sets `evntly_mode` on `/vendor-dashboard` (business) and `/dashboard`, `/plan`, `/saved` (planning; `/dashboard/settings` is shared), on the request too so the first render is right, and only when a session cookie is present. "Switch to …" links simply open that area.
+- `ModeSync` refreshes the header once when a client-side link crosses into the other area (the root layout doesn't re-render on its own).
+- Messages: threads are labelled Business / Planning using `my_conversations.i_am_vendor`.
+- Verified on the local Supabase stack with a synthetic vendor (draft listing + a birthday event): desktop and phone, switching both ways, tab bar and menu follow, header updates, no console errors. 23 new unit tests (including the proxy cookie); full unit suite 1,036 passing.
+- Not yet exercised: a real conversation thread for a dual account (the test account had none), and the e2e access probes against this branch.
+
+## Original implementation plan
 
 1. `src/lib/nav.ts`: `navRole(role, signedIn, mode)`; a vendor in planning mode gets the customer sets. Unit tests for every role × mode, including "admin ignores mode".
 2. `src/lib/account-mode.ts`: read/write the cookie (httpOnly not required; it's presentation only), plus a server action `switchMode(mode)` that only accepts the two values and only sets `business` when the caller owns a listing.

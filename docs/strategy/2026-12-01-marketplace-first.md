@@ -122,6 +122,7 @@ Realistic pace with founder time of about an hour a day: **25–30 live by end o
 | `feat/hide-bundles` | `origin/main` | Bundles off as a whole (`BUNDLES_ENABLED=on` restores), no data deleted | 1,013 pass |
 | `fix/demo-listings-out` | `origin/main` | Samples hidden by default (`SHOW_SAMPLE_LISTINGS=true` for dev/staging/e2e), planner suggestions exclude them | 1,011 pass |
 | `feat/category-coverage` | `feat/vendor-discovery-engine` | Category coverage in the admin acquisition workspace | 1,074 pass |
+| `feat/unified-account` | `feat/home-vendor-cta` | One account, planning ↔ business switch (no migration) | 1,036 pass; browser-verified locally |
 | `docs/growth-strategy-50` | `feat/ai-agents-phase1` | This document, unified account plan, agent/skill targets, `category_coverage.sql` | docs only |
 
 None of these needs a database migration. None changes the integrated release branches.
