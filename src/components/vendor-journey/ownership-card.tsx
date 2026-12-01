@@ -8,13 +8,25 @@ import { OwnershipCodeForm } from "@/components/vendor-journey/ownership-code-fo
 // through) and they type it here: proof they can read that channel. The code
 // is never shown on this page. They can keep setting up meanwhile; the
 // listing can't be approved until it's confirmed.
+/** "today at 9:41 pm" / "on 3 Dec at 10:05 am", in Sydney time. */
+function sentWhen(iso: string): string {
+  const d = new Date(iso);
+  const tz = "Australia/Sydney";
+  const day = (x: Date) => x.toLocaleDateString("en-AU", { timeZone: tz });
+  const time = d.toLocaleTimeString("en-AU", { timeZone: tz, hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
+  return day(d) === day(new Date()) ? `today at ${time}` : `on ${d.toLocaleDateString("en-AU", { timeZone: tz, day: "numeric", month: "short" })} at ${time}`;
+}
+
 export function OwnershipCodeCard({
   verified,
   rejected,
   method,
   locked = false,
+  codeSentAt = null,
   businessEmail = null,
 }: {
+  /** When staff marked the code as sent; null while it hasn't been. Never the code. */
+  codeSentAt?: string | null;
   verified: boolean;
   rejected: boolean;
   method: "email_match" | "email_review" | "channel_code" | null;
@@ -66,10 +78,19 @@ export function OwnershipCodeCard({
             </p>
           ) : (
             <>
-              <p className="mt-1 text-sm text-muted-foreground">
-                We&apos;ll send a short code to your business&apos;s Instagram or Facebook (the chat where we messaged you), usually within a few hours. Type it
-                here. Only enter it on evntlyapp.com, and never share it with anyone.
-              </p>
+              {codeSentAt ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">Your code is on its way.</span> We sent it{" "}
+                  {sentWhen(codeSentAt)} to your business&apos;s Instagram or Facebook (the chat where we messaged you). Open that chat and type the code here.
+                  Only enter it on evntlyapp.com, and never share it with anyone.
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">Nothing to do yet.</span> A person on our team will send a short code to your business&apos;s
+                  Instagram or Facebook (the chat where we messaged you), usually within a few hours. When it arrives, type it here. Only enter it on
+                  evntlyapp.com, and never share it with anyone.
+                </p>
+              )}
               <OwnershipCodeForm />
               {businessEmail && <BusinessEmailForm masked={businessEmail} />}
             </>

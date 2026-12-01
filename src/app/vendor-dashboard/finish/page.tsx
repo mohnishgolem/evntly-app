@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Clock, PartyPopper, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Clock, PartyPopper, ShieldCheck } from "lucide-react";
 import { AbnCard } from "@/components/vendor-journey/abn-card";
 import { requireVendor } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
@@ -114,8 +114,8 @@ export default async function FinishListingPage() {
             </p>
             {claim?.ownership_method === "channel_code" && !claim.ownership_verified_at && (
               <p className="mt-1.5 text-sm text-muted-foreground">
-                One more thing from us: we&apos;ll send a short code to your business&apos;s Instagram or Facebook chat. When it arrives, type it in the box below.
-                You don&apos;t need to wait for it to keep going.
+                One more thing from us: we&apos;ll send a short code to your business&apos;s Instagram or Facebook chat, usually within a few hours. You don&apos;t
+                need to wait for it: finish your listing and submit it now.
               </p>
             )}
           </div>
@@ -134,6 +134,7 @@ export default async function FinishListingPage() {
           verified={!!claim.ownership_verified_at}
           rejected={!!claim.ownership_rejected_at}
           locked={claim.ownership_attempts >= 5}
+          codeSentAt={claim.ownership_code_sent_at}
           businessEmail={businessEmail}
         />
       )}
@@ -196,9 +197,24 @@ export default async function FinishListingPage() {
         )}
 
         <section id="photos" aria-labelledby="photos-heading" className="space-y-3">
-          <h2 id="photos-heading" className="text-lg font-semibold">
-            Photos of your work
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h2 id="photos-heading" className="text-lg font-semibold">
+              {minPhotos === 1 ? "A photo of you at work" : `Photos of your work (at least ${minPhotos})`}
+            </h2>
+            <p
+              className={`flex items-center gap-1.5 text-sm font-medium ${counts.photos >= minPhotos ? "text-success-text" : "text-muted-foreground"}`}
+              aria-live="polite"
+            >
+              {counts.photos >= minPhotos && <CheckCircle2 className="size-4" aria-hidden />}
+              {Math.min(counts.photos, minPhotos)} of {minPhotos} added
+            </p>
+          </div>
+          {counts.photos < minPhotos && (
+            <p className="text-sm text-muted-foreground">
+              You need {minPhotos === 1 ? "1 photo" : `${minPhotos} photos`} before you can submit
+              {counts.photos > 0 ? `: ${minPhotos - counts.photos} more to go.` : "."} You can pick several at once.
+            </p>
+          )}
           <PortfolioUploader providerId={listing.id} userId={session.user.id} items={items ?? []} />
         </section>
 

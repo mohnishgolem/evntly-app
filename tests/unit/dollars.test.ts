@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { digitsOnly, parseDollars } from "@/lib/dollars";
+import { digitsOnly, moneyChars, parseDollars } from "@/lib/dollars";
+
+describe("moneyChars: what a $ field keeps as the vendor types", () => {
+  it("whole dollars by default; one decimal point and 2 cents when allowed", () => {
+    expect(moneyChars("$1,500")).toBe("1500");
+    expect(moneyChars("1,500.50", true)).toBe("1500.50");
+    expect(moneyChars("12.345", true)).toBe("12.34");
+    expect(moneyChars("1.2.3", true)).toBe("1.23");
+    expect(moneyChars("abc", true)).toBe("");
+  });
+});
 
 describe("parseDollars: prices as vendors type them", () => {
   it("reads $, commas, spaces and cents as whole dollars", () => {

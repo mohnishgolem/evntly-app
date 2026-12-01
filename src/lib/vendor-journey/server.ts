@@ -267,12 +267,12 @@ export async function claimOwnershipForProvider(providerId: string) {
   const { data } = await db
     .from("vendor_listing_drafts")
     // Never the code: it's sent to the business's channel, not shown to the claimant.
-    .select("id, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_attempts")
+    .select("id, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_attempts, ownership_code_sent_at")
     .eq("provider_id", providerId)
     .eq("origin", "assisted")
     .maybeSingle();
   return (data ?? null) as
-    | (Pick<DraftRow, "id" | "ownership_method" | "ownership_verified_at" | "ownership_rejected_at"> & { ownership_attempts: number })
+    | (Pick<DraftRow, "id" | "ownership_method" | "ownership_verified_at" | "ownership_rejected_at"> & { ownership_attempts: number; ownership_code_sent_at: string | null })
     | null;
 }
 

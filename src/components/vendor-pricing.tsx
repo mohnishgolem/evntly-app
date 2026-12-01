@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -150,10 +151,9 @@ export function ServiceAreaForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`fee-${listingId}`}>Travel fee per km after that</Label>
-          <Input className="h-11 md:h-9"
+          <MoneyInput cents className="h-11 md:h-9"
             id={`fee-${listingId}`}
-            inputMode="decimal"
-            placeholder="$0"
+            placeholder="0"
             value={form.travelFeePerKm}
             onChange={(e) => setForm((f) => ({ ...f, travelFeePerKm: e.target.value }))}
           />
@@ -346,7 +346,7 @@ function PackageEditor({ listingId, pkg, template }: { listingId: string; pkg?: 
           <div className="grid grid-cols-2 items-end gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={id("price")}>Price (AUD)</Label>
-              <Input className="h-11 md:h-9" id={id("price")} inputMode="decimal" required {...field("price")} />
+              <MoneyInput cents className="h-11 md:h-9" id={id("price")} required {...field("price")} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={id("hours")}>Hours included</Label>
@@ -354,7 +354,7 @@ function PackageEditor({ listingId, pkg, template }: { listingId: string; pkg?: 
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={id("extra")}>Each extra hour</Label>
-              <Input className="h-11 md:h-9" id={id("extra")} inputMode="decimal" placeholder="Not offered" {...field("extraHourPrice")} />
+              <MoneyInput cents className="h-11 md:h-9" id={id("extra")} placeholder="Not offered" {...field("extraHourPrice")} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={id("deposit")}>Deposit (%)</Label>
