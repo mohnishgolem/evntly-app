@@ -65,24 +65,47 @@ async function HeaderActions() {
   ]);
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1 sm:gap-1.5">
       {switchTo && <ModeSync rendered={role === "vendor" ? "business" : "planning"} />}
-      {/* Laptops: the switch sits in the header; phones and tablets have it
-          at the top of the menu so the header stays uncrowded. */}
-      {switchTo && (
+      {/* The account pill, in the top bar at every width: business accounts
+          switch between planning and business; customers can add a business
+          to the same account. Phones get the short label (the icon says
+          "switch"); the full one is the accessible name. */}
+      {switchTo ? (
         <Button
-          variant="ghost"
-          className="hidden h-10 gap-1.5 rounded-full px-3 text-sm font-semibold lg:inline-flex"
+          variant="outline"
+          className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
           nativeButton={false}
           render={
-            <Link href={switchTo.href}>
+            <Link href={switchTo.href} aria-label={switchTo.label}>
               <ArrowLeftRight className="size-4" strokeWidth={1.9} aria-hidden />
-              {switchTo.label}
+              <span className="sm:hidden">{role === "vendor" ? "Planning" : "Business"}</span>
+              <span className="hidden sm:inline">{switchTo.label}</span>
             </Link>
           }
         />
+      ) : (
+        role === "customer" && (
+          <Button
+            variant="outline"
+            className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
+            nativeButton={false}
+            render={
+              <VendorCta href={listBusinessHref("header")} where="header">
+                <Store className="hidden size-4 md:block" strokeWidth={1.9} aria-hidden />
+                {LIST_BUSINESS_LABEL}
+              </VendorCta>
+            }
+          />
+        )
       )}
-      {(role === "customer" || role === "vendor") && <MessagesButton unread={unread} />}
+      {/* Customers have Messages in the phone tab bar; vendors don't. */}
+      {role === "vendor" && <MessagesButton unread={unread} />}
+      {role === "customer" && (
+        <span className="hidden md:contents">
+          <MessagesButton unread={unread} />
+        </span>
+      )}
       {(role === "customer" || role === "vendor") && (
         <NotificationsBell
           notificationCount={attention?.notificationCount ?? 0}
@@ -115,7 +138,8 @@ async function HeaderActions() {
           </div>
         </>
       )}
-      <ThemeToggle />
+      {/* Signed in on a phone the top bar is full: the theme switch moves into the menu. */}
+      <ThemeToggle className={session ? "hidden md:inline-flex" : undefined} />
       <NavDrawer
         role={role}
         switchTo={switchTo}
