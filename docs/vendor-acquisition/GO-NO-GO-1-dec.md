@@ -20,6 +20,10 @@ Hosted staging (`ksrsjavkfulhznjhexqj`) rebuilt with `rebuild-staging.sh`: backe
 
 Item 1 is done. Staging auth settings applied 1 Dec 19:27 with `tests/e2e/real-supabase/set-staging-auth.sh` (Management API, staging only, backup in `~/evntly-staging-backups/`): Site URL and `/**` redirect = the preview URL above, OTP length 6, expiry 3600 s, Confirm signup / Magic link / Reset password templates with `{{ .Token }}` and `{{ .SiteURL }}/auth/confirm` links. Next: the phone checks (item 2) on that URL.
 
+Item 3 is done. Sai pasted the production Magic link template by hand on 1 Dec (subject "Your Evntly sign-in code", body from `supabase/email-templates/README.md` with `{{ .Token }}` and the evntlyapp.com `type=email` link) and checked OTP length 6, expiry ≤ 3600 s; Confirm signup already had the code and `/auth/confirm` link. Not read back by Claude (no production auth-config access); first live check is a returning vendor's sign-in after release. `set-production-magic-link.sh` is kept for next time (needs a token with Auth read/write).
+
+**Only item 2 (phone checks on staging) remains.**
+
 ## 1. What changed today that matters
 
 - **#110 went live in production this morning** (drafts across browsers, admin claim links for self drafts, its own migration). All release branches now contain it. The merge surfaced and fixed:
