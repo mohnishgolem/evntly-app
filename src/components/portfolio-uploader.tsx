@@ -79,7 +79,8 @@ export function PortfolioUploader({
           continue;
         }
         if (uploadError) {
-          failures.push(`${file.name}: couldn't upload (${uploadError.message}). Check your connection and try again.`);
+          // The raw error ("Load failed", "Failed to fetch") means nothing to a vendor.
+          failures.push(`${file.name}: couldn't upload. Check your connection and try again.`);
           continue;
         }
         // A dropped connection makes the server action call throw (19 Nov:
