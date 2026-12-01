@@ -48,15 +48,28 @@ const DEVICES = {
   "facebook-android": { engine: chromium, viewport: { width: 412, height: 915 }, ua: "Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/489.0.0.45.71;]" },
 };
 const browsers = {};
+// Vercel's bypass cookie, fetched once and added to every context: WebKit
+// sends prefetches without the routed header and doesn't keep a cookie set on
+// an intercepted response, so they hit the preview login (cross-origin error).
+let bypassCookie;
+async function vercelCookie() {
+  if (bypassCookie !== undefined || !BYPASS) return bypassCookie;
+  const r = await fetch(BASE + "/robots.txt", { redirect: "manual", headers: { "x-vercel-protection-bypass": BYPASS, "x-vercel-set-bypass-cookie": "true" } });
+  const m = (r.headers.get("set-cookie") ?? "").match(/_vercel_jwt=([^;]+)/);
+  return (bypassCookie = m ? { name: "_vercel_jwt", value: m[1], domain: new URL(BASE).hostname, path: "/", secure: true, httpOnly: true, sameSite: "Lax" } : null);
+}
 async function device(name) {
   const d = DEVICES[name];
   const key = d.engine === webkit ? "webkit" : "chromium";
   browsers[key] ??= await d.engine.launch(d.engine === chromium ? { channel: "chrome" } : {});
   const ctx = await browsers[key].newContext({ viewport: d.viewport, deviceScaleFactor: 2, isMobile: d.engine === chromium, hasTouch: true, userAgent: d.ua });
+  const vc = await vercelCookie();
+  if (vc) await ctx.addCookies([vc]);
+  const ours = new RegExp(`^(${BASE.replace(/[.]/g, "\\.")}|${API.replace(/[.]/g, "\\.")})/`);
   await ctx.route("**/*", (r) => {
     const u = r.request().url();
     if (BYPASS && u.startsWith(BASE + "/")) return r.continue({ headers: { ...r.request().headers(), "x-vercel-protection-bypass": BYPASS, "x-vercel-set-bypass-cookie": "true" } });
-    return new RegExp(`^(${BASE.replace(/[.]/g, "\\.")}|${API.replace(/[.]/g, "\\.")})/`).test(u) ? r.continue() : r.abort();
+    return ours.test(u) ? r.continue() : r.abort();
   });
   await ctx.addInitScript(() => {
     document.cookie = "evntly_ad_consent=denied; path=/";
@@ -65,8 +78,20 @@ async function device(name) {
   // Protected preview: one request with the bypass header sets Vercel's bypass cookie,
   // so prefetches and server actions (which WebKit sends without the routed header) pass too.
   if (BYPASS) await p.goto(BASE + "/robots.txt").catch(() => {});
-  const errors = [];
-  p.on("pageerror", (e) => errors.push(e.message.slice(0, 160)));
+  // WebKit reports a Next.js route prefetch cancelled by a navigation as
+  // "Fetch API cannot load <url>?_rsc=… due to access control checks". It
+  // happens on production evntlyapp.com too (reproduced 2 Dec 2026 with
+  // scratch rscnav.mjs) and isn't caused by this release. Those are counted
+  // and reported separately (prefetchCancels); any other page error fails.
+  const pending = [];
+  const isPrefetchCancel = (m) => /_rsc=\S* due to access control checks/.test(m);
+  p.on("pageerror", (e) => pending.push(e.message));
+  const errors = {
+    get length() { return this.list().length; },
+    list: () => pending.filter((m) => !isPrefetchCancel(m)).map((m) => m.slice(0, 160)),
+    join(sep) { return this.list().join(sep); },
+    get prefetchCancels() { return pending.filter(isPrefetchCancel).length; },
+  };
   return { ctx, p, errors, engine: browsers[key].browserType().name() + " " + browsers[key].version() };
 }
 const go = async (p, path) => (await p.goto(BASE + path, { waitUntil: "networkidle" }))?.status();
@@ -275,7 +300,14 @@ for (const name of FULL) {
     if (dj) await descBox.fill("We plan the night with you beforehand, read the room from the first dance to the last song, work closely with the MC and venue, and bring our own lights and sound.");
     await p.getByRole("button", { name: /Save description|Looks right: use it/ }).click();
     await p.getByText("Saved.").waitFor({ timeout: 10000 }).catch(() => {});
-    ok(`${name}: description meets the category minimum`, sql(`select (select description_ok from public.listing_completion('${sp}'))`) === "t");
+    // The editor also autosaves, so "Saved." can show before this click's save
+    // lands: wait for the database itself (still fails if it never saves).
+    let descOk = false;
+    for (let i = 0; i < 15 && !descOk; i++) {
+      descOk = sql(`select (select description_ok from public.listing_completion('${sp}'))`) === "t";
+      if (!descOk) await new Promise((r) => setTimeout(r, 1000));
+    }
+    ok(`${name}: description meets the category minimum`, descOk);
 
     // Quote details, private range NOT published.
     await go(p, "/vendor-dashboard/finish");
@@ -297,7 +329,7 @@ for (const name of FULL) {
     ok(`${name}: approved (ownership verified, complete)`, sql(`select status from public.service_providers where id='${sp}'`) === "approved");
     timings.push({ device: name, engine, open_to_saved_ms: tSaved, open_to_submitted_ms: Date.now() - t0 });
     live.push({ name, sp, biz, user: sql(`select claimed_by from public.vendor_listing_drafts where id='${d.id}'`), state: await ctx.storageState() });
-    ok(`${name}: no page errors`, errors.length === 0, errors.join(" / "));
+    ok(`${name}: no page errors`, errors.length === 0, errors.join(" / ") || (errors.prefetchCancels ? `${errors.prefetchCancels} WebKit prefetch cancellations reported separately, as on production` : ""));
   } catch (e) {
     ok(`${name}: journey completed`, false, String(e.message).split("\n")[0]);
     await p.screenshot({ path: `${shots}-error.png`, fullPage: true }).catch(() => {});

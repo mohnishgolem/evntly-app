@@ -280,17 +280,7 @@ await (async () => {
   const L1 = await device("instagram-ios");
   await go(L1.p, `/become-a-vendor/claim/${l.token}`);
   await L1.ctx.close();
-  // Drops the first photo upload when armed (goes through the device's own
-  // route hook: a second context route never saw the request).
-  let failUpload = false;
-  const L2 = await device("iphone-safari", {
-    route: (r) => {
-      if (!failUpload || r.request().method() !== "POST" || !r.request().url().includes("/storage/v1/object/portfolio/")) return false;
-      failUpload = false;
-      r.abort("failed");
-      return true;
-    },
-  });
+  const L2 = await device("iphone-safari");
   await signIn(L2.p, later, `/become-a-vendor/claim/${l.token}`);
   await tickAndClaim(L2.p);
   await L2.p.waitForURL("**/become-a-vendor/saved", { timeout: 30000 }).catch(() => {});
@@ -300,10 +290,13 @@ await (async () => {
   await go(L2.p, "/vendor-dashboard/finish");
   await L2.p.getByText("Photos of your work").first().waitFor({ timeout: 30000 });
   if (PHOTO) {
-    failUpload = true;
+    // The connection drops mid-upload (WebKit never hands this upload to
+    // Playwright's request routing, so go offline for real instead).
+    await L2.ctx.setOffline(true);
     await L2.p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(PHOTO);
-    await L2.p.getByText(/couldn't upload|Check your connection/i).first().waitFor({ timeout: 30000 }).catch(() => {});
+    await L2.p.getByText(/couldn't upload|Check your connection|didn't finish/i).first().waitFor({ timeout: 30000 }).catch(() => {});
     await L2.p.screenshot({ path: `${out}/upload-failed.png`, fullPage: true });
+    await L2.ctx.setOffline(false);
     ok("Failed photo upload: says so and how to fix it", (await L2.p.getByText(/couldn't upload|Check your connection|didn't finish/i).count()) > 0);
     await L2.p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(PHOTO);
     await L2.p.getByText(/photo added/i).first().waitFor({ timeout: 60000 }).catch(() => {});
