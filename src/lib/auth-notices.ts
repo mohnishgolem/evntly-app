@@ -4,7 +4,7 @@
 export const AUTH_NOTICES = {
   "email-confirmed": {
     tone: "success",
-    text: "Your email is confirmed. Log in to continue.",
+    text: "Your email is confirmed. Log in to continue. If you started a listing, it's saved to your account and will be waiting for you.",
   },
   "link-expired": {
     tone: "error",

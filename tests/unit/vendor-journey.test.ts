@@ -162,10 +162,15 @@ describe("draft access", () => {
   it("assisted drafts: cookie access per ownership.ts, email lookup only for a verified address", () => {
     // Who may continue is unit-tested in claim-ownership.test.ts.
     const src = read("src/lib/vendor-journey/server.ts");
-    expect(src).toMatch(/if \(own && canContinueFromCookie\(own\.row, user\)\) return own;/);
+    // Cookie: self drafts as before; prepared drafts by the verified owner email, or (no email) any verified account + channel code.
+    expect(src).toMatch(/if \(own && canContinueFromCookie\(own\.row, \{ email: user\.email, emailVerified: user\.emailVerified \}\)\) return \{ \.\.\.own, via: "cookie" \};/);
     expect(src).toMatch(/if \(!user\.emailVerified \|\| !email \|\| !db\) return null;/);
     // A held claim is only ever returned to the account that holds it.
     expect(src).toMatch(/\.eq\("claimed_by", user\.id\)/);
+    // Account-linked drafts: verified accounts only, self drafts only (also a DB check).
+    expect(src).toMatch(/if \(!user\.emailVerified \|\| !user\.id\) return null;/);
+    expect(src).toMatch(/\.eq\("pending_user_id", user\.id\)\s*\.eq\("origin", "self"\)/);
+    expect(read("supabase/migrations/20261202090000_vendor_draft_pending_owner.sql")).toMatch(/check \(pending_user_id is null or origin = 'self'\)/);
     const action = read("src/lib/actions/vendor-journey.ts");
     expect(action).toMatch(/if \(!user\.email_confirmed_at\) return \{ error: "Confirm your email address first/);
   });

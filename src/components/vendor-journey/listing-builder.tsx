@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import { packageTemplatesFor } from "@/lib/package-templates";
 import { analyticsVisitorId, trackVendorJourney } from "@/lib/track-client";
+import { funnelParamsFrom } from "@/lib/page-views";
 import { emailDraftLink, forgetDraft, saveListingDraft, suggestListingCopy } from "@/lib/actions/vendor-journey";
 import {
   BIO_MAX,
@@ -124,7 +125,9 @@ function Builder({
 
   function saveToServer(next: ListingDraft) {
     startSaving(async () => {
-      const res = await saveListingDraft(next, analyticsVisitorId() ?? undefined);
+      // The builder URL's own link tags (src, utm_content) travel with the
+      // save, so the post is credited even if this browser lost the cookie.
+      const res = await saveListingDraft(next, analyticsVisitorId() ?? undefined, funnelParamsFrom(window.location.search));
       if (!res.ok) setSaveNote({ tone: "warn", text: res.error });
       else if (res.onServer) setSaveNote({ tone: "ok", text: "Saved privately. Only you can see it." });
     });
@@ -637,6 +640,12 @@ function ReviewStep({
           </Button>
         )}
         <p className="mt-2 text-sm text-muted-foreground">Your answers come with you. Nothing is public until we approve it.</p>
+        {!signedIn && ready && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Your draft is saved to the account you create, so you can confirm your email on any device (Mail, Safari or Gmail)
+            and log in there to carry on.
+          </p>
+        )}
       </div>
 
       <EmailLinkForm />

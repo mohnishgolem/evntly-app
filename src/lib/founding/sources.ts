@@ -60,14 +60,58 @@ export function isCampaignTag(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(value);
 }
 
+/**
+ * A link tag as typed into a post: lowercased, with trailing punctuation or
+ * invisible characters dropped. Links pasted into Facebook group posts and
+ * Messenger often end with the sentence's full stop, a bracket or an emoji
+ * that the app turns into part of the link ("utm_content=grp1130_swf."),
+ * which then failed the tag check and was stored as no campaign at all.
+ */
+export function cleanLinkTag(raw: string | undefined | null): string {
+  return (raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+$/u, "");
+}
+
 /** The campaign tag from ?utm_content= (or the short ?c=), normalised, or null. */
 export function campaignFromParams(params: Record<string, string | string[] | undefined>): string | null {
   for (const key of ["utm_content", "c"]) {
     const raw = params[key];
-    const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+    const value = cleanLinkTag(Array.isArray(raw) ? raw[0] : raw);
     if (isCampaignTag(value)) return value;
   }
   return null;
+}
+
+/**
+ * Source and campaign for a server-side step: the page's own link tags win
+ * (as in /api/track), else the cookies <SourceCookie> saved. A tagged source
+ * without a campaign doesn't inherit an older post's campaign.
+ */
+export function resolveFoundingTags(
+  page: { source: FoundingSource | null; campaign: string | null } | null,
+  cookie: { source: FoundingSource | null; campaign: string | null }
+): { source: FoundingSource | null; campaign: string | null } {
+  if (page?.source) return { source: page.source, campaign: page.campaign };
+  return { source: cookie.source, campaign: page?.campaign ?? cookie.campaign };
+}
+
+/**
+ * A link to another vendor page that keeps this visit's tags, so the next
+ * page (e.g. the listing builder) can credit the post even where the
+ * browser drops cookies between pages (Facebook's in-app browser).
+ */
+export function withFoundingTags(
+  path: string,
+  { source, campaign = null, referral = null }: { source: FoundingSource | null; campaign?: string | null; referral?: string | null }
+): string {
+  const query = new URLSearchParams();
+  if (source) query.set("src", source);
+  if (campaign && isCampaignTag(campaign)) query.set("utm_content", campaign);
+  if (referral && isReferralCode(referral)) query.set("ref", referral);
+  const qs = query.toString();
+  return qs ? `${path}?${qs}` : path;
 }
 
 /** A landing-page link for one post: its source plus a campaign tag. */
@@ -88,7 +132,7 @@ export function sourceLabel(value: string) {
 }
 
 type Params = Record<string, string | string[] | undefined>;
-const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim().toLowerCase() ?? "";
+const first = (v: string | string[] | undefined) => cleanLinkTag(Array.isArray(v) ? v[0] : v);
 
 const PAID_MEDIUMS = new Set(["paid", "paid_social", "paidsocial", "cpc", "ppc", "ad", "ads", "boost"]);
 
