@@ -12,6 +12,14 @@ The code, the database migrations, the deploy gate and the rollback are ready an
 
 Everything else in the release sequence (`RELEASE-HANDOVER.md`) can then run as written: **all 7 migrations first, then the PRs in order; flags afterwards**.
 
+## 0. Update 1 Dec, 15:37: hosted staging database rebuilt
+
+Hosted staging (`ksrsjavkfulhznjhexqj`) rebuilt with `rebuild-staging.sh`: backed up first (`~/evntly-staging-backups/ksrsjavkfulhznjhexqj-20261201-153654-*.sql`), production schema + #110, schema fingerprint **identical to production on 12 object kinds**, then the 7 migrations in order (0–2 s each): `READY: all 7 installed`. The deploy gate run against hosted staging over its public API: `OK: all 8 release migrations are installed`. **App on staging:** Vercel **preview** `dpl_3hv1g7vp3xu1XS1H2hJz9dT8NCaw`, https://evntly-r9d3fyhaz-mohnishgolems-projects.vercel.app (behind Vercel login), built from a clean export of `71a4a38` with staging's URL/keys and all 8 flags on (`target: null`, not production). Staging's API logs show the deployment's server requests; no production project ref or production vendor names in its pages or browser code. (An earlier preview, `evntly-9xqxvkvze…`, had the flags off by a shell quoting mistake; ignore it.)
+
+**Release journey on hosted staging (all flags, real WebKit + Chrome, 4 profiles): 72/74.** Every functional check passed on all four profiles: claim → sign-in → save (ABN later) → code refused before sent → code verified → ABN → real photo uploads to hosted Storage → description → quote details (private range not public: UI, public API, table) → submit → approve → public page; storage permissions (anon/other vendor can't delete or upload), deletion removes the file, interrupted in-app sign-in reopened in Safari, expired link, session recovery. The 2 misses are "no page errors" on the two WebKit profiles: background page prefetches blocked by **Vercel's preview login** (Deployment Protection), which real vendors never see. Differences from the local run, by necessity: hosted Supabase's built-in mailer only sends to the team's addresses (~2/hour) and rejects `.test`, so the test signs in by an admin-generated email link through the app's own `/auth/confirm` page (accounts `@example.com`); the emailed 6-digit code is covered by the local runs and the phone check. The access probes need the staging JWT secret and weren't run on hosted; staging's grants, policies and RLS are fingerprint-identical to the local stack where they passed 50/50 and 39/39.
+
+Item 1 is done except staging auth settings (§6 step 3, with the URL above), which the phone checks (item 2) need.
+
 ## 1. What changed today that matters
 
 - **#110 went live in production this morning** (drafts across browsers, admin claim links for self drafts, its own migration). All release branches now contain it. The merge surfaced and fixed:

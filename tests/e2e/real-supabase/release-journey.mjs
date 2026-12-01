@@ -18,14 +18,21 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_CORE);
 const out = process.argv[2] ?? "release-journey-shots";
 const BASE = process.argv[3] ?? "http://localhost:3110";
-const API = "http://127.0.0.1:54321";
+// Hosted staging: QA_API=https://<staging ref>.supabase.co, QA_DB_URL=<staging pooler URL>,
+// VERCEL_BYPASS_SECRET for a protected preview. Hosted auth can't deliver mail to
+// synthetic addresses (built-in mailer), so there the email step signs in through the
+// app's own email-link confirm page with an admin-generated link instead of a typed code.
+const API = process.env.QA_API ?? "http://127.0.0.1:54321";
+const HOSTED = !!process.env.QA_DB_URL;
+const BYPASS = process.env.VERCEL_BYPASS_SECRET;
+const DOMAIN = HOSTED ? "example.com" : "example.test";
 const MAIL = "http://127.0.0.1:54324";
 const SERVICE = process.env.QA_SERVICE_ROLE_KEY;
 const ANON = process.env.QA_ANON_KEY;
 mkdirSync(out, { recursive: true });
 
 const sql = (q) =>
-  execSync(`docker exec -i supabase_db_evntly-qa psql -U postgres -d postgres -qAt -F '|' -v ON_ERROR_STOP=1`, { input: q, stdio: ["pipe", "pipe", "pipe"] })
+  execSync(HOSTED ? `docker exec -i -e QA_DB_URL supabase_db_evntly-qa sh -c 'psql "$QA_DB_URL" -qAt -F "|" -v ON_ERROR_STOP=1'` : `docker exec -i supabase_db_evntly-qa psql -U postgres -d postgres -qAt -F '|' -v ON_ERROR_STOP=1`, { input: q, stdio: ["pipe", "pipe", "pipe"] })
     .toString()
     .trim();
 const results = [];
@@ -46,11 +53,18 @@ async function device(name) {
   const key = d.engine === webkit ? "webkit" : "chromium";
   browsers[key] ??= await d.engine.launch(d.engine === chromium ? { channel: "chrome" } : {});
   const ctx = await browsers[key].newContext({ viewport: d.viewport, deviceScaleFactor: 2, isMobile: d.engine === chromium, hasTouch: true, userAgent: d.ua });
-  await ctx.route("**/*", (r) => (new RegExp(`^(${BASE.replace(/[.]/g, "\\.")}|${API.replace(/[.]/g, "\\.")})/`).test(r.request().url()) ? r.continue() : r.abort()));
+  await ctx.route("**/*", (r) => {
+    const u = r.request().url();
+    if (BYPASS && u.startsWith(BASE + "/")) return r.continue({ headers: { ...r.request().headers(), "x-vercel-protection-bypass": BYPASS, "x-vercel-set-bypass-cookie": "true" } });
+    return new RegExp(`^(${BASE.replace(/[.]/g, "\\.")}|${API.replace(/[.]/g, "\\.")})/`).test(u) ? r.continue() : r.abort();
+  });
   await ctx.addInitScript(() => {
     document.cookie = "evntly_ad_consent=denied; path=/";
   });
   const p = await ctx.newPage();
+  // Protected preview: one request with the bypass header sets Vercel's bypass cookie,
+  // so prefetches and server actions (which WebKit sends without the routed header) pass too.
+  if (BYPASS) await p.goto(BASE + "/robots.txt").catch(() => {});
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message.slice(0, 160)));
   return { ctx, p, errors, engine: browsers[key].browserType().name() + " " + browsers[key].version() };
@@ -104,12 +118,31 @@ function prepare(name, o = {}) {
 const markSent = (id) =>
   sql(`select public.admin_ownership_action('${id}', '${ADMIN}', 'code_sent', 'IG thread with @qa_business', (select ownership_code from public.vendor_listing_drafts where id='${id}'))`);
 
+// Hosted only: an admin-generated email link (no mail sent), opened through the app's
+// own /auth/confirm page, exactly as a vendor tapping the email link would.
+async function hostedLinkSignIn(p, email, next) {
+  const h = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" };
+  await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: h, body: JSON.stringify({ email, email_confirm: true }) });
+  const r = await (await fetch(`${API}/auth/v1/admin/generate_link`, { method: "POST", headers: h, body: JSON.stringify({ type: "magiclink", email }) })).json();
+  const th = r.hashed_token ?? r.properties?.hashed_token;
+  if (!th) return false;
+  await go(p, `/auth/confirm?token_hash=${th}&type=email&next=${encodeURIComponent(next)}`);
+  await p.locator("form button[type=submit]").first().click();
+  await p.waitForURL((u) => !u.pathname.startsWith("/auth/confirm"), { timeout: 25000 });
+  await p.waitForLoadState("networkidle");
+  return true;
+}
+
 // Three screens: review → email code → save.
 async function claimAndSignIn(p, token, email, shots) {
   await go(p, `/become-a-vendor/claim/${token}`);
   if (shots) await p.screenshot({ path: `${shots}-1-review.png` });
   await p.getByRole("button", { name: /Looks right: save it as mine/ }).click();
   await p.waitForURL("**/become-a-vendor/sign-in", { timeout: 20000 });
+  if (HOSTED) {
+    if (shots) await p.screenshot({ path: `${shots}-2-sign-in.png` });
+    return hostedLinkSignIn(p, email, "/become-a-vendor/save");
+  }
   await p.locator("#code-email").fill(email);
   await p.getByRole("checkbox", { name: /Terms/ }).click();
   sql("delete from public.rate_limit_buckets");
@@ -122,7 +155,17 @@ async function claimAndSignIn(p, token, email, shots) {
   await p.waitForLoadState("networkidle");
   return !!code;
 }
+// Hosted sign-in skips the sign-in page's Terms tick, so the app asks once, as it should.
+async function acceptTermsIfAsked(p) {
+  const dlg = p.getByText("Before you continue");
+  if (!(await dlg.isVisible({ timeout: 2500 }).catch(() => false))) return;
+  await p.getByRole("checkbox", { name: /I've read and agree/ }).click();
+  await p.getByRole("button", { name: "Continue" }).click();
+  await dlg.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {});
+  await p.waitForLoadState("networkidle");
+}
 async function save(p, shots) {
+  if (HOSTED) await acceptTermsIfAsked(p);
   await skipTour(p);
   if (!p.url().includes("/become-a-vendor/save")) await go(p, "/become-a-vendor/save");
   if (shots) await p.screenshot({ path: `${shots}-3-save.png`, fullPage: true });
@@ -163,7 +206,7 @@ for (const name of FULL) {
   const dj = name === "android-chrome"; // one service-led vendor: 1 photo + 150-character description
   const biz = `QA Release ${name} ${run}`;
   const d = prepare(biz, { category: dj ? "dj" : "florist" });
-  const email = `release-${name}-${run}@example.test`;
+  const email = `release-${name}-${run}@${DOMAIN}`;
   const { ctx, p, errors, engine } = await device(name);
   const shots = `${out}/${name}`;
   const t0 = Date.now();
@@ -295,7 +338,7 @@ if (live.length) try {
     // Another vendor, signed in, tries to delete and to write into the owner's folder.
     const token = sql(`select 1`) && null; // tokens come from the UI session below
     const { ctx: c2, p: p2 } = await device("android-chrome");
-    const em = `release-other-${run}@example.test`;
+    const em = `release-other-${run}@${DOMAIN}`;
     const d2 = prepare(`QA Other ${run}`);
     await claimAndSignIn(p2, d2.token, em, null);
     const jar = (await c2.cookies()).filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name)).sort((x, y) => x.name.localeCompare(y.name));
@@ -320,8 +363,9 @@ if (live.length) try {
   await go(p3, "/vendor-dashboard/finish");
   ok("Session recovery: the vendor returns in the same browser and is still signed in", p3.url().includes("/vendor-dashboard/finish"), p3.url());
   // A returning vendor on a NEW device signs in by email code: needs the Magic link template with {{ .Token }}.
-  {
-    const em3 = `release-iphone-safari-${run}@example.test`;
+  if (HOSTED) results.push("NOTE  Returning vendor on a new device: email-code delivery isn't testable on hosted staging (built-in mailer only sends to your team's addresses, ~2 an hour); covered locally and on your phone.");
+  else {
+    const em3 = `release-iphone-safari-${run}@${DOMAIN}`;
     const { ctx: c4, p: p4 } = await device("iphone-safari");
     await go(p4, "/become-a-vendor/sign-in");
     sql("delete from public.rate_limit_buckets");
@@ -358,16 +402,18 @@ if (live.length) try {
 // ── 4. Interrupted sign-in, handoff to another browser, expired link ─────
 try {
   const d = prepare(`QA Handoff ${run}`);
-  const email = `release-handoff-${run}@example.test`;
+  const email = `release-handoff-${run}@${DOMAIN}`;
   const A = await device("instagram-ios");
   await go(A.p, `/become-a-vendor/claim/${d.token}`);
   await A.p.getByRole("button", { name: /Looks right: save it as mine/ }).click();
   await A.p.waitForURL("**/become-a-vendor/sign-in", { timeout: 20000 });
-  await A.p.locator("#code-email").fill(email);
-  await A.p.getByRole("checkbox", { name: /Terms/ }).click();
-  sql("delete from public.rate_limit_buckets");
-  await A.p.getByRole("button", { name: "Email me a code" }).click();
-  await A.p.locator("#email-code").waitFor({ timeout: 20000 });
+  if (!HOSTED) {
+    await A.p.locator("#code-email").fill(email);
+    await A.p.getByRole("checkbox", { name: /Terms/ }).click();
+    sql("delete from public.rate_limit_buckets");
+    await A.p.getByRole("button", { name: "Email me a code" }).click();
+    await A.p.locator("#email-code").waitFor({ timeout: 20000 });
+  }
   await A.ctx.close(); // the in-app browser is closed mid sign-in
   const B = await device("iphone-safari"); // "Open in Safari": same link, no cookies
   const ok2 = await claimAndSignIn(B.p, d.token, email, `${out}/handoff`).catch(() => false);
