@@ -51,6 +51,15 @@ begin
   if d is not null then
     insert into public.vendor_listing_draft_events (draft_id, actor_user_id, action) values (d, new.owner_user_id, 'listing_linked');
   elsif exists (
+    -- The same claim was saved as another listing a moment ago (a double tap,
+    -- two tabs): refuse this one, so a claim makes exactly one listing. Found
+    -- on hosted staging (two simultaneous saves made two listings).
+    select 1 from public.vendor_listing_drafts x
+    where x.claimed_by = new.owner_user_id and x.provider_id is not null and x.provider_id <> new.id
+      and x.revoked_at is null and x.updated_at >= transaction_timestamp() - interval '1 minute'
+  ) then
+    raise exception 'This listing has just been saved. Open your dashboard to continue.' using errcode = 'P0001';
+  elsif exists (
     select 1 from public.vendor_listing_draft_events e
     where e.action = 'claim_released' and e.note = 'stale reservation: claimant ' || new.owner_user_id::text
       and e.created_at >= transaction_timestamp() - interval '1 minute'

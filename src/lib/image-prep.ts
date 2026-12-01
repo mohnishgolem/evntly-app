@@ -17,17 +17,38 @@ export function scaleFor(width: number, height: number, max = MAX_EDGE): number 
 export async function prepareImage(file: File): Promise<File> {
   const big = file.size > 2 * 1024 * 1024;
   if (!(REENCODE.test(file.type) || (file.type === "image/png" && big))) return file;
-  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return file;
+  if (typeof document === "undefined") return file;
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const s = scaleFor(bitmap.width, bitmap.height);
+    // An <img> decodes in every browser and applies the photo's own
+    // orientation (WebKit's createImageBitmap options are unreliable).
+    const url = URL.createObjectURL(file);
+    let source: CanvasImageSource;
+    let w: number;
+    let h: number;
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      source = img;
+      w = img.naturalWidth;
+      h = img.naturalHeight;
+    } catch {
+      URL.revokeObjectURL(url);
+      if (typeof createImageBitmap !== "function") return file;
+      const bitmap = await createImageBitmap(file);
+      source = bitmap;
+      w = bitmap.width;
+      h = bitmap.height;
+    }
+    if (!w || !h) return file;
+    const s = scaleFor(w, h);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * s);
-    canvas.height = Math.round(bitmap.height * s);
+    canvas.width = Math.round(w * s);
+    canvas.height = Math.round(h * s);
     const ctx = canvas.getContext("2d");
     if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close?.();
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", QUALITY));
     if (!blob) return file;
     const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";

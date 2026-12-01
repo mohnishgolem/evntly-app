@@ -15,7 +15,7 @@ import { declineClaim, startClaim, type DeclineState, type StartClaimState } fro
  * With an email the owner gave us, there's nothing to type and the page
  * never shows the address.
  */
-export function ClaimForm({ token, emailGiven }: { token: string; emailGiven: boolean }) {
+export function ClaimForm({ token, emailGiven, signedIn = false }: { token: string; emailGiven: boolean; signedIn?: boolean }) {
   const [state, action, pending] = useActionState<StartClaimState, FormData>(startClaim.bind(null, token), null);
   const [agree, setAgree] = useState(false);
   const [marketing, setMarketing] = useState(false);
@@ -26,12 +26,14 @@ export function ClaimForm({ token, emailGiven }: { token: string; emailGiven: bo
       <div>
         <h2 className="text-lg font-semibold">Claim your profile</h2>
         <p className="mt-1 text-[15px] text-muted-foreground">
-          {emailGiven
-            ? "We'll email a 6-digit code to the address you gave us in our chat. Type it in and your profile is saved."
-            : "Enter your business email. We'll send a 6-digit code: type it in and your profile is saved."}
+          {signedIn
+            ? "You're already signed in. Tick the box and your profile is saved to your account."
+            : emailGiven
+              ? "We'll email a 6-digit code to the address you gave us in our chat. Type it in and your profile is saved."
+              : "Enter your business email. We'll send a 6-digit code: type it in and your profile is saved."}
         </p>
       </div>
-      {!emailGiven && (
+      {!emailGiven && !signedIn && (
         <div className="space-y-1.5">
           <Label htmlFor="claim-email">Business email</Label>
           <Input

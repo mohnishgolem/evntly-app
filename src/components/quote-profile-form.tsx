@@ -146,7 +146,7 @@ export function QuoteProfileForm({ providerId, initial, ideas }: { providerId: s
                 <input type="radio" name="display" value={o.value} checked={display === o.value} onChange={() => setDisplay(o.value)} />
                 {o.label}
               </span>
-              <span className="ml-6 text-xs text-muted-foreground">{o.hint}</span>
+              <span className="ml-6 text-xs text-foreground/75">{o.hint}</span>
             </label>
           ))}
         </div>

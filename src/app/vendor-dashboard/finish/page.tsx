@@ -110,11 +110,11 @@ export default async function FinishListingPage() {
           <PartyPopper className="mt-0.5 size-5 shrink-0 text-success-text" aria-hidden />
           <div>
             <p className="font-semibold">{listing.name} is saved</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">
+            <p className="mt-0.5 text-sm text-foreground/80">
               It&apos;s private until you submit it and we approve it. {left > 0 ? `${left} thing${left === 1 ? "" : "s"} left on the checklist below.` : "Everything's done: submit it below."}
             </p>
             {claim?.ownership_method === "channel_code" && !claim.ownership_verified_at && (
-              <p className="mt-1.5 text-sm text-muted-foreground">
+              <p className="mt-1.5 text-sm text-foreground/80">
                 One more thing from us: we&apos;ll send a short code to your business&apos;s Instagram or Facebook chat, usually within a few hours. You don&apos;t
                 need to wait for it: finish your listing and submit it now.
               </p>

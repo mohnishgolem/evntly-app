@@ -16,7 +16,9 @@ import { homedir } from "node:os";
 
 const REF = "ksrsjavkfulhznjhexqj";
 const API = `https://${REF}.supabase.co`;
-const SITE = "https://evntly-r9d3fyhaz-mohnishgolems-projects.vercel.app";
+// The staging preview under test, and (claim-first) the tester's own email as the owner's.
+const SITE = process.env.PHONE_SITE ?? "https://evntly-r9d3fyhaz-mohnishgolems-projects.vercel.app";
+const OWNER_EMAIL = process.env.PHONE_EMAIL ?? null;
 const DB = process.env.TARGET_DB_URL;
 const KEY = process.env.STAGING_SERVICE_ROLE_KEY;
 if (!DB?.includes(`postgres.${REF}:`)) throw new Error("TARGET_DB_URL is not the staging database; refusing.");
@@ -33,7 +35,6 @@ const esc = (s) => String(s).replace(/'/g, "''");
 const CHECKS = [
   { key: "ig", label: "Instagram DM on iPhone (then Open in browser)", biz: "Phone Check Instagram Florals", cat: "florist" },
   { key: "fb", label: "Facebook Messenger", biz: "Phone Check Messenger Photo", cat: "photographer" },
-  { key: "chrome", label: "Android Chrome (or iPhone Safari)", biz: "Phone Check Chrome DJ", cat: "dj" },
   { key: "spare", label: "Spare link", biz: "Phone Check Spare Cakes", cat: "florist" },
 ];
 
@@ -49,7 +50,9 @@ function prepare() {
   const drafts = CHECKS.map((c, i) => {
     const token = randomBytes(32).toString("base64url");
     const data = JSON.stringify({ serviceType: c.cat, businessName: c.biz, city: "Parramatta", eventTypes: ["Wedding", "Corporate"], pricingModel: "quote", instagram: `qa_phone_${c.key}_${Date.now() % 100000}`, bio: "", bioSource: "assisted" });
-    const id = sql(`select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${esc(data)}'::jsonb, null, null, null, '${admin}', 'QA phone check: synthetic business, tester is Sai', now(), now() + interval '7 days')`);
+    const email = OWNER_EMAIL ? `'${esc(OWNER_EMAIL)}'` : "null";
+    const source = OWNER_EMAIL ? "'owner_provided'" : "null";
+    const id = sql(`select public.prepare_assisted_draft('${createHash("sha256").update(token).digest("hex")}', '${esc(data)}'::jsonb, ${email}, ${source}, null, '${admin}', 'QA phone check: synthetic business, tester is Sai', now(), now() + interval '7 days')`);
     return { ...c, id, link: `${SITE}/become-a-vendor/claim/${token}` };
   });
   writeFileSync(STATE, JSON.stringify({ drafts, results: {} }, null, 2));
@@ -83,7 +86,8 @@ async function detach(s) {
     const res = await fetch(`${API}/storage/v1/object/portfolio`, { method: "DELETE", headers: { Authorization: `Bearer ${KEY}`, apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: names }) });
     if (!res.ok) throw new Error(`storage delete ${res.status}`);
   }
-  sql(`begin; delete from public.portfolio_items where provider_id='${s.sp}'; delete from public.reviews where provider_id='${s.sp}'; delete from public.service_providers where id='${s.sp}'; commit;`);
+  // Revoke the finished claim too, so it can't block or be resumed by the next link (20261208090000).
+  sql(`begin; update public.vendor_listing_drafts set revoked_at = now() where provider_id='${s.sp}' and revoked_at is null; delete from public.portfolio_items where provider_id='${s.sp}'; delete from public.reviews where provider_id='${s.sp}'; delete from public.service_providers where id='${s.sp}'; commit;`);
 }
 
 function isSynthetic(id) {

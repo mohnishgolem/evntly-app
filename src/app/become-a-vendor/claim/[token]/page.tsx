@@ -7,6 +7,7 @@ import { openClaimLink } from "@/lib/actions/vendor-journey";
 import { confirmClaimLink } from "@/lib/actions/claim-flow";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { claimFirst, claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
+import { createClient } from "@/lib/supabase/server";
 import { ClaimForm, DeclinePanel } from "@/components/vendor-journey/claim-form";
 import { FunnelPing } from "@/components/founding/funnel-ping";
 import { draftByToken } from "@/lib/vendor-journey/server";
@@ -51,7 +52,13 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
   const confirm = confirmClaimLink.bind(null, token);
   const abnLater = claimSaveBeforeAbn();
   const threeScreens = claimThreeScreens();
-  if (claimFirst()) return <ClaimFirstPage token={token} found={found} />;
+  if (claimFirst()) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return <ClaimFirstPage token={token} found={found} signedIn={!!user} />;
+  }
 
   return (
     <div className="min-h-full bg-canvas">
@@ -170,7 +177,15 @@ function OwnDraft({ token, draft }: { token: string; draft: ListingDraft }) {
 
 // Claim-first (Sai, 1 Dec 2026): review, then claim right here with one
 // consent tick and an emailed code. Trust details up front.
-function ClaimFirstPage({ token, found }: { token: string; found: NonNullable<Awaited<ReturnType<typeof draftByToken>>> }) {
+function ClaimFirstPage({
+  token,
+  found,
+  signedIn,
+}: {
+  token: string;
+  found: NonNullable<Awaited<ReturnType<typeof draftByToken>>>;
+  signedIn: boolean;
+}) {
   const open = openClaimLink.bind(null, token);
   const emailGiven = found.row.email_source === "owner_provided" && !!found.row.email;
   const prepared = new Date(found.row.created_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" });
@@ -206,7 +221,7 @@ function ClaimFirstPage({ token, found }: { token: string; found: NonNullable<Aw
               </span>
             </li>
           </ul>
-          <ClaimForm token={token} emailGiven={emailGiven} />
+          <ClaimForm token={token} emailGiven={emailGiven} signedIn={signedIn} />
           <form action={open} className="mt-3">
             <Button type="submit" size="lg" variant="raised" className="w-full">
               Change something first

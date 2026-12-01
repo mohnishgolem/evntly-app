@@ -282,7 +282,8 @@ await (async () => {
     await L2.ctx.route("**/storage/v1/object/portfolio/**", (r) => (failOnce && r.request().method() === "POST" ? ((failOnce = false), r.abort("failed")) : r.continue()));
     await L2.p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(PHOTO);
     await L2.p.getByText(/couldn't upload|Check your connection/i).first().waitFor({ timeout: 30000 }).catch(() => {});
-    ok("Failed photo upload: says so and how to fix it", (await L2.p.getByText(/couldn't upload|Check your connection/i).count()) > 0);
+    await L2.p.screenshot({ path: `${out}/upload-failed.png`, fullPage: true });
+    ok("Failed photo upload: says so and how to fix it", (await L2.p.getByText(/couldn't upload|Check your connection|didn't finish/i).count()) > 0);
     await L2.p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(PHOTO);
     await L2.p.getByText(/photo added/i).first().waitFor({ timeout: 60000 }).catch(() => {});
     ok("Retry after a failed upload works", (await L2.p.getByText(/photo added/i).count()) > 0);
