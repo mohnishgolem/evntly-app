@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 
 export const REQUIRED_MIGRATIONS = [
   "20261201100000_claim_ownership_verification",
-  "20261202090000_claim_funnel_events",
+  "20261202100000_claim_funnel_events",
   "20261203090000_listing_submit_requirements",
   "20261204090000_vendor_discovery",
   "20261205090000_business_email_verification",
