@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Menu } from "lucide-react";
+import { Menu, Store } from "lucide-react";
 import { getCurrentUser, getUnreadMessageCount } from "@/lib/data/user";
 import { Button } from "@/components/ui/button";
 import { NavDrawer } from "@/components/site/nav-drawer";
@@ -11,6 +11,8 @@ import { navRole } from "@/lib/nav";
 import { getVendorAttention } from "@/lib/data/vendor-attention";
 import { MessagesButton, NotificationsBell } from "@/components/site/header-actions";
 import { getCustomerAttention } from "@/lib/data/customer-attention";
+import { VendorCta } from "@/components/vendor-journey/vendor-cta";
+import { LIST_BUSINESS_LABEL, START_PLANNING_LABEL, START_PLANNING_PATH, listBusinessHref } from "@/lib/entry-points";
 
 // The bar itself (logo, marketplace links) has no data, so it is in the very
 // first bytes the server sends. Only the session-dependent buttons on the
@@ -69,11 +71,29 @@ async function HeaderActions() {
           homeLabel={role === "vendor" ? "Home" : "My Events"}
         />
       )}
+      {/* Guests: the two journeys side by side, each with one button.
+          Businesses get a quiet outlined pill (on phones too, where the
+          planning and log-in routes live in the tab bar); planners get the
+          coral button. Sign-up happens inside each journey, so there is no
+          separate "Sign up" button competing with them. */}
       {!session && (
-        <div className="hidden items-center gap-2 md:flex">
-          <Button variant="ghost" nativeButton={false} render={<Link href="/login">Log in</Link>} />
-          <Button nativeButton={false} render={<Link href="/signup">Sign up</Link>} />
-        </div>
+        <>
+          <Button
+            variant="outline"
+            className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
+            nativeButton={false}
+            render={
+              <VendorCta href={listBusinessHref("home_header")} where="home_header">
+                <Store className="hidden size-4 md:block" strokeWidth={1.9} aria-hidden />
+                {LIST_BUSINESS_LABEL}
+              </VendorCta>
+            }
+          />
+          <div className="hidden items-center gap-1.5 md:flex">
+            <Button variant="ghost" nativeButton={false} render={<Link href="/login">Log in</Link>} />
+            <Button nativeButton={false} render={<Link href={START_PLANNING_PATH}>{START_PLANNING_LABEL}</Link>} />
+          </div>
+        </>
       )}
       <ThemeToggle />
       <NavDrawer

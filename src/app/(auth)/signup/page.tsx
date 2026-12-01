@@ -34,7 +34,7 @@ export default async function SignupPage({
           : review
             ? "Create your account to post your review"
             : founding
-              ? "Claim your free listing"
+              ? "Create your free listing"
               : plan
                 ? "Save your plan"
                 : "Join Evntly"}

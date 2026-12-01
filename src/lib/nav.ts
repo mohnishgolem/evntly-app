@@ -283,7 +283,8 @@ export const HELP_NAV_ITEM: NavItem = { href: "/help", label: "Help & Guides", i
 export function drawerSections(role: NavRole): NavSection[] {
   switch (role) {
     case "guest":
-      return [{ items: [...MARKETPLACE_NAV, HELP_NAV_ITEM] }];
+      // Start Planning is the drawer's main button for guests, so not a row too.
+      return [{ items: [...MARKETPLACE_NAV.filter((i) => i.href !== "/plan"), HELP_NAV_ITEM] }];
     case "customer":
       return [{ items: MARKETPLACE_NAV }, { title: "Account", items: [...CUSTOMER_ACCOUNT_NAV, HELP_NAV_ITEM] }];
     case "vendor":
