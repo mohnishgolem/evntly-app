@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { BUNDLE_BOOKING_COLUMNS } from "@/lib/public-columns";
 import { formatAudDollars } from "@/lib/payments/money";
+import { bundlesEnabled } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "Bundle bookings",
@@ -28,6 +29,10 @@ export default async function CustomerBundlesPage() {
     supabase.from("group_chat_threads").select("id, bundle_booking_id").eq("customer_user_id", session.user.id),
   ]);
 
+  // Bundles are off: a customer with a past bundle booking still sees it
+  // here (history is kept); everyone else goes to their quotes.
+  if (!bundlesEnabled() && (!bookings || bookings.length === 0)) redirect("/dashboard/quotes");
+
   const threadByBooking = new Map((threads ?? []).map((t) => [t.bundle_booking_id, t.id]));
 
   return (
@@ -42,9 +47,11 @@ export default async function CustomerBundlesPage() {
       {!bookings || bookings.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border py-12 text-center">
           <p className="mb-4 text-muted-foreground">No bundle bookings yet.</p>
-          <Link href="/bundles" className="text-sm font-semibold underline underline-offset-2">
-            Browse bundles
-          </Link>
+          {bundlesEnabled() && (
+            <Link href="/bundles" className="text-sm font-semibold underline underline-offset-2">
+              Browse bundles
+            </Link>
+          )}
         </div>
       ) : (
         <div className="space-y-4">

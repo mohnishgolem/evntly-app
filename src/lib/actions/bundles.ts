@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { friendlyLegalError } from "@/lib/legal/status";
+import { BUNDLES_DISABLED_ERROR, bundlesEnabled } from "@/lib/config";
 
 export type ActionState = { error?: string; success?: boolean } | null;
 
@@ -27,6 +28,7 @@ export type CreatePackageDraft = {
 // invited vendor accepts, at which point it flips to `active` and becomes
 // bookable by customers.
 export async function createCombinedPackage(draft: CreatePackageDraft): Promise<ActionState> {
+  if (!bundlesEnabled()) return { error: BUNDLES_DISABLED_ERROR };
   const supabase = await createClient();
   const {
     data: { user },
@@ -91,6 +93,7 @@ export async function respondToPackageInvite(
   participantId: string,
   action: "accept" | "decline"
 ): Promise<ActionState> {
+  if (!bundlesEnabled()) return { error: BUNDLES_DISABLED_ERROR };
   const supabase = await createClient();
   const {
     data: { user },
@@ -147,6 +150,7 @@ export type BookBundleDraft = {
 // per-vendor payout line for each participant, and the group chat thread in
 // one transaction, without the customer reading the vendors' emails.
 export async function bookBundle(packageId: string, draft: BookBundleDraft): Promise<ActionState> {
+  if (!bundlesEnabled()) return { error: BUNDLES_DISABLED_ERROR };
   const supabase = await createClient();
   const {
     data: { user },
