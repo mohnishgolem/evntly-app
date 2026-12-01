@@ -53,8 +53,9 @@ export async function forgetClaim(): Promise<void> {
  * Save screen (another browser, no consent, or an error it will explain).
  * Called by /become-a-vendor/continue and by the email-code action.
  */
-export async function claimFirstAutoSave(): Promise<string | null> {
-  const consent = claimFirst() ? await claimConsent() : null;
+export async function claimFirstAutoSave(given?: { marketing: boolean }): Promise<string | null> {
+  // `given`: consent ticked in this very request (the cookie may not read back yet).
+  const consent = claimFirst() ? (given ?? (await claimConsent())) : null;
   if (!consent) return null;
   // The one tick covered Terms, Privacy, the Vendor Service Agreement and its
   // fee schedule: record them all (current versions, server timestamps),

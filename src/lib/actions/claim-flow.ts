@@ -10,7 +10,7 @@ import { recordFunnelEvent } from "@/lib/funnel-events";
 import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { claimFirst, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
-import { rememberClaim } from "@/lib/vendor-journey/claim-first";
+import { claimFirstAutoSave, rememberClaim } from "@/lib/vendor-journey/claim-first";
 import { draftByToken, draftsDb, logDraftEvent } from "@/lib/vendor-journey/server";
 import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
 import { requestEmailCode } from "@/lib/actions/auth";
@@ -113,8 +113,11 @@ export async function startClaim(token: string, _prev: StartClaimState, formData
   } = await supabase.auth.getUser();
   if (user) {
     // Already signed in on this browser: the consent is all that's missing.
+    // Save here and go straight to a page (a server action's redirect can't
+    // land on the /continue route handler from the client router).
     await rememberClaim(user.email ?? "", marketing);
-    redirect(CONTINUE_PATH);
+    const saved = await claimFirstAutoSave({ marketing });
+    redirect(saved ?? "/become-a-vendor/save");
   }
 
   const given = found.row.email_source === "owner_provided" && found.row.email ? found.row.email : null;
