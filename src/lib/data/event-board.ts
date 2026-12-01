@@ -1,4 +1,5 @@
 import "server-only";
+import { sampleListingsHidden } from "@/lib/sample-listings";
 import { priceTierFor, vendorPrice } from "@/lib/pricing-model";
 
 import { createClient } from "@/lib/supabase/server";
@@ -60,6 +61,18 @@ export type EventBoardData = {
   locked: boolean;
 };
 
+// Vendors the planner can suggest and smart matching can rank. Real
+// businesses only while sample listings are hidden (the default).
+function candidateVendors(supabase: Awaited<ReturnType<typeof createClient>>, services: string[]) {
+  let query = supabase
+    .from("service_providers")
+    .select(PUBLIC_VENDOR_COLUMNS)
+    .eq("status", "approved")
+    .in("service_type", services);
+  if (sampleListingsHidden()) query = query.not("is_demo", "is", true);
+  return query.limit(CANDIDATE_LIMIT);
+}
+
 function rankVendors(a: PublicVendor, b: PublicVendor) {
   return (
     Number(a.is_demo ?? false) - Number(b.is_demo ?? false) ||
@@ -110,14 +123,7 @@ export async function loadEventBoard(
       .eq("client_user_id", organiserId)
       .order("created_at", { ascending: false }),
     supabase.rpc("booked_vendor_ids_on", { p_date: event.event_date }),
-    event.required_services.length
-      ? supabase
-          .from("service_providers")
-          .select(PUBLIC_VENDOR_COLUMNS)
-          .eq("status", "approved")
-          .in("service_type", event.required_services)
-          .limit(CANDIDATE_LIMIT)
-      : Promise.resolve({ data: [] as PublicVendor[] }),
+    event.required_services.length ? candidateVendors(supabase, event.required_services) : Promise.resolve({ data: [] as PublicVendor[] }),
   ]);
 
   const shortlist = shortlistRes.data ?? [];

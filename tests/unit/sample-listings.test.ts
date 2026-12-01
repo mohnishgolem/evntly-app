@@ -56,7 +56,14 @@ afterEach(() => {
 });
 
 describe("sample listings in discovery", () => {
-  it("are listed by default (HIDE_SAMPLE_LISTINGS unset)", async () => {
+  it("are hidden by default (no flag set)", async () => {
+    await getFeaturedVendors();
+    await searchVendors({ category: "photographer" });
+    for (const c of vendorReads().slice(0, 2)) expect(c.url).toContain("is_demo=eq.false");
+  });
+
+  it("are listed only with SHOW_SAMPLE_LISTINGS=true (dev, e2e fixtures, staging)", async () => {
+    vi.stubEnv("SHOW_SAMPLE_LISTINGS", "true");
     await getFeaturedVendors();
     await searchVendors({ category: "photographer" });
     await getActiveBundles();
