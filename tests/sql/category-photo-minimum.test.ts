@@ -134,7 +134,7 @@ it("works on the original submit too (no B4), and rollback restores 3 photos for
 it("release_readiness(): plain true/false per migration, callable by anon (deploy gate)", { timeout: 60_000 }, async () => {
   const { db, as, err } = await setupDb([prereqsB4, pre, drafts, quote, up]);
   const r = (await db.query(`select public.release_readiness() as r`)).rows[0].r as Record<string, boolean>;
-  expect(Object.keys(r)).toHaveLength(7);
+  expect(Object.keys(r)).toHaveLength(8);
   expect(r["20261206090000_quote_profile"]).toBe(true);
   expect(r["20261207090000_category_photo_minimum"]).toBe(true);
   expect(r["20261201100000_claim_ownership_verification"]).toBe(false); // not loaded in this test database
