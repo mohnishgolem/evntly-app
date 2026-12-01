@@ -122,7 +122,7 @@ export async function foundingCampaignFromCookie(): Promise<string | null> {
 /** The claim-funnel steps added by migration 20261202100000. */
 export const CLAIM_FUNNEL_EVENTS: readonly FunnelEvent[] = ["claim_started", "auth_completed", "ownership_verified", "listing_published", "profile_enhanced"];
 
-/** The claim-first steps (migration 20261208090000): off until CLAIM_FIRST=on, as the database refuses them before it. */
+/** The claim-first steps (migration 20261208090000): off until CLAIM_FIRST=on or pilot, as the database refuses them before it. */
 export const CLAIM_FIRST_EVENTS: readonly FunnelEvent[] = [
   "claim_reviewed", "code_requested", "code_failed", "claim_saved", "finish_later", "abn_added", "photo_added", "photo_failed", "claim_declined",
 ];
@@ -135,12 +135,20 @@ export function claimFunnelEventsOn(env: NodeJS.ProcessEnv = process.env): boole
   return env.CLAIM_FUNNEL_EVENTS === "on";
 }
 
+/**
+ * Claim-first steps are recorded in pilot mode too: the pilot is what they
+ * measure (found on hosted staging: pilot mode recorded none of them).
+ */
+export function claimFirstEventsOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CLAIM_FIRST === "on" || env.CLAIM_FIRST === "pilot";
+}
+
 export async function recordFunnelEvent(
   event: FunnelEvent,
   opts: { source?: FoundingSource | null; campaign?: string | null; detail?: string | null; visitorId?: string | null } = {}
 ): Promise<void> {
   if (CLAIM_FUNNEL_EVENTS.includes(event) && !claimFunnelEventsOn()) return;
-  if (CLAIM_FIRST_EVENTS.includes(event) && process.env.CLAIM_FIRST !== "on") return;
+  if (CLAIM_FIRST_EVENTS.includes(event) && !claimFirstEventsOn()) return;
   try {
     const admin = createAdminClient();
     if (!admin) return;

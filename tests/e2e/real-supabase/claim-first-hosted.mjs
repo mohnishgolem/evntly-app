@@ -280,7 +280,17 @@ await (async () => {
   const L1 = await device("instagram-ios");
   await go(L1.p, `/become-a-vendor/claim/${l.token}`);
   await L1.ctx.close();
-  const L2 = await device("iphone-safari");
+  // Drops the first photo upload when armed (goes through the device's own
+  // route hook: a second context route never saw the request).
+  let failUpload = false;
+  const L2 = await device("iphone-safari", {
+    route: (r) => {
+      if (!failUpload || r.request().method() !== "POST" || !r.request().url().includes("/storage/v1/object/portfolio/")) return false;
+      failUpload = false;
+      r.abort("failed");
+      return true;
+    },
+  });
   await signIn(L2.p, later, `/become-a-vendor/claim/${l.token}`);
   await tickAndClaim(L2.p);
   await L2.p.waitForURL("**/become-a-vendor/saved", { timeout: 30000 }).catch(() => {});
@@ -290,8 +300,7 @@ await (async () => {
   await go(L2.p, "/vendor-dashboard/finish");
   await L2.p.getByText("Photos of your work").first().waitFor({ timeout: 30000 });
   if (PHOTO) {
-    let failOnce = true;
-    await L2.ctx.route("**/storage/v1/object/portfolio/**", (r) => (failOnce ? ((failOnce = false), r.abort("failed")) : r.continue()));
+    failUpload = true;
     await L2.p.locator('input[type="file"][aria-label="Choose photos or videos"]').setInputFiles(PHOTO);
     await L2.p.getByText(/couldn't upload|Check your connection/i).first().waitFor({ timeout: 30000 }).catch(() => {});
     await L2.p.screenshot({ path: `${out}/upload-failed.png`, fullPage: true });
@@ -338,6 +347,9 @@ await (async () => {
   const F = await device("iphone-safari");
   await go(F.p, `/become-a-vendor/claim/${f.token}`);
   ok("Claim page: no bottom navigation", (await F.p.locator('nav[aria-label="Main"]').count()) === 0);
+  // Ticked first: until then the button is (rightly) disabled, and a disabled
+  // button doesn't take pointer hits, so the hit test would miss it.
+  await F.p.locator("form", { hasText: "Claim your profile" }).getByRole("checkbox").first().click();
   const btn = F.p.getByRole("button", { name: "Claim my profile" });
   await btn.scrollIntoViewIfNeeded();
   const covered = await btn.evaluate((b) => {
