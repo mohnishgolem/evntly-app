@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { DRAFT_COOKIE } from "@/lib/vendor-journey/server";
 
-// Claim funnel steps recorded by the app (migration 20261202090000 allows
+// Claim funnel steps recorded by the app (migration 20261202100000 allows
 // them). The database records ownership_verified and listing_published
 // itself, so every admin path is counted. All anonymous: the event, a short
 // code, and this browser's random visitor id (from its cookie).

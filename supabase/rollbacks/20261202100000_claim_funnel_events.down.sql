@@ -1,4 +1,4 @@
--- Rollback for 20261202090000_claim_funnel_events.
+-- Rollback for 20261202100000_claim_funnel_events.
 -- Removes the two triggers and the claim-funnel events they and the app
 -- recorded, then restores the 20261130090000 event list.
 drop trigger if exists service_providers_published_funnel on public.service_providers;
