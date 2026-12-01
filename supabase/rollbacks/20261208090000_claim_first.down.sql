@@ -1,7 +1,7 @@
 -- Rollback for 20261208090000_claim_first. Listings submitted or approved
 -- with one photo stay as they are (the gate only runs on a status change).
--- Funnel rows with the new event names are deleted first, or the old
--- constraint can't be restored.
+-- Funnel rows with the new event names are moved to archive tables first
+-- (the old constraint can't be restored while they're there).
 
 create or replace function public.min_photos_for(p_category text)
 returns integer
@@ -12,9 +12,23 @@ as $$
   select case when p_category in ('dj', 'mc', 'celebrant', 'event_planner') then 1 else 3 end;
 $$;
 
-drop index if exists public.vendor_listing_drafts_one_open_claim_uq;
-create unique index vendor_listing_drafts_one_open_claim_uq
-  on public.vendor_listing_drafts (claimed_by) where claimed_at is not null and provider_id is null;
+-- The old index counts cancelled claims too. If an account has a cancelled
+-- claim AND a newer open one, the old index can't be built; keep the new one
+-- then (it is stricter about open claims and the old code never revokes).
+do $$
+begin
+  if exists (
+    select claimed_by from public.vendor_listing_drafts
+    where claimed_at is not null and provider_id is null
+    group by claimed_by having count(*) > 1
+  ) then
+    raise notice 'Keeping vendor_listing_drafts_one_open_claim_uq (cancelled + open claims on one account).';
+  else
+    drop index if exists public.vendor_listing_drafts_one_open_claim_uq;
+    create unique index vendor_listing_drafts_one_open_claim_uq
+      on public.vendor_listing_drafts (claimed_by) where claimed_at is not null and provider_id is null;
+  end if;
+end $$;
 
 create or replace function public.link_claimed_draft_to_listing()
 returns trigger
@@ -69,14 +83,29 @@ $$;
 revoke execute on function public.set_marketing_consent(boolean, text) from public, anon;
 grant execute on function public.set_marketing_consent(boolean, text) to authenticated;
 
-delete from public.vendor_listing_draft_events where action = 'link_requested';
+-- Rows the old constraints don't allow are MOVED to private archive tables
+-- (not lost), so pilot reporting history survives a rollback. Re-applying the
+-- migration doesn't need them back; restore by hand if wanted:
+--   insert into public.funnel_events select * from archive.claim_first_funnel_events;
+create schema if not exists archive;
+revoke all on schema archive from public, anon, authenticated;
+create table if not exists archive.claim_first_draft_events as select * from public.vendor_listing_draft_events with no data;
+create table if not exists archive.claim_first_funnel_events as select * from public.funnel_events with no data;
+revoke all on archive.claim_first_draft_events, archive.claim_first_funnel_events from public, anon, authenticated;
+
+with moved as (delete from public.vendor_listing_draft_events where action = 'link_requested' returning *)
+insert into archive.claim_first_draft_events select * from moved;
 alter table public.vendor_listing_draft_events drop constraint if exists vendor_listing_draft_events_action_check;
 alter table public.vendor_listing_draft_events add constraint vendor_listing_draft_events_action_check check (action in (
     'prepared', 'edited', 'link_issued', 'link_revoked', 'link_opened', 'claimed', 'claim_resumed',
     'claim_released', 'listing_linked', 'code_sent', 'code_failed', 'code_replaced', 'ownership_verified', 'ownership_rejected', 'removal_requested'
 ));
 
-delete from public.funnel_events where event in ('claim_reviewed', 'code_requested', 'code_failed', 'claim_saved', 'finish_later', 'abn_added', 'photo_added', 'photo_failed', 'claim_declined');
+with moved as (
+  delete from public.funnel_events where event in ('claim_reviewed', 'code_requested', 'code_failed', 'claim_saved', 'finish_later', 'abn_added', 'photo_added', 'photo_failed', 'claim_declined')
+  returning *
+)
+insert into archive.claim_first_funnel_events select * from moved;
 alter table public.funnel_events drop constraint if exists funnel_events_event_check;
 alter table public.funnel_events add constraint funnel_events_event_check check (
   event = any (array[

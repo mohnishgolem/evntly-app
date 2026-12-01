@@ -16,10 +16,39 @@ don't report it.
 | **Verified registration** | Account with `auth.users.email_confirmed_at` set |
 | Listing created | Owns a `service_providers` row |
 | Approved | Listing `status = 'approved'` |
-| **Completed listing** | Approved + ≥ 3 `portfolio_items` + ≥ 1 active `vendor_packages` (same as `src/lib/listing-completion.ts`) |
+| **Completed listing** (legacy, until the claim-first release) | Approved + ≥ 3 `portfolio_items` + ≥ 1 active `vendor_packages` |
+
+## Metric definitions from 2 Dec 2026 (claim-first release)
+
+Six separate counts, not one funnel (a self-serve vendor never claims an
+invitation). Query: `sql/vendor_kpis.sql` (needs the release migrations).
+
+| Metric | Rule |
+|---|---|
+| Interested | `vendor_prospects.stage = 'interested'`, not do-not-contact |
+| Claimed + ownership verified | Account that claimed a prepared invitation and has `ownership_verified_at` |
+| Completed | Meets its category's mandatory rule: `listing_completion(id).complete` (1 quality photo, description minimum, a package or quote details) |
+| Submitted | Listing `pending_review` or `approved` |
+| Approved / published | Listing `approved` |
+| **KPI: genuine published Sydney vendors** | Published, not test, Greater Sydney postcode (2000–2249, 2555–2574, 2740–2786) or no postcode yet |
+| Optimised | Published + ≥ 3 portfolio items (recommended, never required) |
+
+One quality photo meets the minimum; three or more is a recommendation only.
+
+### Changelog
+
+- **2 Dec 2026**: "Completed" now means the category's mandatory requirements
+  (1 photo minimum) instead of approved + 3 photos + package. The old number
+  continues as `legacy_completed` in `vendor_kpis.sql` and as "Completed
+  listing" in `verified_vendors.sql` / `daily_by_source.sql`, so reports before
+  and after the change stay comparable. Quote both for one quarter, then
+  retire the legacy row. Added "Optimised" (≥ 3 photos) and the Sydney KPI.
+  Reserved test domains (example.com/net/org, *.test, *.invalid, *.example,
+  *.localhost) are excluded as test accounts.
 
 **Excluded as test/internal:** admin role, `is_demo`, `@evntlyapp.com`,
-campaign starting `qa`, listing name containing the word QA or TEST,
+campaign starting `qa`, reserved test email domains (example.com/net/org,
+`.test`, `.invalid`, `.example`, `.localhost`), listing name containing the word QA or TEST,
 `+qa`/`+test` email aliases, account name containing QA or TEST, and the
 known internal test account ids ("saim").
 Duplicates: one row per lower-cased email (best stage wins).
@@ -32,7 +61,8 @@ Same rules in three places — keep in sync, tests pin them:
 
 Supabase MCP `execute_sql`, project `pzeosxtdulveuywhmkfe`, read-only:
 
-- `sql/verified_vendors.sql` → the funnel (counts only).
+- `sql/vendor_kpis.sql` → the six metrics + the Sydney KPI + legacy completed (use this first).
+- `sql/verified_vendors.sql` → the legacy funnel (counts only).
 - `sql/daily_by_source.sql` → verified registrations / approved / completed per Sydney day × source × campaign.
 - `sql/incomplete_listings.sql` → who is stuck and why (feeds `evntly-listing-followup`).
 - `sql/dedupe_candidates.sql` → check research candidates against prospects, waitlist, accounts and listings.
