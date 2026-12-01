@@ -68,7 +68,7 @@ SQL
 echo "== 3. production schema (25 Nov dump) + production migrations applied after it"
 # (Default privileges FOR ROLE supabase_admin can only be set by Supabase itself; the project already has them.)
 grep -v -E '^(CREATE SCHEMA public;|COMMENT ON SCHEMA public |ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin )' "$SCHEMA_DUMP" | "${PSQL[@]}" >/dev/null
-for f in 20261130090000_vendor_listing_drafts 20261130100000_growth_dashboard 20261201090000_founding_facebook_email_sources; do
+for f in 20261130090000_vendor_listing_drafts 20261130100000_growth_dashboard 20261201090000_founding_facebook_email_sources 20261202090000_vendor_draft_pending_owner; do
   echo "   $f"; "${PSQL[@]}" -1 < "supabase/migrations/$f.sql" >/dev/null
 done
 
@@ -115,7 +115,7 @@ SQL
 if [[ "${1:-}" == --baseline-only ]]; then echo "baseline only: done"; exit 0; fi
 
 echo "== 7. Day 0 rehearsal: the 7 release migrations, in order"
-for f in 20261201100000_claim_ownership_verification 20261202090000_claim_funnel_events 20261203090000_listing_submit_requirements \
+for f in 20261201100000_claim_ownership_verification 20261202100000_claim_funnel_events 20261203090000_listing_submit_requirements \
          20261204090000_vendor_discovery 20261205090000_business_email_verification 20261206090000_quote_profile 20261207090000_category_photo_minimum; do
   t0=$(date +%s); "${PSQL[@]}" -1 < "supabase/migrations/$f.sql" >/dev/null; echo "   $f ($(( $(date +%s) - t0 ))s)"
 done
