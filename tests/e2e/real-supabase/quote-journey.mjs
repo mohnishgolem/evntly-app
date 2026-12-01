@@ -130,7 +130,8 @@ try {
   ok("Range not published without the explicit tick", sql(`select public_range_min is null from public.service_providers where id='${sp}'`) === "t");
   await p.locator('input[name="publishRange"]').check();
   await p.getByRole("button", { name: /Confirm quote details|Save quote details/ }).click();
-  await p.getByText("Saved").first().waitFor({ timeout: 10000 }).catch(() => {});
+  // (Not getByText("Saved"): the bottom navigation has a "Saved" tab.) Wait for the database.
+  for (let i = 0; i < 40 && sql(`select public_range_min is not null from public.service_providers where id='${sp}'`) !== "t"; i++) await p.waitForTimeout(250);
   const row = sql(`select cardinality(quote_services) >= 3, quote_reply_hours, price_display, public_range_min, public_range_max from public.service_providers where id='${sp}'`).split("|");
   ok("Confirmed: services, 24 h, range shown by choice", row.join("|") === "t|24|range|1500|4000", row.join("|"));
   await p.locator("#quote").screenshot({ path: `${out}/quote-1-form-confirmed.png` });

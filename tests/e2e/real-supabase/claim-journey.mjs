@@ -425,11 +425,13 @@ try { // scenario e
   // A listing with no PREPARED-draft claim (self-serve claims never block) approves as before.
   // In a rolled-back transaction, marked as a sample so the separate photo gate doesn't apply.
   const other = sql(`select id from public.service_providers sp where not exists (select 1 from public.vendor_listing_drafts d where d.origin='assisted' and (d.provider_id = sp.id or d.claimed_by = sp.owner_user_id)) limit 1`);
-  const after = sql(`begin; update public.service_providers set is_demo=true, status='pending_review' where id='${other}'; update public.service_providers set status='approved' where id='${other}'; select status from public.service_providers where id='${other}'; rollback;`)
+  // A freshly rebuilt database may have no self-serve listing yet: make one (QA sample).
+  const selfServe = other || sql(`insert into public.service_providers (owner_user_id, name, status, is_demo, service_type) values ('${ADMIN}', 'QA Self Serve ${run}', 'draft', true, 'photographer') returning id`).split("\n")[0];
+  const after = sql(`begin; update public.service_providers set is_demo=true, status='pending_review' where id='${selfServe}'; update public.service_providers set status='approved' where id='${selfServe}'; select status from public.service_providers where id='${selfServe}'; rollback;`)
     .split("\n")
     .filter((l) => l && !/^(BEGIN|ROLLBACK|UPDATE)/.test(l))
     .pop();
-  ok("Listings with no prepared-draft claim approve as before", !!other && after === "approved", `${other} → ${after}`);
+  ok("Listings with no prepared-draft claim approve as before", !!selfServe && after === "approved", `${selfServe} → ${after}`);
   ok("Audit log recorded the journey", Number(sql(`select count(*) from public.vendor_listing_draft_events e join public.vendor_listing_drafts d on d.id = e.draft_id where d.claimed_by = '${u}'`)) >= 3);
 } catch (e) {
   ok("scenario e completed", false, String(e.message).split("\n")[0]);
