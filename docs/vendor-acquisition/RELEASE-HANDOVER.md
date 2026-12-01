@@ -112,3 +112,76 @@ diff /Users/saigolem/evntly-app/.git/hooks/pre-push "/Users/saigolem/Library/App
 
 - Claude Code deny rules (push, PR create/merge, production deploys and migrations, Vercel env/promote/rollback, Supabase `apply_migration`): `side-session-notes/…/release/claude-deny-rules.json`, to merge into `~/.claude/settings.json` → `permissions.deny`. Note: it also blocks agents from applying migrations to staging through the Supabase connector (the staging script uses `psql` with a URL you provide).
 - GitHub branch protection on `main` (require PR + 1 approval) is the real lock.
+
+## 8. Claim-first addendum (2 Dec 2026): backup, migration 8, deploy off, smoke, pilot
+
+Each step needs your approval; agents do none of them. Production checked read-only on 2 Dec:
+- none of the 9 release migrations is applied yet;
+- 32 listings;
+- 302 prospects, 42 marked interested.
+
+**8.1 Backup (before Day 0)**
+1. Supabase dashboard → Database → Backups: note the latest automatic backup time, and whether point-in-time recovery is on for this plan.
+2. Take your own logical backup. It stays on your Mac and never goes into the repo:
+
+```bash
+mkdir -p ~/evntly-backups && chmod 700 ~/evntly-backups
+```
+
+```bash
+pg_dump "$PROD_DB_URL" --format=custom --no-owner --file ~/evntly-backups/prod-$(date +%Y%m%d-%H%M).dump && chmod 600 ~/evntly-backups/prod-*.dump
+```
+
+```bash
+pg_restore --list "$(ls -t ~/evntly-backups/prod-*.dump | head -1)" | grep -c "TABLE DATA"
+```
+
+(The last command should print a few dozen. If it's 0, stop: the backup didn't work.)
+
+**8.2 Migration 8** (after the 7 in section 2, same window):
+
+```bash
+psql "$PROD_DB_URL" -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261208090000_claim_first.sql
+```
+
+```bash
+psql "$PROD_DB_URL" -c "notify pgrst, 'reload schema'" -c "select public.release_readiness()"
+```
+
+All 9 must be `true`, and `check-db-ready.mjs` (section 2) must print OK.
+
+**Takes effect for EVERY vendor as soon as it's applied, whatever the flag:**
+- one photo is enough to submit, in every category (the app says 3+ recommended);
+- a claim can never make two listings;
+- cancelled claims are ignored.
+
+It was rehearsed on staging: roll back → apply → roll back → re-apply, with no data change.
+
+**8.3 Deploy with the flag off.** Don't set `CLAIM_FIRST` in Vercel (unset = off), merge as in section 3, then:
+
+```bash
+node tests/e2e/real-supabase/production-smoke.mjs https://evntlyapp.com off
+```
+
+Expect 15/15. Before this release it's 14/15: the vendor sign-in page ships with it. Then, by hand:
+- an existing vendor's dashboard and finish page;
+- Admin → Vendor drafts opens;
+- an existing approved listing still shows publicly.
+
+**8.4 Pilot (separate approval)**
+1. Set `CLAIM_FIRST=pilot` in Vercel → Production and redeploy.
+2. Run `production-smoke.mjs https://evntlyapp.com pilot`.
+3. Dry run: prepare a draft for a team inbox with "they gave it to us" and **Claim-first pilot** ticked. Claim it on a real iPhone from Instagram, then revoke it.
+4. Then follow `outreach/claim-first-pilot/README.md`.
+
+**8.5 Rollback, fastest first**
+1. Unset `CLAIM_FIRST` and redeploy: vendors already claimed or submitted carry on (tested).
+2. Revoke unclaimed pilot drafts.
+3. Vercel Instant Rollback.
+4. Database, only if migration 8 itself is at fault:
+
+```bash
+psql "$PROD_DB_URL" -v ON_ERROR_STOP=1 -1 -f supabase/rollbacks/20261208090000_claim_first.down.sql
+```
+
+What the rollback does: listings, photos and consents stay; pilot funnel rows move to `archive.*`; the old photo rule returns, so a 1-photo listing awaiting review needs more photos before it can be approved. Tested inside a transaction on local and staging (`tests/e2e/real-supabase/claim-rollback-impact.sh`).
