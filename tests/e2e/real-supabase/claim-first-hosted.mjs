@@ -251,8 +251,9 @@ await (async () => {
   await go(U.p, `/become-a-vendor/claim/${n.token}`);
   await U.p.locator("#claim-email").fill(`cfh-typo-${run}@example.com`);
   await tickAndClaim(U.p);
-  await U.p.getByText(/can't send to that address/i).first().waitFor({ timeout: 15000 }).catch(() => {});
-  ok("Undeliverable address: clear message on the claim page", (await U.p.getByText(/can't send to that address/i).count()) > 0, U.p.url());
+  const msg = U.p.getByText(/can't send to that address|couldn't send a code/i).first();
+  await msg.waitFor({ timeout: 15000 }).catch(() => {});
+  ok("Undeliverable address: a clear message on the claim page, no dead-end code screen", (await msg.count()) > 0 && !U.p.url().includes("/sign-in"), (await msg.textContent().catch(() => "")) ?? "");
   await U.p.screenshot({ path: `${out}/undeliverable.png`, fullPage: true });
   await U.ctx.close();
 
