@@ -179,3 +179,22 @@ Not yet tested: the claim-first flow on hosted staging and on real phones (needs
 2. Real phones (you): Instagram in-app on iPhone and Facebook Messenger, each from a draft prepared with your own email as the owner's email.
 3. Production: migrations before the app (deploy gate), flag off first, then `CLAIM_FIRST=on`. Rollback: flag off (instant); migration rollback file if needed.
 4. Outreach: add the email question after a "yes" (`.claude/skills/evntly-outreach-drafter/references/claim-first-email-ask.md`).
+
+---
+
+## 12. Hosted staging validation (1 Dec 2026, night)
+
+Staging: migration `20261208090000_claim_first` applied, rolled back and re-applied on evntly-staging (existing 16 listings, 31 photos, 40 drafts unchanged; deploy gate OK with 9 migrations). Previews of this branch with `CLAIM_FIRST` on and off. Synthetic vendors only.
+
+| Suite | Result |
+|---|---|
+| Claim-first, hosted, 4 emulated phone profiles | 42/45 on the full run (4 complete journeys claim → submitted with 1 photo; consent; email_match; 3 axe scans clean; 8/8 security; interruptions; slow 3G; analytics). The 3 misses were test hooks, each verified another way: GPS removal with a 12 MP GPS photo (stored 2560×1920, no GPS, WebKit + Chromium); offline upload message + retry (WebKit, local). The final preview's run repeated every security, interruption and analytics check green; its journeys were blocked by Supabase's auth rate limit on the test's own admin sign-ins (one IP, hundreds of sign-ins). |
+| Existing flow, flag off, hosted | 72/74 (2 = Vercel preview login blocking WebKit prefetch in the test browser) |
+| Claim-first with real email, local | see the final run in the PR description |
+| Unit | 1,129/1,129 |
+
+Found on staging and fixed: duplicate listings from simultaneous saves (database guard in the link trigger); signed-in claim stuck on `/continue`; signed-in claim of a draft without an email blocked by a required field; double consent prompt on the claim page; silent failure for refused email addresses; iPhone photos not compressed (GPS kept); dropped-connection uploads silent; raw "Load failed" text; 2 contrast issues.
+
+Measurement: `docs/vendor-acquisition/claim-first-funnel.sql` (time to claim and to submit, with vs without an owner-given email; synthetic accounts excluded). Reserved test domains are excluded from vendor counts in the app; the SQL copies of that rule still need the same line (follow-up).
+
+Outreach: `.claude/skills/evntly-outreach-drafter/references/claim-first-email-ask.md`.
