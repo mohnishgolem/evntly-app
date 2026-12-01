@@ -10,7 +10,7 @@
 --    started in the builder), never an account id. A failure to record
 --    never blocks the update it measures.
 --
--- Rollback: supabase/rollbacks/20261202090000_claim_funnel_events.down.sql
+-- Rollback: supabase/rollbacks/20261202100000_claim_funnel_events.down.sql
 
 -- 1 ---------------------------------------------------------------------------
 alter table public.funnel_events drop constraint if exists funnel_events_event_check;
@@ -23,7 +23,7 @@ alter table public.funnel_events add constraint funnel_events_event_check check 
     'builder_preview', 'suggestion_used', 'draft_saved', 'draft_link_sent',
     'draft_resumed', 'save_clicked', 'claim_link_opened', 'listing_created',
     'assisted_requested',
-    -- claim funnel (20261202090000)
+    -- claim funnel (20261202100000)
     'claim_started', 'auth_completed', 'ownership_verified', 'listing_published', 'profile_enhanced'
   ]::text[])
 );

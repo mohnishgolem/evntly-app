@@ -42,6 +42,21 @@ type Pending = {
   prepared_identity: { businessName?: string; instagram?: string; website?: string } | null;
 };
 
+// Unclaimed self-built drafts. Deliberately no email: an address given for
+// "email me a link" was promised not to be used for anything else.
+type SelfRow = {
+  id: string;
+  data: unknown;
+  source: string | null;
+  campaign: string | null;
+  pending_at: string | null;
+  link_sent_at: string | null;
+  claim_opened_at: string | null;
+  claim_link_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) : "—");
 
 function status(r: Row) {
@@ -77,6 +92,18 @@ async function loadDrafts() {
       "admin_vendor_journey_funnel",
       { p_days: 30 }
     ),
+    // Needs migration 20261202090000 (pending_at, claim_link_at).
+    db
+      ? db
+          .from("vendor_listing_drafts")
+          .select("id, data, source, campaign, pending_at, link_sent_at, claim_opened_at, claim_link_at, created_at, updated_at")
+          .eq("origin", "self")
+          .is("claimed_at", null)
+          .is("revoked_at", null)
+          .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false })
+          .limit(50)
+      : Promise.resolve({ data: null, error: { message: "no db" } }),
   ]);
 }
 
@@ -124,13 +151,14 @@ export default async function AdminVendorDraftsPage() {
   const { needsEnrol } = await requireAdminPage("/admin/vendor-drafts");
   if (needsEnrol) return <AdminMfaRequired />;
 
-  const [assisted, selfCount, funnel] = await loadDrafts();
+  const [assisted, selfCount, funnel, selfOpen] = await loadDrafts();
   const notMigrated = !!assisted.error || !!funnel.error;
   const rows = (assisted.data ?? []) as Row[];
   // Every claim waiting for proof, however old (not just the newest 50 drafts).
   const awaiting = await pendingClaims();
   const claimants = await claimantEmails(awaiting.map((r) => r.claimed_by).filter((v): v is string => !!v));
   const trusts = await businessEmailTrust(awaiting.map((r) => r.id));
+  const selfRows = (selfOpen.data ?? []) as SelfRow[];
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -204,6 +232,49 @@ export default async function AdminVendorDraftsPage() {
           </ul>
         </section>
       )}
+
+      <section className="mb-10">
+        <h2 className="mb-1 text-lg font-semibold">Unclaimed self-built drafts</h2>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Listings vendors started themselves but haven&apos;t saved, often because they confirmed their email in another browser.
+          &quot;New link&quot; makes a private link to that draft, shown once. Send it yourself, only to the person who started it: whoever
+          opens it can finish and save it with a verified account. Nothing is sent automatically.
+        </p>
+        {selfOpen.error && !notMigrated ? (
+          <p className="text-sm text-muted-foreground">Needs migration 20261202090000 (vendor_draft_pending_owner).</p>
+        ) : selfRows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">None open.</p>
+        ) : (
+          <ul className="space-y-3">
+            {selfRows.map((r) => {
+              const d = parseDraft(r.data);
+              return (
+                <li key={r.id} className="rounded-2xl border border-border p-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="font-semibold">
+                      {d.businessName || "Untitled"}{" "}
+                      <span className="font-normal text-muted-foreground">
+                        · {d.serviceType ? categoryLabel(d.serviceType) : "—"}
+                        {d.city ? ` · ${d.city}` : ""}
+                      </span>
+                    </p>
+                    <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium">
+                      {r.pending_at ? "Linked to an account" : "No account linked"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Started {fmt(r.created_at)} · Last edit {fmt(r.updated_at)} · Source {r.source ?? "—"}
+                    {r.campaign ? ` (${r.campaign})` : ""} · Link made {fmt(r.claim_link_at)} · Sent {fmt(r.link_sent_at)} · Opened {fmt(r.claim_opened_at)}
+                  </p>
+                  <div className="mt-3">
+                    <AdminDraftActions id={r.id} canRelink canRevoke={false} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <section className="mb-10">
         <h2 className="mb-3 text-lg font-semibold">Prepare a draft with an owner&apos;s permission</h2>
