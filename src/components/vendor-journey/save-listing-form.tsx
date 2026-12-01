@@ -16,7 +16,16 @@ import { FEE_CHANGE_PROMISE, FEE_SUMMARY } from "@/lib/vendor-terms";
 // ABN, GST, and the Vendor Service Agreement, exactly as the old form asked.
 // With deferAbn (CLAIM_SAVE_BEFORE_ABN) the ABN, GST and phone move to the
 // finish page: this is then the claim's "Confirm & save" screen, one tick.
-export function SaveListingForm({ assisted, deferAbn = false }: { assisted: boolean; deferAbn?: boolean }) {
+export function SaveListingForm({
+  assisted,
+  deferAbn = false,
+  agreementOnFile = false,
+}: {
+  assisted: boolean;
+  deferAbn?: boolean;
+  /** The current Vendor Service Agreement is already accepted (server-checked): don't ask twice. */
+  agreementOnFile?: boolean;
+}) {
   const [abn, setAbn] = useState("");
   const [gst, setGst] = useState(false);
   const [phone, setPhone] = useState("");
@@ -27,7 +36,7 @@ export function SaveListingForm({ assisted, deferAbn = false }: { assisted: bool
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const abnOk = isValidAbn(abn);
-  const canSave = (deferAbn || abnOk) && agreed;
+  const canSave = (deferAbn || abnOk) && (agreed || agreementOnFile);
 
   return (
     <form
@@ -100,6 +109,15 @@ export function SaveListingForm({ assisted, deferAbn = false }: { assisted: bool
           {FEE_SUMMARY} {FEE_CHANGE_PROMISE}
         </p>
       </div>
+      {agreementOnFile ? (
+        <p className="text-sm text-muted-foreground">
+          You&apos;ve already accepted the{" "}
+          <Link href="/vendor-agreement" target="_blank" className="font-medium text-foreground underline underline-offset-2">
+            Vendor Service Agreement
+          </Link>{" "}
+          and its fee schedule.
+        </p>
+      ) : (
       <label className="flex items-start gap-2 text-sm text-muted-foreground">
         <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" aria-label="I agree to the Vendor Service Agreement" />
         <span>
@@ -114,6 +132,7 @@ export function SaveListingForm({ assisted, deferAbn = false }: { assisted: bool
           , and I&apos;m authorised to agree on behalf of this business.
         </span>
       </label>
+      )}
       {assisted && (
         <label className="flex items-start gap-2 text-sm text-muted-foreground">
           <Checkbox checked={photoHelp} onCheckedChange={(v) => setPhotoHelp(v === true)} className="mt-0.5" />

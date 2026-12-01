@@ -83,7 +83,8 @@ export async function createVendorListing(
   supabase: Supabase,
   user: { id: string; email?: string | null },
   draft: NewListing,
-  agreement: { acceptedVendorAgreement: boolean; deferAbn?: boolean }
+  // agreementOnFile: accepted earlier (current version, server-checked): don't record it again.
+  agreement: { acceptedVendorAgreement: boolean; agreementOnFile?: boolean; deferAbn?: boolean }
 ): Promise<CreateListingResult> {
   if (!user.email) return { error: "You need to be logged in to list a business." };
   if (!isLaunchCategory(draft.serviceType)) return { error: "Pick one of the listed categories." };
@@ -99,10 +100,12 @@ export async function createVendorListing(
   const { data: existing } = await supabase.rpc("my_service_providers").select("id").limit(1).maybeSingle();
   if (existing) return { existing: true };
 
-  const { error: legalError } = await supabase.rpc("record_legal_acceptance", {
+  const { error: legalError } = agreement.agreementOnFile
+    ? { error: null }
+    : await supabase.rpc("record_legal_acceptance", {
     p_documents: [...VENDOR_DOCUMENTS],
     p_context: "vendor_onboarding",
-  });
+    });
   if (legalError) return { error: "We couldn't record your agreement. Please try again." };
 
   const given = givenCoordinates(draft);

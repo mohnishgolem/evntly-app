@@ -162,13 +162,15 @@ export default async function FinishListingPage() {
 
       {/* Done-with-you, offered before the uploader rather than only below the
           Submit button, where few vendors saw it. */}
-      {!complete && setupRequest?.status !== "open" && setupRequest?.status !== "ready" && (
-        <p className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-secondary p-4 text-sm">
-          <span>Short on time? Send us your photos and your usual package, and we&apos;ll add them for you.</span>
-          <a href="#done-for-you" className="font-medium text-foreground underline underline-offset-2">
-            Show me how
-          </a>
-        </p>
+      {/* One offer, collapsed: opens in place (it used to appear here AND
+          again below the Submit button). */}
+      {!complete && isDraft && setupRequest?.status !== "open" && setupRequest?.status !== "ready" && (
+        <details id="done-for-you" className="mb-6 scroll-mt-24 rounded-2xl bg-secondary p-4 text-sm">
+          <summary className="cursor-pointer font-medium">Short on time? We can add your photos and package for you</summary>
+          <div className="mt-3">
+            <SetupRequestForm providerId={listing.id} startOpen />
+          </div>
+        </details>
       )}
 
       <div className="space-y-6">
@@ -261,14 +263,7 @@ export default async function FinishListingPage() {
                 We have your &quot;set it up for me&quot; request and will email you when your listing is ready to
                 check.
               </p>
-            ) : (
-              !complete &&
-              setupRequest?.status !== "ready" && (
-                <div id="done-for-you" className="scroll-mt-24">
-                  <SetupRequestForm providerId={listing.id} />
-                </div>
-              )
-            )}
+            ) : null}
           </>
         )}
 

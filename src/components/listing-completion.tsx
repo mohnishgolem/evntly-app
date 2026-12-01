@@ -92,8 +92,8 @@ export function SubmitForReviewButton({
   );
 }
 
-export function SetupRequestForm({ providerId }: { providerId: string }) {
-  const [open, setOpen] = useState(false);
+export function SetupRequestForm({ providerId, startOpen = false }: { providerId: string; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const [services, setServices] = useState("");
   const [photoLinks, setPhotoLinks] = useState("");
   const [permission, setPermission] = useState(false);

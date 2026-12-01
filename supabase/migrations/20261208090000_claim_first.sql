@@ -116,6 +116,15 @@ revoke execute on function public.set_marketing_consent(boolean, text) from publ
 grant execute on function public.set_marketing_consent(boolean, text) to authenticated;
 
 -- 5 ---------------------------------------------------------------------------
+-- A vendor with an expired invitation can ask for a new link from the claim
+-- page (logged, at most once a day per invitation; the team reissues it).
+alter table public.vendor_listing_draft_events drop constraint if exists vendor_listing_draft_events_action_check;
+alter table public.vendor_listing_draft_events add constraint vendor_listing_draft_events_action_check check (action in (
+    'prepared', 'edited', 'link_issued', 'link_revoked', 'link_opened', 'claimed', 'claim_resumed',
+    'claim_released', 'listing_linked', 'code_sent', 'code_failed', 'code_replaced', 'ownership_verified', 'ownership_rejected', 'removal_requested', 'link_requested'
+));
+
+-- 6 ---------------------------------------------------------------------------
 -- The deploy gate (scripts/release/check-db-ready.mjs) asks for this one too.
 do $readiness$
 declare

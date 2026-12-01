@@ -11,7 +11,7 @@ import { FINISH_PATH } from "@/lib/listing-completion";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { claimFirst, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 import { claimFirstAutoSave, rememberClaim } from "@/lib/vendor-journey/claim-first";
-import { draftByToken, draftsDb, logDraftEvent } from "@/lib/vendor-journey/server";
+import { draftByToken, draftsDb, inviteStateByToken, logDraftEvent } from "@/lib/vendor-journey/server";
 import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
 import { requestEmailCode } from "@/lib/actions/auth";
 
@@ -175,4 +175,38 @@ export async function declineClaim(token: string, _prev: DeclineState, formData:
 export async function finishLater() {
   await recordFunnelEvent("finish_later", { source: null });
   redirect("/vendor-dashboard");
+}
+
+export type NewLinkState = { done?: boolean; error?: string } | null;
+
+/**
+ * An expired invitation: the vendor asks for a new link from the claim page.
+ * Logged, and the team is notified, at most once a day per invitation. The
+ * team reissues it with one tap (Admin → Vendor drafts → New link), which
+ * rotates the token: the old link, and any forwarded copy, stops working.
+ * Never revives a claimed or cancelled invitation.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes the previous state first
+export async function requestNewClaimLink(token: string, _prev: NewLinkState): Promise<NewLinkState> {
+  const invite = await inviteStateByToken(token);
+  if (!invite || invite.state !== "expired") return { done: true };
+  const db = draftsDb();
+  if (!db) return { error: "That didn't go through. Reply to the message we sent you instead." };
+  const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const { count } = await db
+    .from("vendor_listing_draft_events")
+    .select("id", { count: "exact", head: true })
+    .eq("draft_id", invite.id)
+    .eq("action", "link_requested")
+    .gte("created_at", since);
+  if (!count) {
+    await logDraftEvent(invite.id, "link_requested", null, "from the expired claim page");
+    const { emailAdmins } = await import("@/lib/founding/notify");
+    await emailAdmins(
+      "A vendor asked for a new claim link",
+      `${invite.businessName || "A vendor"} opened an expired invitation and asked for a new link. Open Vendor drafts and tap New link, then send it in the same chat.`,
+      { label: "Open vendor drafts", path: "/admin/vendor-drafts" }
+    );
+  }
+  return { done: true };
 }

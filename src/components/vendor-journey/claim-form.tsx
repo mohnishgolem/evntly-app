@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MARKETING_CONSENT_LABEL } from "@/lib/legal/versions";
-import { declineClaim, startClaim, type DeclineState, type StartClaimState } from "@/lib/actions/claim-flow";
+import { declineClaim, requestNewClaimLink, startClaim, type DeclineState, type NewLinkState, type StartClaimState } from "@/lib/actions/claim-flow";
 
 /**
  * Claim-first: one consent tick and an emailed code, on the claim page.
@@ -105,7 +105,7 @@ export function ClaimForm({ token, emailGiven, signedIn = false }: { token: stri
           "Claim my profile"
         )}
       </Button>
-      <p className="text-xs text-muted-foreground">Free to list. We&apos;ll never ask for payment or bank details here.</p>
+      <p className="text-xs text-muted-foreground">We&apos;ll never ask for payment or bank details here.</p>
     </form>
   );
 }
@@ -151,5 +151,25 @@ export function DeclinePanel({ token }: { token: string }) {
       )}
       {state?.error && <p className="mt-2 text-destructive-text">{state.error}</p>}
     </div>
+  );
+}
+
+/** Expired invitation: one tap asks our team for a new link. */
+export function NewLinkRequest({ token }: { token: string }) {
+  const [state, action, pending] = useActionState<NewLinkState, FormData>(requestNewClaimLink.bind(null, token), null);
+  if (state?.done) {
+    return (
+      <p role="status" className="mt-6 rounded-xl bg-secondary p-3 text-sm">
+        Thanks! We&apos;ll send you a new link in the chat where we messaged you, usually the same day.
+      </p>
+    );
+  }
+  return (
+    <form action={action} className="mt-6">
+      <Button type="submit" size="lg" disabled={pending}>
+        {pending ? "Sending…" : "Ask for a new link"}
+      </Button>
+      {state?.error && <p className="mt-2 text-sm text-destructive-text">{state.error}</p>}
+    </form>
   );
 }

@@ -75,7 +75,8 @@ export async function claimFirstAutoSave(given?: { marketing: boolean }, linkTok
   const { saveClaimedDraft } = await import("@/lib/actions/vendor-journey");
   const { FINISH_PATH } = await import("@/lib/listing-completion");
   const { recordFunnelEvent } = await import("@/lib/funnel-events");
-  const res = await saveClaimedDraft({ abn: "", gstRegistered: false, acceptedVendorAgreement: true, phone: "", photoHelp: false }, linkToken);
+  // Recorded just above from their tick: the save finds it on file and doesn't record it twice.
+  const res = await saveClaimedDraft({ abn: "", gstRegistered: false, acceptedVendorAgreement: false, phone: "", photoHelp: false }, linkToken);
   if ("error" in res) {
     console.error("[claim-first] auto-save fell back to the Save screen:", res.error);
     return null;

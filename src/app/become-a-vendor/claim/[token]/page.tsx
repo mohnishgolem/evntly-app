@@ -8,9 +8,9 @@ import { confirmClaimLink } from "@/lib/actions/claim-flow";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { claimFirst, claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
 import { createClient } from "@/lib/supabase/server";
-import { ClaimForm, DeclinePanel } from "@/components/vendor-journey/claim-form";
+import { ClaimForm, DeclinePanel, NewLinkRequest } from "@/components/vendor-journey/claim-form";
 import { FunnelPing } from "@/components/founding/funnel-ping";
-import { draftByToken } from "@/lib/vendor-journey/server";
+import { draftByToken, inviteStateByToken } from "@/lib/vendor-journey/server";
 import type { ListingDraft } from "@/lib/vendor-journey/draft";
 
 export const metadata: Metadata = {
@@ -32,6 +32,42 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
 
   if (found?.row.origin === "self") return <OwnDraft token={token} draft={found.draft} />;
 
+  if (!found && claimFirst()) {
+    // Say what actually happened to this invitation (never a way in).
+    const invite = await inviteStateByToken(token);
+    if (invite?.state === "claimed") {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <h1 className="text-title">Your listing is already saved</h1>
+          <p className="mt-3 text-muted-foreground">
+            {invite.businessName || "This listing"} has been claimed. Sign in with the same email to carry on where you left off.
+          </p>
+          <Button className="mt-6" size="lg" nativeButton={false} render={<Link href="/become-a-vendor/sign-in">Sign in</Link>} />
+        </div>
+      );
+    }
+    if (invite?.state === "expired") {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <h1 className="text-title">This invitation has expired</h1>
+          <p className="mt-3 text-muted-foreground">
+            Invitations last 14 days. Ask for a new one and we&apos;ll send it in the chat where we messaged you. Nothing you saved is lost.
+          </p>
+          <NewLinkRequest token={token} />
+        </div>
+      );
+    }
+    if (invite?.state === "cancelled") {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <h1 className="text-title">This invitation was cancelled</h1>
+          <p className="mt-3 text-muted-foreground">
+            If that&apos;s a mistake, reply to the message we sent you or email hello@evntlyapp.com.
+          </p>
+        </div>
+      );
+    }
+  }
   if (!found || found.row.origin !== "assisted") {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
@@ -229,6 +265,11 @@ function ClaimFirstPage({
           </form>
           <DeclinePanel token={token} />
           <p className="mt-4 text-sm text-muted-foreground">
+            Not ready yet? Close this page: your link keeps working until{" "}
+            {new Date(found.row.expires_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" })}, and anything you save
+            stays saved.
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">
             Questions? Reply to the message we sent you, or email hello@evntlyapp.com. How we handle your details:{" "}
             <Link href="/privacy-policy" target="_blank" className="underline underline-offset-2">
               Privacy Policy

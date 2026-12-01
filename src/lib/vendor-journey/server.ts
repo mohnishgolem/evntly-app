@@ -71,6 +71,33 @@ export function draftExpiry(now = Date.now()) {
   return new Date(now + DRAFT_DAYS * 86_400_000).toISOString();
 }
 
+/** Invitations our team sends (claim links) last 14 days (Sai, 1 Dec 2026). */
+export const INVITE_DAYS = 14;
+export function inviteExpiry(now = Date.now()) {
+  return new Date(now + INVITE_DAYS * 86_400_000).toISOString();
+}
+
+/**
+ * The invitation a link points at, whatever its state (claimed, cancelled,
+ * expired), so the claim page can say what happened. Never used to claim:
+ * draftByToken() is the only way in.
+ */
+export async function inviteStateByToken(token: string | null | undefined): Promise<
+  { id: string; state: "claimed" | "cancelled" | "expired"; businessName: string } | null
+> {
+  if (!looksLikeInviteToken(token)) return null;
+  const db = draftsDb();
+  if (!db) return null;
+  const { data } = await db.from("vendor_listing_drafts").select("id, origin, data, claimed_at, revoked_at, expires_at").eq("token_hash", hashInviteToken(token)).maybeSingle();
+  const row = data as { id: string; origin: string; data: unknown; claimed_at: string | null; revoked_at: string | null; expires_at: string } | null;
+  if (!row || row.origin !== "assisted") return null;
+  const businessName = parseDraft(row.data).businessName.trim();
+  if (row.claimed_at) return { id: row.id, state: "claimed", businessName };
+  if (row.revoked_at) return { id: row.id, state: "cancelled", businessName };
+  if (new Date(row.expires_at).getTime() <= Date.now()) return { id: row.id, state: "expired", businessName };
+  return null;
+}
+
 export function newDraftToken() {
   return newInviteToken();
 }
@@ -255,7 +282,8 @@ export type DraftEventAction =
   | "code_failed"
   | "ownership_verified"
   | "ownership_rejected"
-  | "removal_requested";
+  | "removal_requested"
+  | "link_requested";
 
 /** Audit log (vendor_listing_draft_events). Never blocks the action it records. */
 export async function logDraftEvent(draftId: string, action: DraftEventAction, actorUserId: string | null, note?: string) {

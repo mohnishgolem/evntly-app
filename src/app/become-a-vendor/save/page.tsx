@@ -9,6 +9,7 @@ import { draftFromCookie, pendingDraftFor } from "@/lib/vendor-journey/server";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
 import { signOutToClaim } from "@/lib/actions/claim-flow";
 import { readyToSave } from "@/lib/vendor-journey/draft";
+import { vendorAgreementOnFile } from "@/lib/legal/vendor-agreement";
 import { claimSaveBeforeAbn, claimThreeScreens, lockedEmailHint, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = { title: "Save your listing", robots: { index: false, follow: false } };
@@ -98,7 +99,7 @@ export default async function SaveListingPage() {
               </p>
             </>
           )}
-          <SaveListingForm assisted={pending.row.origin === "assisted"} deferAbn={abnLater} />
+          <SaveListingForm assisted={pending.row.origin === "assisted"} deferAbn={abnLater} agreementOnFile={await vendorAgreementOnFile(supabase)} />
         </div>
         <div>
           <ListingPreview draft={pending.draft} compact />

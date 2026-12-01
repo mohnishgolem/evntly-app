@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 // bit of every page (and the footer) clear of it. The bar sits above the
 // home indicator (safe-area inset, at least 8px) and is inset from the
 // sides so the outer tabs clear the screen's rounded corners.
+const FOCUSED = ["/become-a-vendor/claim", "/become-a-vendor/sign-in", "/become-a-vendor/save", "/become-a-vendor/saved"];
+
 export function TabBar({
   nav = "customer",
   unread = 0,
@@ -20,6 +22,10 @@ export function TabBar({
 }) {
   const pathname = usePathname();
   const items = NAV_SETS[nav];
+  // The focused claim journey: no app tabs (they covered the claim button and
+  // offered exits mid-claim). The logo still goes home; the claim page says
+  // how long the link keeps working.
+  if (FOCUSED.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
   const current = activeHref(pathname, items);
 
   return (

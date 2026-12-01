@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getAdminSession } from "@/lib/data/user";
 import { SITE_URL } from "@/lib/config";
 import { parseDraft } from "@/lib/vendor-journey/draft";
-import { claimPath, draftExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
+import { claimPath, inviteExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
 import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
 
 // Assisted listing drafts: our team prepares a PRIVATE draft for a business
@@ -101,7 +101,7 @@ export async function adminCreateAssistedDraft(input: {
     p_permission_note: parsed.data.permissionNote,
     p_permission_at: new Date(parsed.data.permissionDate).toISOString(),
     // Longer than a self-serve draft: owners are busy.
-    p_expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
+    p_expires_at: inviteExpiry(),
   });
   if (error) {
     if (error.code === "23505") {
@@ -156,7 +156,7 @@ export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
     // duplicate and do-not-contact checks.
     .update({
       token_hash: hash,
-      expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
+      expires_at: inviteExpiry(),
       updated_at: now,
       claim_link_by: session.user.id,
       claim_link_at: now,

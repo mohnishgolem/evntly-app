@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { vendorAgreementOnFile } from "@/lib/legal/vendor-agreement";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -254,7 +255,10 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
   // (Workstream B: an empty ABN is allowed when it's deferred to the finish page.)
   const abnDeferred = claimSaveBeforeAbn() && !parsed.data.abn.replace(/\s/g, "");
   if (!abnDeferred && !isValidAbn(parsed.data.abn)) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
-  if (parsed.data.acceptedVendorAgreement !== true) return { error: "Please agree to the Vendor Service Agreement to save your listing." };
+  // A fresh tick, or the current version already on file (checked here, on
+  // the server). Never asked twice for the same version.
+  const agreementOnFile = parsed.data.acceptedVendorAgreement !== true && (await vendorAgreementOnFile(supabase));
+  if (parsed.data.acceptedVendorAgreement !== true && !agreementOnFile) return { error: "Please agree to the Vendor Service Agreement to save your listing." };
 
   // 1. Claim it in the database (reserve_listing_draft, migration
   //    20261201100000): row-locked, single use, bound to the link this browser
@@ -310,7 +314,7 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
       socialLink: socialLink(draft),
     },
     // Workstream B: the ABN can wait for the finish page (DB-gated on submit/approval).
-    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement, deferAbn: claimSaveBeforeAbn() }
+    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement || agreementOnFile, agreementOnFile, deferAbn: claimSaveBeforeAbn() }
   );
   if ("error" in result) return { error: result.error };
   if ("existing" in result) return { to: "/vendor-dashboard" };

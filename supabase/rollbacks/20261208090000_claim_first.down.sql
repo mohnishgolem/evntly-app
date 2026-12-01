@@ -69,6 +69,13 @@ $$;
 revoke execute on function public.set_marketing_consent(boolean, text) from public, anon;
 grant execute on function public.set_marketing_consent(boolean, text) to authenticated;
 
+delete from public.vendor_listing_draft_events where action = 'link_requested';
+alter table public.vendor_listing_draft_events drop constraint if exists vendor_listing_draft_events_action_check;
+alter table public.vendor_listing_draft_events add constraint vendor_listing_draft_events_action_check check (action in (
+    'prepared', 'edited', 'link_issued', 'link_revoked', 'link_opened', 'claimed', 'claim_resumed',
+    'claim_released', 'listing_linked', 'code_sent', 'code_failed', 'code_replaced', 'ownership_verified', 'ownership_rejected', 'removal_requested'
+));
+
 delete from public.funnel_events where event in ('claim_reviewed', 'code_requested', 'code_failed', 'claim_saved', 'finish_later', 'abn_added', 'photo_added', 'photo_failed', 'claim_declined');
 alter table public.funnel_events drop constraint if exists funnel_events_event_check;
 alter table public.funnel_events add constraint funnel_events_event_check check (
