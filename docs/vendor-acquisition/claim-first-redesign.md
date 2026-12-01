@@ -113,3 +113,69 @@ To add: prepared listing reviewed (scrolled or claim tapped), code requested, co
 All behind a new `CLAIM_FIRST` flag (off by default, staging first). Migrations only where needed (photo minimum if changed; revoked-claim hardening), each with a rollback. Tests: the release journey extended to the new path (new, returning, existing email, forwarded and expired links, duplicate claims, wrong codes, unauthorised ownership attempts, browser switching, interrupted claims, failed uploads, slow network, consent records, analytics), plus before/after screenshots at phone size. Then your real-device checks on Instagram and Facebook only.
 
 Sources: [Airbnb host flow analysis](https://uxdesign.cc/how-airbnb-attracted-close-to-a-million-new-hosts-in-2022-4a7811b24b3d), [Airbnb Setup](https://news.airbnb.com/twice-as-many-new-hosts-are-matching-with-superhosts-with-airbnb-setup), [Fresha: create your online profile](https://www.fresha.com/help-center/knowledge-base/online-presence/266-create-your-online-profile), [Fresha: launch your workspace](https://www.fresha.com/help-center/academy/launch-your-workspace/getting-started), [ABR web services](https://abr.business.gov.au/Tools/WebServices), [ABR web services registration](https://abr.business.gov.au/Documentation/WebServiceRegistration).
+
+---
+
+## 11. Built and tested (1 Dec 2026, evening)
+
+Decisions taken by Sai: email-first ownership (channel code as fallback), one consent tick, **1 photo to submit (3 recommended, by category)**, ABN Lookup behind a flag.
+
+### What changed (branch `feat/claim-first-onboarding`, 6 commits on top of `integration/vendor-acquisition`)
+
+| Area | Change | Flag |
+|---|---|---|
+| Claim page | Why we prepared it, Free to list + Founding Vendor terms link, privacy and contact; one form: the two existing consent sentences **word for word** under one tick, marketing separate (shared label), **Claim my profile** | `CLAIM_FIRST` |
+| Ownership | Code goes to the email the owner gave us (`owner_provided`): nothing to type, and the code also verifies ownership (`email_match`). Otherwise typed email + channel code later. Published emails never prove anything | `CLAIM_FIRST` |
+| Privacy | The owner's address is never in the page or echoed back (httpOnly cookie read only by the server) | `CLAIM_FIRST` |
+| Saving | Right code on the same browser → listing saves itself (same claim RPC, checks, consent records) → **"Your business profile is saved!"** with honest statuses, Finish my profile / I'll finish later. Other browser or any error → today's Save screen and its own tick | `CLAIM_FIRST` |
+| Decline | In-page Not my business / Not interested / Something's wrong (no `mailto:`): revoke + log + stop outreach | `CLAIM_FIRST` |
+| Photos | 1 to submit in every category (migration); recommended 6 photographers/videographers, 3 visual, 2 DJ/MC/celebrant/planner; compressed in the browser, **location data (EXIF/GPS) removed** | migration |
+| Quote vendors | Status page and dashboard no longer show a red "Add a package" when quote details are done | always |
+| Description | Edits autosave; a prepared description needs one "Looks right: use it" | always |
+| ABN | Error waits for 11 digits; ABN Lookup shows the registered name/status/GST to confirm | `ABR_GUID` |
+| Hardening | Revoked claims can't block, be linked or be resumed (index, trigger, app) | migration |
+| Funnel | claim_reviewed, code_requested, code_failed, claim_saved, finish_later, abn_added, photo_added, photo_failed, claim_declined; nothing sensitive in `detail` | `CLAIM_FIRST` |
+| Fixes from phone checks | $ inside price fields; photo count; ownership-code wait explained; calendar; **quote details failed to save unless "Starting price" was picked (regression in a10c857, fixed in e994443)** | always |
+
+Migration `20261208090000_claim_first` (+ rollback): applied, re-run, rolled back and re-applied on the local QA stack; `release_readiness()` and the deploy gate know it.
+
+### Before and after (happy path, owner gave their email)
+
+| | Before | After |
+|---|---|---|
+| Screens (+ mail app) | 5: claim, email, code, Save, finish | 4: claim, code, saved, finish |
+| Agreement ticks | 2 (+ a modal on some paths) | 1 |
+| Typed fields | email, sign-in code, ownership code, ABN | sign-in code (autofill), ABN |
+| Waiting for staff | hours, for the ownership code | none |
+| Photos to submit | 3 | 1 |
+| Taps, claim to submitted | ~22 | ~13 |
+
+Claim-to-saved in automation: 2–3 s per device profile, excluding the time a person takes to open their email. The 60-second and three-minute targets still need real people to time.
+
+### Test results (all synthetic)
+
+| Suite | Where | Result |
+|---|---|---|
+| Unit tests | local | **1,129 / 1,129** |
+| Claim-first journey (`claim-first-journey.mjs`) | local QA stack, real Chromium + WebKit, iPhone Safari / Instagram iOS / Android Chrome / Facebook Android profiles (**emulated**) | **55 / 55** |
+| Release journey, flag off (regression) | local QA stack, same 4 profiles | **74 / 74** |
+| Real iOS Safari (iOS Simulator), current release flow | hosted staging | passed end to end |
+| Real phone (Sai, desktop Chrome + Instagram iPhone), current release flow | hosted staging | passed; found the $ field, photo-count, code-wait and calendar issues (fixed) |
+
+Covered by the claim-first journey: new vendors on 4 profiles; typed email; forwarded link (address never shown, guessed code refused, nothing claimed, owner still claims); wrong code; switching browsers mid-claim (consent asked again, saved once); returning account; expired link; decline; consent records with versions (Terms, Privacy acknowledged, Vendor Service Agreement, fee schedule); revoked-claim hardening; funnel steps and no codes/emails/tokens in analytics.
+
+Not yet tested: the claim-first flow on hosted staging and on real phones (needs the preview deploy and staging migration below); a slow-network run; an automated accessibility scan.
+
+### Found and not changed (follow-ups)
+
+- When someone switches browser mid-claim, the account's legal prompt already covers the Vendor Service Agreement, but the Save screen still asks for its tick: one redundant tick on that fallback path.
+- Other `$` fields outside onboarding were already handled; budget tracker and planner amounts keep their placeholders.
+- Claim links default to 30 days; 14 is recommended (needs your OK).
+- Founding Vendor wording on the claim page only links to the existing terms page; it doesn't restate them.
+
+### To go live (your approval at each step)
+
+1. Staging: apply `20261208090000_claim_first` to evntly-staging and deploy a preview of this branch with `CLAIM_FIRST=on`; re-run the claim-first journey there.
+2. Real phones (you): Instagram in-app on iPhone and Facebook Messenger, each from a draft prepared with your own email as the owner's email.
+3. Production: migrations before the app (deploy gate), flag off first, then `CLAIM_FIRST=on`. Rollback: flag off (instant); migration rollback file if needed.
+4. Outreach: add the email question after a "yes" (`.claude/skills/evntly-outreach-drafter/references/claim-first-email-ask.md`).
