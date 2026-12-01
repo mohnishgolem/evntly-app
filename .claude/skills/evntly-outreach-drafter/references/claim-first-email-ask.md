@@ -36,3 +36,8 @@ DMs.
   the conversion review compares drafts with and without an owner-given
   email to see whether the question costs us vendors
   (docs/vendor-acquisition/claim-first-funnel.sql). No extra logging needed.
+- If someone presses "Not my business" or "Not interested" on the claim page,
+  nothing is removed automatically (a forwarded link could be misused). The
+  team gets an email: pause all outreach to that business, confirm once in the
+  original chat within 2 business days, then revoke the draft and mark the
+  prospect do-not-contact (Spam Act: honour opt-outs within 5 business days).
