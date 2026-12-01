@@ -226,6 +226,9 @@ await cont(p);
 await p.locator("#vj-notes").fill("relaxed candid style. edited gallery in three weeks");
 await p.getByRole("button", { name: /Suggest a description/ }).click();
 await p.getByText(/Suggestion: check it/).waitFor({ timeout: 15000 });
+// The builder may already show a description prepared from the earlier answers;
+// wait for the one written from these notes.
+await p.getByText(/Relaxed candid style/).first().waitFor({ timeout: 15000 }).catch(() => {});
 const suggestion = await p.locator("text=Suggestion: check it").locator("..").innerText();
 ok("Suggested description uses only the vendor's words", /QA Lens Studio is a photographer based in Mosman/.test(suggestion) && /Relaxed candid style/.test(suggestion) && !/\d/.test(suggestion));
 await shot(p, "11-q6-about-suggestion");
