@@ -74,12 +74,15 @@ describe("test accounts (pinned: same rules as the SQL)", () => {
     expect(isTestVendorAccount({ ...base, email: "alex+dj@gmail.com", accountName: "Alex Manchester" })).toBe(false);
     expect(isTestVendorAccount({ ...base, accountName: "Celeste Testa" })).toBe(false);
     expect(isTestVendorAccount({ ...base, email: "quality@x.com.au", userId: "00000000-0000-0000-0000-000000000001" })).toBe(false);
+    // Synthetic test vendors use reserved domains.
+    for (const e of ["cf-x@example.com", "a@example.test", "b@qa.invalid", "c@studio.test"]) expect(isTestVendorAccount({ ...base, email: e })).toBe(true);
+    expect(isTestVendorAccount({ ...base, email: "hello@examplefloristry.com.au" })).toBe(false);
   });
   it("finds the furthest stage", () => {
     expect(vendorStage({ verified: false, listingStatus: "approved", photos: 9, packages: 9 })).toBe("account");
     expect(vendorStage({ verified: true, listingStatus: null, photos: 0, packages: 0 })).toBe("verified");
     expect(vendorStage({ verified: true, listingStatus: "draft", photos: 3, packages: 1 })).toBe("listing_created");
-    expect(vendorStage({ verified: true, listingStatus: "approved", photos: 0, packages: 1 })).toBe("approved");
+    expect(vendorStage({ verified: true, listingStatus: "approved", photos: 2, packages: 1 })).toBe("approved");
     expect(vendorStage({ verified: true, listingStatus: "approved", photos: 3, packages: 1 })).toBe("completed");
   });
 });
