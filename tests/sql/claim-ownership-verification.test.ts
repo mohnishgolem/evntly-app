@@ -442,3 +442,12 @@ it("independent review (1 Dec): codes expire, can be replaced, admin decisions a
   for (const who of ["anon", A])
     expect(await as(who, () => err(act(db, a.id, "verify", "trying it")))).toMatch(/permission denied/);
 });
+
+it("#110: a self draft linked to an account can be saved by that account from another browser (no link), by nobody else", { timeout: 60_000 }, async () => {
+  const { db } = await setupDb([prereqs, drafts, up]);
+  await db.exec(`alter table public.vendor_listing_drafts add column if not exists pending_user_id uuid`);
+  const token = hash();
+  const id = (await db.query(`insert into public.vendor_listing_drafts (token_hash, origin, pending_user_id) values ('${token}', 'self', '${A}') returning id`)).rows[0].id;
+  expect(await reserve(db, id, B, "bob@dj.com.au", null)).toMatchObject({ status: "forbidden" }); // someone else, no link
+  expect(await reserve(db, id, A, "alice@photo.com.au", null)).toMatchObject({ status: "claimed", ownership_method: null }); // the linked account
+});

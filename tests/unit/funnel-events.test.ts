@@ -195,7 +195,7 @@ describe("server-side steps carry the browser's visitor id", () => {
 });
 
 describe("claim funnel helpers", () => {
-  it("claim events stay off until CLAIM_FUNNEL_EVENTS=on (migration 20261202090000)", async () => {
+  it("claim events stay off until CLAIM_FUNNEL_EVENTS=on (migration 20261202100000)", async () => {
     process.env.CLAIM_FUNNEL_EVENTS = "";
     await recordFunnelEvent("auth_completed", { detail: "code" });
     await recordFunnelEvent("account_created", { detail: "email" });

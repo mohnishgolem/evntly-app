@@ -47,7 +47,8 @@ function OneTimeLink({ link }: { link: string }) {
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days and can be claimed once.
-        Without an owner email, the listing can&apos;t be approved until the claimant types a code you send to the business&apos;s own thread.
+        A prepared draft with an owner email can only be saved by that verified email; without one, the listing can&apos;t be approved until the claimant
+        types a code you send to the business&apos;s own thread. A vendor&apos;s own draft can be saved by whoever opens the link, so send it only to them.
       </p>
     </div>
   );
@@ -229,7 +230,7 @@ export function AdminDraftForm() {
   );
 }
 
-export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: boolean }) {
+export function AdminDraftActions({ id, canRelink, canRevoke = true }: { id: string; canRelink: boolean; canRevoke?: boolean }) {
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
   return (
@@ -243,16 +244,18 @@ export function AdminDraftActions({ id, canRelink }: { id: string; canRelink: bo
         <Button size="sm" variant="raised" disabled={pending} onClick={() => start(async () => setState(await adminMarkLinkSent(id)))}>
           Mark sent
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={pending}
-          onClick={() => {
-            if (confirm("Revoke this draft? The claim link stops working.")) start(async () => setState(await adminRevokeDraft(id)));
-          }}
-        >
-          Revoke
-        </Button>
+        {canRevoke && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => {
+              if (confirm("Revoke this draft? The claim link stops working.")) start(async () => setState(await adminRevokeDraft(id)));
+            }}
+          >
+            Revoke
+          </Button>
+        )}
       </div>
       {state?.link && <OneTimeLink link={state.link} />}
       {state?.error && <p className="text-xs text-destructive-text">{state.error}</p>}

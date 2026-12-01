@@ -20,7 +20,7 @@ describe("deploy gate: no app version before its migrations", () => {
   it("all 7 migrations must be confirmed true", () => {
     expect(REQUIRED_MIGRATIONS).toHaveLength(7);
     expect(missingMigrations(all)).toEqual([]);
-    expect(missingMigrations({ ...all, "20261202090000_claim_funnel_events": false })).toEqual(["20261202090000_claim_funnel_events"]);
+    expect(missingMigrations({ ...all, "20261202100000_claim_funnel_events": false })).toEqual(["20261202100000_claim_funnel_events"]);
     expect(missingMigrations({ ...all, "20261207090000_category_photo_minimum": "true" })).toHaveLength(1); // only a real true counts
     expect(missingMigrations(null)).toHaveLength(7);
   });

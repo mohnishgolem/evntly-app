@@ -33,7 +33,7 @@ export const FUNNEL_EVENTS = [
   "claim_link_opened",
   "listing_created",
   "assisted_requested",
-  // Claim funnel (prepared listing → live). Needs migration 20261202090000.
+  // Claim funnel (prepared listing → live). Needs migration 20261202100000.
   // ownership_verified and listing_published are recorded by the database
   // (triggers), so every admin path counts them; the rest are recorded here.
   "claim_started",
@@ -107,11 +107,11 @@ export async function foundingCampaignFromCookie(): Promise<string | null> {
   }
 }
 
-/** The claim-funnel steps added by migration 20261202090000. */
+/** The claim-funnel steps added by migration 20261202100000. */
 export const CLAIM_FUNNEL_EVENTS: readonly FunnelEvent[] = ["claim_started", "auth_completed", "ownership_verified", "listing_published", "profile_enhanced"];
 
 /**
- * Off unless CLAIM_FUNNEL_EVENTS=on: before migration 20261202090000 the
+ * Off unless CLAIM_FUNNEL_EVENTS=on: before migration 20261202100000 the
  * database's event list refuses them (every attempt would log an error).
  */
 export function claimFunnelEventsOn(env: NodeJS.ProcessEnv = process.env): boolean {
