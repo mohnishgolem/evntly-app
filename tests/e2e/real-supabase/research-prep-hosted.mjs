@@ -136,6 +136,8 @@ if (admin) {
     ok("ABN field pre-filled with the researched ABN", (await p.locator("#finish-abn").inputValue()).replace(/\D/g, "") === "51824753556");
     const note = (await p.locator("#abn").innerText()).replace(/\s+/g, " ");
     ok("ABN note names the registered name and asks them to check", /LUMEN LENS PTY LTD/.test(note) && /Check it.s yours/.test(note), note.slice(0, 160));
+    const checklist = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+    ok("checklist says Confirm your ABN, not Add your ABN", /Confirm your ABN/.test(checklist) && !/Add your ABN Needed before/.test(checklist));
     await p.screenshot({ path: `${out}/finish-abn-researched.png` });
     await p.locator("#packages").scrollIntoViewIfNeeded();
     const pk = (await p.locator("#packages").innerText()).replace(/\s+/g, " ");
