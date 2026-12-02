@@ -22,6 +22,7 @@ export type EvidenceMethod =
   | "page_link"
   | "abn_lookup"
   | "search_result"
+  | "research_notes" // a person's research from public pages (recovery pack, Phase 4c), with its URL
   | "derived"; // computed from other evidence (e.g. category from keywords)
 
 export type Evidence = {
@@ -60,6 +61,8 @@ export type Candidate = {
   proposedPermission?: string | null;
   /** Sai's drafted messages for this person ([CLAIM LINK] placeholder). */
   packMessages?: string[];
+  /** Researched facts from public pages (Phase 4c), each with its source. */
+  research?: import("./recovery").PackResearch | null;
   prospect?: {
     stage: string;
     consent_basis: string;
@@ -127,7 +130,7 @@ export type ResearchPreview = {
   businessEmail: string | null;
   businessEmailEvidenceUrl: string | null;
   warnings: string[];
-  writer: "deterministic" | "llm";
+  writer: "deterministic" | "llm" | "research";
   costCents: number;
   fetches: number;
   durationMs: number;

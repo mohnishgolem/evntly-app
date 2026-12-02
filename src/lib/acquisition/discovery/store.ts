@@ -150,8 +150,11 @@ export async function saveQueueRows(db: Db, actor: string, rows: QueueRow[], sou
   const failed: string[] = [];
   const { data: existing } = await db.from("vendor_recovery_queue").select("dedupe_key, status").in("dedupe_key", rows.map((r) => r.dedupe_key));
   const progressed = new Map((existing ?? []).filter((e) => !["open", "held"].includes(e.status as string)).map((e) => [e.dedupe_key as string, e.status as string]));
-  const payload = rows.map((r) => ({
+  // A pack without research columns sends no `research` key, so it still
+  // imports where the research migration isn't applied yet.
+  const payload = rows.map(({ research, ...r }) => ({
     ...r,
+    ...(research ? { research } : {}),
     status: progressed.get(r.dedupe_key) ?? r.status,
     source_file: sourceFile.slice(0, 200),
     imported_by: actor,
