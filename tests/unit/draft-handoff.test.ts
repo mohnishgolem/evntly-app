@@ -1,3 +1,4 @@
+import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { continuePath, openHandoff, sealHandoff } from "@/lib/vendor-journey/handoff";
 import { isVendorJourneyPath, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
@@ -35,6 +36,23 @@ describe("draft handoff through the sign-in email", () => {
     expect(openHandoff(h, "jo@studio.example", T0, { DRAFT_HANDOFF_SECRET: "a-different-secret-entirely" } as unknown as NodeJS.ProcessEnv)).toBeNull();
     for (const junk of ["", "1", "2abc", "1" + "A".repeat(500), 42, null]) expect(openHandoff(junk, "jo@studio.example", T0, env)).toBeNull();
     expect(sealHandoff({ token: "tok_123", email: "jo@studio.example" }, T0, {} as unknown as NodeJS.ProcessEnv)).toBeNull();
+  });
+});
+
+describe("draft handoff: authentication tag", () => {
+  // Semgrep gcm-no-tag-length: a seal made with a SHORT GCM tag (4 bytes,
+  // padded to the expected layout) must never open, even with the right key.
+  it("refuses a seal whose tag is shorter than 16 bytes", () => {
+    const key = Buffer.from(hkdfSync("sha256", "a-long-test-secret-for-handoffs", "evntly", "draft-handoff-v1", 32));
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 4 });
+    c.setAAD(Buffer.from("1"));
+    const body = Buffer.concat([c.update(JSON.stringify(["tok_forged", "x", Math.floor(T0 / 1000) + 3600]), "utf8"), c.final()]);
+    const shortTag = c.getAuthTag();
+    const forged = "1" + Buffer.concat([iv, shortTag, Buffer.alloc(12), body]).toString("base64url");
+    expect(openHandoff(forged, "jo@studio.example", T0, env)).toBeNull();
+    // A genuine seal still opens.
+    expect(openHandoff(sealHandoff({ token: "tok_ok", email: "jo@studio.example" }, T0, env)!, "jo@studio.example", T0, env)).toBe("tok_ok");
   });
 });
 

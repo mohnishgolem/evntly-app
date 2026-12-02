@@ -19,6 +19,7 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } f
 
 const VERSION = "1";
 const HANDOFF_HOURS = 24;
+const TAG_BYTES = 16; // full-length GCM tag
 
 /** Key: DRAFT_HANDOFF_SECRET, else derived from the service-role key. Null = handoff off. */
 function handoffKey(env: NodeJS.ProcessEnv = process.env): Buffer | null {
@@ -40,7 +41,7 @@ export function sealHandoff(h: Handoff, now = Date.now(), env?: NodeJS.ProcessEn
   // Only a hash of the email goes in: the link never shows the address.
   const plain = JSON.stringify([h.token, emailTag(h.email), exp]);
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
   cipher.setAAD(Buffer.from(VERSION));
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return VERSION + Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
@@ -55,11 +56,12 @@ export function openHandoff(sealed: unknown, signedInEmail: string | null | unde
   if (!key || typeof sealed !== "string" || sealed.length > 400 || !signedInEmail || !sealed.startsWith(VERSION)) return null;
   try {
     const raw = Buffer.from(sealed.slice(VERSION.length), "base64url");
-    if (raw.length < 12 + 16 + 2) return null;
-    const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));
+    if (raw.length < 12 + TAG_BYTES + 2) return null;
+    // The tag length is pinned, so a shortened (forged) tag is refused.
+    const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12), { authTagLength: TAG_BYTES });
     decipher.setAAD(Buffer.from(VERSION));
-    decipher.setAuthTag(raw.subarray(12, 28));
-    const plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+    decipher.setAuthTag(raw.subarray(12, 12 + TAG_BYTES));
+    const plain = Buffer.concat([decipher.update(raw.subarray(12 + TAG_BYTES)), decipher.final()]).toString("utf8");
     const [token, tag, exp] = JSON.parse(plain) as [unknown, unknown, unknown];
     if (typeof token !== "string" || typeof tag !== "string" || typeof exp !== "number") return null;
     if (exp * 1000 < now) return null;
