@@ -1,5 +1,6 @@
 "use client";
 
+import { Illustration, type IllustrationName } from "@/components/illustration";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -30,29 +31,33 @@ export const REPLAY_ONBOARDING_EVENT = "evntly:replay-onboarding";
 // on the same device.
 const localKey = (userId: string) => `evntly-onboarding-v1:${userId}`;
 
-type Step = { icon: LucideIcon; title: string; body: string; link?: { label: string; href: string } };
+type Step = { icon: LucideIcon; art?: IllustrationName; title: string; body: string; link?: { label: string; href: string } };
 
 function customerSteps(paymentsEnabled: boolean): Step[] {
   return [
     {
       icon: PartyPopper,
+      art: "welcome",
       title: "Welcome to Evntly",
       body: "Find trusted Sydney event vendors, compare their quotes and keep every booking in one place. Here's how it works — it takes under a minute.",
     },
     {
       icon: Sparkles,
+      art: "my-events",
       title: "Plan your event",
       body: "Start Planning sets up an event board in My Events. It shows the services you still need and vendors that match.",
       link: { label: "Start planning", href: "/plan" },
     },
     {
       icon: FileText,
+      art: "empty-quotes",
       title: "Request quotes",
       body: "Ask vendors for a price from their listing or your event board. Requests expire after 7 days, so vendors reply quickly.",
       link: { label: "Explore vendors", href: "/explore" },
     },
     {
       icon: CalendarCheck,
+      art: "bookings",
       title: "Accept, then the vendor confirms",
       body: "Accepting a quote creates a Pending booking. It's Confirmed once the vendor locks in your date. Find it all under Bookings.",
       link: { label: "Requests & quotes", href: "/dashboard/quotes" },
@@ -82,17 +87,20 @@ function vendorSteps(paymentsEnabled: boolean): Step[] {
   return [
     {
       icon: PartyPopper,
+      art: "welcome",
       title: "Welcome to Evntly",
       body: "Get leads from people planning events, send quotes and manage your bookings from one dashboard. Here's the quick tour.",
     },
     {
       icon: Store,
+      art: "listing",
       title: "Your listing",
       body: "Add your services, prices, photos and service area. Evntly reviews new listings, usually within 24–48 hours.",
       link: { label: "Your listings", href: "/vendor-dashboard/business" },
     },
     {
       icon: Inbox,
+      art: "leads",
       title: "Reply to leads",
       body: "Requests arrive in Leads. Send an itemised quote with your deposit and cancellation terms, or decline. Requests expire after 7 days.",
       link: { label: "Leads", href: "/vendor-dashboard/enquiries" },
@@ -269,9 +277,13 @@ export function OnboardingWalkthrough({
           </div>
 
           <div className="mt-7 flex flex-col items-center text-center sm:mt-8">
-            <span className="flex size-16 items-center justify-center rounded-[20px] bg-highlight-light text-primary-text">
-              <step.icon className="size-8" strokeWidth={1.75} aria-hidden />
-            </span>
+            {step.art ? (
+              <Illustration name={step.art} eager className="size-28" />
+            ) : (
+              <span className="tile-3d flex size-16 items-center justify-center rounded-[20px] text-primary-text">
+                <step.icon className="size-8" strokeWidth={1.75} aria-hidden />
+              </span>
+            )}
             <Dialog.Title className="mt-5 text-[22px] leading-tight font-bold tracking-tight">{step.title}</Dialog.Title>
             <p id="onboarding-body" className="mt-2.5 text-[15px] leading-relaxed text-muted-foreground">
               {step.body}

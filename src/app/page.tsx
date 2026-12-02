@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Illustration } from "@/components/illustration";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import { Suspense } from "react";
 import Image from "next/image";
 import { ArrowRight, CalendarCheck, FileText, MapPin, Search, Sparkles } from "lucide-react";
@@ -11,7 +13,6 @@ import { CategoryRail } from "@/components/home/category-rail";
 import { getFeaturedVendors, launchCity } from "@/lib/data/vendors";
 import { getCurrentUser } from "@/lib/data/user";
 import { continuePlanning, recentlyViewedVendors } from "@/lib/data/customer-home";
-import { navRole } from "@/lib/nav";
 import { CategoryArt } from "@/components/category-art";
 import type { Metadata } from "next";
 import { FEATURED_CATEGORIES, LAUNCH_CITY, VENDOR_CATEGORIES, categoryPlural, isLaunchCategory } from "@/lib/config";
@@ -20,6 +21,8 @@ import { categoryPath, organizationJsonLd, pageMetadata, websiteJsonLd } from "@
 import { FEE_SUMMARY } from "@/lib/vendor-terms";
 import { countdown } from "@/lib/planner/timeline";
 import { sydneyDate } from "@/lib/event-dates";
+import { VendorCta } from "@/components/vendor-journey/vendor-cta";
+import { CREATE_LISTING_LABEL, LIST_BUSINESS_LABEL, START_PLANNING_LABEL, START_PLANNING_PATH, listBusinessHref } from "@/lib/entry-points";
 
 const HOME_TITLE = `Evntly | Find & Book Event Vendors in ${LAUNCH_CITY}`;
 // Brand first so searches for "Evntly" match the title; the categories
@@ -95,14 +98,13 @@ export default function HomePage() {
                 {title(categoryPlural(c.value))}
               </Link>
             ))}
-            <Link href="/plan" className="frost relative ml-1 inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-white [--frost-bg:rgb(255_255_255/0.15)] hover:[--frost-bg:rgb(255_255_255/0.25)]">
-              Plan my event <ArrowRight className="size-3.5" aria-hidden />
-            </Link>
           </div>
         </div>
       </section>
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <JourneyChooser />
+
         <section aria-labelledby="categories-heading" className="mt-5 md:mt-20">
           <SectionHeader id="categories-heading" eyebrow="Browse" title="What do you need?" href="/explore" linkLabel="All vendors" />
           <CategoryRail />
@@ -136,7 +138,7 @@ export default function HomePage() {
             ))}
           </ol>
           <div className="mt-6">
-            <Button size="lg" nativeButton={false} render={<Link href="/plan">Start planning</Link>} />
+            <Button size="lg" nativeButton={false} render={<Link href={START_PLANNING_PATH}>{START_PLANNING_LABEL}</Link>} />
           </div>
         </section>
 
@@ -149,11 +151,11 @@ export default function HomePage() {
               </h2>
               <p className="mt-4 max-w-lg text-[17px] leading-relaxed text-white/75">{FEE_SUMMARY}</p>
               <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-                <Button size="lg" nativeButton={false} render={<Link href="/founding-vendors">List your business</Link>} />
+                <Button size="lg" nativeButton={false} render={<VendorCta href={listBusinessHref("home_section")} where="home_section">{CREATE_LISTING_LABEL}</VendorCta>} />
                 <Button
                   size="lg"
                   variant="outline"
-                  className="border-white/25 bg-white/[0.06] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-white/10 hover:text-white dark:border-white/25 dark:bg-white/[0.06]"
+                  className="bg-none border-white/25 bg-white/[0.06] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-white/10 hover:text-white dark:border-white/25 dark:bg-white/[0.06]"
                   nativeButton={false}
                   render={<Link href="/how-it-works">How it works for vendors</Link>}
                 />
@@ -170,6 +172,49 @@ export default function HomePage() {
         </section>
       </div>
     </div>
+  );
+}
+
+// Two clearly separate journeys straight under the hero, so neither a
+// planner nor a business owner has to scroll to find their way in. Same
+// raised-card surface as the rest of the page; the planner card leads with
+// coral, the business card stays neutral.
+function JourneyChooser() {
+  return (
+    <section aria-label="Choose how you'll use Evntly" className="mt-4 grid grid-cols-2 gap-3 md:mt-8 md:gap-4">
+      <Link
+        href={START_PLANNING_PATH}
+        className="surface-raised lift press-3d group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
+      >
+        <Illustration name="my-events" eager className="size-14 shrink-0 md:size-16" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] text-muted-foreground md:text-sm">Planning an event?</span>
+          <span className="mt-0.5 flex items-center gap-1 text-[15px] font-semibold md:text-[17px]">
+            {START_PLANNING_LABEL}
+            <ArrowRight className="hidden size-4 shrink-0 text-primary-text transition-transform duration-300 ease-standard group-hover:translate-x-0.5 min-[400px]:block" aria-hidden />
+          </span>
+          <span className="mt-1 hidden text-sm text-muted-foreground md:block">Date, suburb and budget. Vendors that fit, then quotes.</span>
+        </span>
+      </Link>
+      <VendorCta
+        href={listBusinessHref("home_hero")}
+        where="home_hero"
+        className="surface-raised lift press-3d group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
+      >
+        <Illustration name="list-business" eager className="size-14 shrink-0 md:size-16" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] text-muted-foreground md:text-sm">
+            <span className="md:hidden">Event business?</span>
+            <span className="hidden md:inline">Run an event business?</span>
+          </span>
+          <span className="mt-0.5 flex items-center gap-1 text-[15px] font-semibold md:text-[17px]">
+            {LIST_BUSINESS_LABEL}
+            <ArrowRight className="hidden size-4 shrink-0 text-primary-text transition-transform duration-300 ease-standard group-hover:translate-x-0.5 min-[400px]:block" aria-hidden />
+          </span>
+          <span className="mt-1 hidden text-sm text-muted-foreground md:block">Free to list. Build it first, make an account when you save.</span>
+        </span>
+      </VendorCta>
+    </section>
   );
 }
 
@@ -197,7 +242,7 @@ function SectionHeader({ id, eyebrow, title, href, linkLabel }: { id: string; ey
 // vendors they were looking at. Nothing renders for guests or new customers.
 async function ForYou() {
   const session = await getCurrentUser();
-  if (!session || navRole(session.profile?.role, true) !== "customer") return null;
+  if (!session || (await sessionNavRole(session)) !== "customer") return null;
   const [plans, recent] = await Promise.all([continuePlanning(session.user.id, 3), recentlyViewedVendors(session.user.id, 8)]);
   if (plans.length === 0 && recent.length === 0) return null;
   const savedVendorIds = session.profile?.saved_providers ?? [];
@@ -272,9 +317,9 @@ async function HomeVendors() {
         <p className="text-headline">No vendors listed yet</p>
         <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
           We&apos;re curating our first {launchCity} vendors. Check back soon, or{" "}
-          <Link href="/signup?role=vendor" className="underline underline-offset-2">
+          <VendorCta href={listBusinessHref("home_empty")} where="home_empty" className="underline underline-offset-2">
             list your business
-          </Link>
+          </VendorCta>
           .
         </p>
       </section>

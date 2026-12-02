@@ -9,8 +9,10 @@ request that isn't to localhost or the mock is aborted.
    `is_demo`, no reviews), one test customer, an upcoming event and a booking.
    Optional photos: set `FIXTURE_DIR` to a folder with a `photos/` subfolder.
 2. Start the dev server on port 3100 with:
-   `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 NEXT_PUBLIC_SUPABASE_ANON_KEY=isolated SUPABASE_SERVICE_ROLE_KEY=isolated-mock NEXT_PUBLIC_META_PIXEL_ID=1234567890 NEXT_PUBLIC_META_PIXEL_ENABLED=true STRIPE_SECRET_KEY=sk_test_isolated npm run dev -- -p 3100`
+   `SHOW_SAMPLE_LISTINGS=true NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 NEXT_PUBLIC_SUPABASE_ANON_KEY=isolated SUPABASE_SERVICE_ROLE_KEY=isolated-mock NEXT_PUBLIC_META_PIXEL_ID=1234567890 NEXT_PUBLIC_META_PIXEL_ENABLED=true STRIPE_SECRET_KEY=sk_test_isolated npm run dev -- -p 3100`
    (the pixel id is fake; Meta requests are blocked by the scripts).
+   `SHOW_SAMPLE_LISTINGS=true` is needed because the mock's listings are all
+   samples, and sample listings are hidden by default since Dec 2026.
 3. `node tests/e2e/signed-in.mjs [screenshot dir]` — tab bar, unread badge,
    Continue planning, Recently viewed, save/unsave across sessions, event
    board, messages, profile, sign-out.

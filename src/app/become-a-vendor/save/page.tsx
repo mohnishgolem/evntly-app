@@ -114,7 +114,7 @@ export default async function SaveListingPage() {
 // it to check or change anything before saving. Nothing is saved for them.
 function SavedListingFound({ name }: { name: string }) {
   return (
-    <div role="status" className="mb-6 flex flex-col gap-3 rounded-2xl bg-secondary p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div role="status" className="mb-6 flex flex-col gap-3 rounded-2xl surface-raised p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-[15px] leading-relaxed">
         <span className="font-semibold">Your email is confirmed.</span> {name.trim() ? `${name.trim()} is` : "Your listing is"} saved to your
         account. It&apos;s still private.

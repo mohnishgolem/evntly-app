@@ -65,6 +65,21 @@ export const LAUNCH_CITY = "Sydney";
 // links back.
 export const BUNDLES_PUBLIC = false;
 
+/**
+ * Combined multi-vendor bundles, switched off as a whole (Dec 2026: removed
+ * to keep vendor offerings simple). Off: the public bundle pages 404, the
+ * vendor bundle page sends vendors to Pricing & packages, and creating,
+ * joining or booking a bundle is refused. Nothing is deleted: existing
+ * combined_packages and bundle_bookings rows stay, and a customer with a
+ * past bundle booking can still see it. BUNDLES_ENABLED=on restores it.
+ * Individual packages, quote-only pricing and quote requests are unaffected.
+ */
+export function bundlesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.BUNDLES_ENABLED === "on";
+}
+
+export const BUNDLES_DISABLED_ERROR = "Bundles aren't available on Evntly right now.";
+
 // Browser chrome / installed-app colours: the app's dark and light page
 // backgrounds (globals.css --background). The app icon itself is
 // public/icons/* and public/apple-touch-icon.png — the white wordmark on black.

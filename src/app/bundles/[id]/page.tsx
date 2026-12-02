@@ -4,7 +4,7 @@ import { Users } from "lucide-react";
 import { getBundleWithParticipants } from "@/lib/data/bundles";
 import { getCurrentUser } from "@/lib/data/user";
 import { BookBundleForm } from "@/components/book-bundle-form";
-import { BUNDLES_PUBLIC, SITE_URL } from "@/lib/config";
+import { BUNDLES_PUBLIC, SITE_URL, bundlesEnabled } from "@/lib/config";
 import { formatAudDollars } from "@/lib/payments/money";
 
 export async function generateMetadata({
@@ -12,6 +12,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
+  if (!bundlesEnabled()) return {};
   const { id } = await params;
   const { pkg, initiatingVendorApproved } = await getBundleWithParticipants(id);
   if (!pkg || pkg.status !== "active" || !initiatingVendorApproved) return {};
@@ -38,6 +39,7 @@ export default async function BundleDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  if (!bundlesEnabled()) notFound();
   const { id } = await params;
   const [{ pkg, participants, initiatingVendorApproved }, session] = await Promise.all([
     getBundleWithParticipants(id),

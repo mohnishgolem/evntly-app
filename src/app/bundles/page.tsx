@@ -1,19 +1,23 @@
 import type { Metadata } from "next";
-import { BUNDLES_PUBLIC } from "@/lib/config";
+import { BUNDLES_PUBLIC, bundlesEnabled } from "@/lib/config";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Layers } from "lucide-react";
 import { getActiveBundles } from "@/lib/data/bundles";
 import { formatAudDollars } from "@/lib/payments/money";
 
-export const metadata: Metadata = {
-  title: "Vendor bundles",
-  description:
-    "Browse discounted event vendor bundles — multiple vendors teamed up into one package.",
-  // Off the public navigation for launch (BUNDLES_PUBLIC); still reachable by link.
-  ...(BUNDLES_PUBLIC ? {} : { robots: { index: false, follow: false } }),
-};
+export function generateMetadata(): Metadata {
+  if (!bundlesEnabled()) return { robots: { index: false, follow: false } };
+  return {
+    title: "Vendor bundles",
+    description: "Browse discounted event vendor bundles — multiple vendors teamed up into one package.",
+    // Off the public navigation for launch (BUNDLES_PUBLIC); still reachable by link.
+    ...(BUNDLES_PUBLIC ? {} : { robots: { index: false, follow: false } }),
+  };
+}
 
 export default async function BundlesPage() {
+  if (!bundlesEnabled()) notFound();
   const bundles = await getActiveBundles();
 
   return (

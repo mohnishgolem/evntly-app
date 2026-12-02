@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, CalendarHeart, Clock, FileCheck2, HandCoins, Lock, MessageSquareText, QrCode, Search, ShieldCheck, Sparkles, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { ScenarioCalculator } from "@/components/vendor-journey/scenario-calcula
 import { VendorCta } from "@/components/vendor-journey/vendor-cta";
 import { getFoundingPlaces, getLiveVendorCount, getProofListings, type ProofListing } from "@/lib/data/founding";
 import { getCurrentUser } from "@/lib/data/user";
-import { hasPhoneTabBar, navRole } from "@/lib/nav";
+import { hasPhoneTabBar } from "@/lib/nav";
 import { categoryLabel, LAUNCH_CITY } from "@/lib/config";
 import { campaignFromParams, referralFromParams, sourceFromParams, withFoundingTags } from "@/lib/founding/sources";
 import { pageMetadata } from "@/lib/seo";
@@ -72,7 +73,7 @@ const MIN_LIVE_COUNT = 5;
 export default async function BecomeAVendorPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const [session, liveVendors, proof, places] = await Promise.all([getCurrentUser(), getLiveVendorCount(), getProofListings(), getFoundingPlaces()]);
-  const hasTabBar = hasPhoneTabBar(navRole(session?.profile?.role, !!session));
+  const hasTabBar = hasPhoneTabBar(await sessionNavRole(session));
   const expired = params.link === "expired";
   const tags = { source: sourceFromParams(params), referral: referralFromParams(params), campaign: campaignFromParams(params) };
   // The builder link keeps this visit's tags (?src=, ?utm_content=), so the
@@ -85,7 +86,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
       <SourceCookie source={tags.source} referral={tags.referral} campaign={tags.campaign} />
 
       {expired && (
-        <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl bg-secondary px-4 py-3 text-center text-[15px]">
+        <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl surface-raised px-4 py-3 text-center text-[15px]">
           That link has expired or was replaced. Start again below, or email hello@evntlyapp.com and we&apos;ll help.
         </p>
       )}
@@ -102,7 +103,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             quote requests. Free to list.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" className="h-13 px-7 text-[17px]" nativeButton={false} render={<VendorCta href={start} where="hero">Start your free listing <ArrowRight aria-hidden /></VendorCta>} />
+            <Button size="lg" className="h-13 px-7 text-[17px]" nativeButton={false} render={<VendorCta href={start} where="hero">Create my free listing <ArrowRight aria-hidden /></VendorCta>} />
             <Button size="lg" variant="raised" className="h-13 px-7 text-[17px]" nativeButton={false} render={<VendorCta href="#help" where="hero_help">Set it up with me</VendorCta>} />
           </div>
           <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
@@ -164,7 +165,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             For most event businesses one or two extra bookings a month makes a real difference. Try your own numbers. We
             won&apos;t pretend to know how many you&apos;ll get.
           </p>
-          <p className="mt-4 max-w-lg rounded-2xl bg-secondary p-4 text-[15px] leading-relaxed">
+          <p className="mt-4 max-w-lg rounded-2xl surface-raised p-4 text-[15px] leading-relaxed">
             <span className="font-semibold">Where Evntly is today:</span> we&apos;re new and listing Sydney vendors first, so customer
             enquiries are only just starting. We&apos;ll be straight with you about how it&apos;s going.
           </p>
@@ -192,7 +193,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             </li>
           ))}
         </ol>
-        <Button size="lg" className="mt-6 w-full sm:w-auto" nativeButton={false} render={<VendorCta href={start} where="how">Start your free listing</VendorCta>} />
+        <Button size="lg" className="mt-6 w-full sm:w-auto" nativeButton={false} render={<VendorCta href={start} where="how">Create my free listing</VendorCta>} />
       </section>
 
       {/* Pricing, eligibility, verification */}
@@ -269,7 +270,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             </details>
           ))}
         </div>
-        <p className="mt-8 rounded-card bg-secondary p-5 text-[15px] leading-relaxed">
+        <p className="mt-8 rounded-card surface-raised p-5 text-[15px] leading-relaxed">
           Evntly is a {LAUNCH_CITY} business run by Mohnish. Every listing is checked by a person, and you can reach us at{" "}
           <a href="mailto:hello@evntlyapp.com" className="font-medium underline underline-offset-2">
             hello@evntlyapp.com
@@ -290,7 +291,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
           hasTabBar ? "bottom-[calc(var(--tabbar-height)+var(--consent-h,0px))]" : "bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         )}
       >
-        <Button size="lg" className="w-full" nativeButton={false} render={<VendorCta href={start} where="sticky">Start your free listing</VendorCta>} />
+        <Button size="lg" className="w-full" nativeButton={false} render={<VendorCta href={start} where="sticky">Create my free listing</VendorCta>} />
       </div>
     </div>
   );

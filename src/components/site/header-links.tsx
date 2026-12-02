@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 
 // Marketplace links in the header from 1024px; below that they live in the
 // drawer. The active page gets weight + an underline, not just colour.
+// Start Planning is a button on the right (guests) and in the account
+// navigation (signed in), so it isn't repeated as a link here.
 export function HeaderLinks() {
   const pathname = usePathname();
   const current = activeHref(pathname, MARKETPLACE_NAV);
@@ -14,7 +16,7 @@ export function HeaderLinks() {
   return (
     <nav aria-label="Marketplace" className="hidden lg:block">
       <ul className="flex items-center gap-1 text-sm font-medium">
-        {MARKETPLACE_NAV.map((item) => {
+        {MARKETPLACE_NAV.filter((item) => item.href !== "/plan").map((item) => {
           const active = item.href === current;
           return (
             <li key={item.href}>

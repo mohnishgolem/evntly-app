@@ -60,9 +60,16 @@ export function hasPhoneTabBar(role: NavRole) {
   return role !== "admin";
 }
 
-export function navRole(role: string | null | undefined, signedIn: boolean): NavRole {
+/**
+ * Which navigation to show. `mode` is the business/planning switch
+ * (lib/account-mode.ts): a business account in planning mode gets the
+ * customer navigation. It only ever narrows a vendor to "customer"; it can
+ * never make anyone a vendor or an admin. Presentation only.
+ */
+export function navRole(role: string | null | undefined, signedIn: boolean, mode?: "planning" | "business" | null): NavRole {
   if (!signedIn) return "guest";
-  if (role === "admin" || role === "vendor") return role;
+  if (role === "admin") return "admin";
+  if (role === "vendor") return mode === "planning" ? "customer" : "vendor";
   return "customer";
 }
 
@@ -285,7 +292,8 @@ export const HELP_NAV_ITEM: NavItem = { href: "/help", label: "Help & Guides", i
 export function drawerSections(role: NavRole): NavSection[] {
   switch (role) {
     case "guest":
-      return [{ items: [...MARKETPLACE_NAV, HELP_NAV_ITEM] }];
+      // Start Planning is the drawer's main button for guests, so not a row too.
+      return [{ items: [...MARKETPLACE_NAV.filter((i) => i.href !== "/plan"), HELP_NAV_ITEM] }];
     case "customer":
       return [{ items: MARKETPLACE_NAV }, { title: "Account", items: [...CUSTOMER_ACCOUNT_NAV, HELP_NAV_ITEM] }];
     case "vendor":

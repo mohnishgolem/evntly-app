@@ -141,13 +141,13 @@ export default async function FinishListingPage() {
       )}
 
       {listing.status === "pending_review" && (
-        <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">
+        <p className="mb-6 flex gap-2.5 rounded-2xl surface-raised p-4 text-sm">
           <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           Submitted. Our team is reviewing your listing and we&apos;ll email you when it&apos;s live.
         </p>
       )}
       {listing.status === "approved" && (
-        <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">
+        <p className="mb-6 flex gap-2.5 rounded-2xl surface-raised p-4 text-sm">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
           {complete
             ? "Your listing is live and complete."
@@ -165,7 +165,7 @@ export default async function FinishListingPage() {
       {/* One offer, collapsed: opens in place (it used to appear here AND
           again below the Submit button). */}
       {!complete && isDraft && setupRequest?.status !== "open" && setupRequest?.status !== "ready" && (
-        <details id="done-for-you" className="mb-6 scroll-mt-24 rounded-2xl bg-secondary p-4 text-sm">
+        <details id="done-for-you" className="mb-6 scroll-mt-24 rounded-2xl surface-raised p-4 text-sm">
           <summary className="cursor-pointer font-medium">Short on time? We can add your photos and package for you</summary>
           <div className="mt-3">
             <SetupRequestForm providerId={listing.id} startOpen />
@@ -259,7 +259,7 @@ export default async function FinishListingPage() {
               todo={steps.filter((x) => !x.done && x.key !== "submit").map((x) => x.label.charAt(0).toLowerCase() + x.label.slice(1))}
             />
             {setupRequest?.status === "open" ? (
-              <p className="rounded-2xl bg-secondary p-4 text-sm">
+              <p className="rounded-2xl surface-raised p-4 text-sm">
                 We have your &quot;set it up for me&quot; request and will email you when your listing is ready to
                 check.
               </p>

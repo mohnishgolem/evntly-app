@@ -9,14 +9,16 @@ const buttonVariants = cva(
       variant: {
         // Coral with depth: a light-to-dark sheen over whatever background is set
         // (so colour overrides still work) and a soft coral shadow.
+        // 3D: stands on a darker coral ledge and sinks onto it when pressed.
+        // The fill covers the (transparent) border too, so no pale rim shows
+        // between the button and its ledge.
         default:
-          "bg-primary bg-[image:linear-gradient(180deg,rgba(255,255,255,0.16),rgba(0,0,0,0.06))] text-primary-foreground shadow-[var(--shadow-coral)] hover:bg-primary-hover active:shadow-none",
+          "bg-primary bg-clip-border bg-[image:linear-gradient(180deg,rgba(255,255,255,0.16),rgba(0,0,0,0.06))] text-primary-foreground shadow-[var(--shadow-coral-3d)] hover:bg-primary-hover active:not-aria-[haspopup]:translate-y-[3px] active:not-aria-[haspopup]:scale-100 active:shadow-[var(--shadow-coral-3d-pressed)]",
         // Neutral control raised off the surface (secondary actions on consumer pages).
-        raised: "btn-raised text-foreground",
-        outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+        raised: "btn-raised text-foreground active:not-aria-[haspopup]:scale-100",
+        // Outline and secondary are 3D too (raised on a neutral ledge).
+        outline: "btn-raised text-foreground hover:text-foreground active:not-aria-[haspopup]:scale-100 aria-expanded:surface-pressed",
+        secondary: "btn-raised text-secondary-foreground active:not-aria-[haspopup]:scale-100 aria-expanded:surface-pressed",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:

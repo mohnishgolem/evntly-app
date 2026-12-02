@@ -103,7 +103,7 @@ export function SetupRequestForm({ providerId, startOpen = false }: { providerId
 
   if (sent) {
     return (
-      <p role="status" className="rounded-2xl bg-secondary p-4 text-sm">
+      <p role="status" className="rounded-2xl surface-raised p-4 text-sm">
         Thanks! We&apos;ll set up your photos and packages and email you to check them. Nothing goes live until you
         submit it yourself.
       </p>

@@ -47,8 +47,8 @@ describe("drawer menus by role", () => {
     expect(tabs).toEqual(["/dashboard/quotes", "/dashboard/bookings"]);
   });
 
-  it("guests see only marketplace links and Help & Guides", () => {
-    expect(hrefs("guest")).toEqual(["/", "/explore", "/plan", "/help"]);
+  it("guests see only marketplace links and Help & Guides (Start planning is the drawer's button)", () => {
+    expect(hrefs("guest")).toEqual(["/", "/explore", "/help"]);
   });
 
   it("keeps Bundles out of every menu while BUNDLES_PUBLIC is off", () => {

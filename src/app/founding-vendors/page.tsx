@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import Link from "next/link";
 import { builderPath, singleVendorEntry } from "@/lib/vendor-journey/paths";
 import { Award, CalendarCheck, Camera, Check, FileText, MessageCircle, Search, Store, Users, type LucideIcon } from "lucide-react";
@@ -11,7 +12,7 @@ import { getFoundingPlaces, getLiveVendorCount, getProofListings, getSampleListi
 import { landingVariant } from "@/lib/founding/landing-variants";
 import { categoryLabel } from "@/lib/config";
 import { getCurrentUser } from "@/lib/data/user";
-import { hasPhoneTabBar, navRole } from "@/lib/nav";
+import { hasPhoneTabBar } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { campaignFromParams, CLAIM_PATH, referralFromParams, sourceFromParams, withAutoClaim } from "@/lib/founding/sources";
 import { LAUNCH_CITY } from "@/lib/config";
@@ -141,7 +142,7 @@ export default async function FoundingVendorsPage({
     variant?.proof ? getProofListings() : Promise.resolve([] as ProofListing[]),
   ]);
   const showProof = !!variant?.proof && proofListings.length >= MIN_PROOF_LISTINGS;
-  const role = navRole(session?.profile?.role, !!session);
+  const role = await sessionNavRole(session);
   const hasTabBar = hasPhoneTabBar(role);
   const full = places ? places.remaining <= 0 : false;
   const claimQuery = new URLSearchParams();
@@ -241,7 +242,7 @@ export default async function FoundingVendorsPage({
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_320px] lg:items-start">
           <ul className="grid gap-3 sm:grid-cols-2">
             {PERKS.map((p) => (
-              <li key={p.title} className="flex gap-4 rounded-2xl bg-secondary p-5">
+              <li key={p.title} className="flex gap-4 rounded-2xl surface-raised p-5">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-background text-primary shadow-sm">
                   <p.icon className="size-[22px]" strokeWidth={1.75} aria-hidden />
                 </span>
@@ -326,7 +327,9 @@ export default async function FoundingVendorsPage({
   );
 }
 
-const CLAIM_LABEL = "Claim my free listing";
+// General acquisition CTA: "Create". "Claim" is only for a listing we have
+// genuinely prepared for one business (the personal claim link).
+const CLAIM_LABEL = "Create my free listing";
 // The done-with-you route: vendors we'd already spoken to converted at ~15%
 // against ~1% for cold visitors, mostly by sending photos and letting us set
 // the listing up. Offered right beside Claim, not four screens down.
@@ -384,7 +387,7 @@ function BadgePreview({ sample }: { sample: SampleListing | null }) {
 // never heard of, so say plainly who runs it and how to reach them.
 function FounderNote() {
   return (
-    <section aria-label="Who runs Evntly" className="mx-auto mt-16 max-w-2xl rounded-2xl bg-secondary p-6 text-[15px] leading-relaxed">
+    <section aria-label="Who runs Evntly" className="mx-auto mt-16 max-w-2xl rounded-2xl surface-raised p-6 text-[15px] leading-relaxed">
       <p>
         Evntly is a {LAUNCH_CITY} business run by Mohnish. Every listing is checked by a person before it goes live, and
         you can reach us at{" "}
