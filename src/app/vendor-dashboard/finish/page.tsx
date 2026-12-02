@@ -10,7 +10,7 @@ import { CompletionChecklist, DescriptionCard, SetupRequestForm, SubmitForReview
 import { plainDescription } from "@/lib/vendor-journey/plain-description";
 import { Button } from "@/components/ui/button";
 import { OwnershipCodeCard } from "@/components/vendor-journey/ownership-card";
-import { claimOwnershipForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
+import { claimOwnershipForProvider, preparedDraftForProvider, trustedBusinessEmailFor } from "@/lib/vendor-journey/server";
 import { PORTFOLIO_COLUMNS } from "@/lib/public-columns";
 import { FINISH_PATH, completionSteps, descriptionMinFor, isListingComplete, isServiceLed, minPhotosFor, quoteProfileComplete, recommendedPhotosFor, quoteProfileEnabled } from "@/lib/listing-completion";
 import { QuoteProfileForm, type QuoteProfileValues } from "@/components/quote-profile-form";
@@ -61,6 +61,8 @@ export default async function FinishListingPage() {
     // Only this vendor's own listing id (from my_service_providers) is looked up.
     claimOwnershipForProvider(listing.id),
   ]);
+  // What our team prepared (ABN candidate, packages without prices), same own-listing id.
+  const prepared = await preparedDraftForProvider(listing.id);
 
   // Only while ownership is pending, and only when the database trusts the address.
   const businessEmail =
@@ -176,7 +178,7 @@ export default async function FinishListingPage() {
       <div className="space-y-6">
         <CompletionChecklist steps={isDraft ? steps : steps.filter((s) => s.key !== "submit")} />
 
-        {!hasAbn && <AbnCard providerId={listing.id} />}
+        {!hasAbn && <AbnCard providerId={listing.id} candidate={prepared?.abnCandidate ?? null} />}
 
         {isDraft && descriptionStep && !descriptionStep.done && (
           <section id="description" aria-labelledby="description-heading" className="space-y-3">
@@ -247,6 +249,7 @@ export default async function FinishListingPage() {
             listing={listing}
             packages={(packages ?? []) as VendorPackageRow[]}
             category={listing.service_type as string | null}
+            prepared={prepared?.preparedPackages ?? []}
           />
         </section>
 

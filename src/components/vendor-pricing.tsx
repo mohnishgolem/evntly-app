@@ -21,6 +21,7 @@ import {
 } from "@/lib/actions/vendor-pricing";
 import { cn } from "@/lib/utils";
 import { packageTemplatesFor, type PackageTemplate } from "@/lib/package-templates";
+import type { PreparedPackage } from "@/lib/vendor-journey/draft";
 
 export type VendorPackageRow = {
   id: string;
@@ -195,15 +196,19 @@ export function PackageList({
   listing,
   packages,
   category,
+  prepared = [],
 }: {
   listingId: string;
   listing: PricedListing;
   packages: VendorPackageRow[];
   /** The listing's category, for starter packages while it has none. */
   category?: string | null;
+  /** Packages our team prepared from their own words (never with a price): offered first. */
+  prepared?: PreparedPackage[];
 }) {
   const price = vendorPrice(listing);
-  const templates = packages.length === 0 ? packageTemplatesFor(category) : [];
+  const yours: PackageTemplate[] = prepared.map((p) => ({ label: p.name, name: p.name, description: p.description, includedHours: p.includedHours, inclusions: p.inclusions }));
+  const templates = packages.length === 0 ? (yours.length ? yours : packageTemplatesFor(category)) : [];
   return (
     <div className="space-y-3 surface-raised rounded-card p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -221,7 +226,9 @@ export function PackageList({
       </div>
       {templates.length > 0 && (
         <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">Or start from a typical package and set your own price:</p>
+          <p className="text-sm text-muted-foreground">
+            {yours.length ? "We've prepared these from your page. Open one, check it and add your price:" : "Or start from a typical package and set your own price:"}
+          </p>
           <div className="flex flex-wrap gap-2">
             {templates.map((t) => (
               <PackageEditor key={t.label} listingId={listingId} template={t} />

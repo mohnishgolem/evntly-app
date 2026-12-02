@@ -210,6 +210,12 @@ describe("engine", () => {
     expect(p.fetches).toBe(2);
     // Published on their own site, same domain: recorded for business-email verification.
     expect(p).toMatchObject({ businessEmail: "hello@lumen.example", businessEmailEvidenceUrl: "https://lumen.example/" });
+    // Phase 4a: the places their own pages name and the ABN their site prints,
+    // carried on the draft for the owner to confirm (never as their saved ABN).
+    expect(p.data.serviceAreas).toEqual(expect.arrayContaining(["Parramatta", "Penrith"]));
+    expect(p.data.serviceAreas!.every((a) => /^[A-Z]/.test(a))).toBe(true);
+    expect(p.data.abnCandidate).toEqual({ abn: "51824753556", entityName: "", foundAt: "https://lumen.example/" });
+    expect(p.data.preparedPackages).toBeUndefined(); // the engine never prepares packages ("Packages from $650" stays theirs)
   });
 
   it("skips outside Sydney and duplicates, caps the run and the spend", async () => {

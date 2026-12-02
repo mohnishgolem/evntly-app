@@ -301,6 +301,23 @@ export async function logDraftEvent(draftId: string, action: DraftEventAction, a
   if (error) console.error("[drafts] audit log failed:", error.message);
 }
 
+/**
+ * What our team prepared for a listing claimed from an assisted draft (ABN
+ * candidate, prepared packages), for the owner's finish page. Read with the
+ * service role, so callers must have checked the listing is the caller's own.
+ */
+export async function preparedDraftForProvider(providerId: string): Promise<ListingDraft | null> {
+  const db = draftsDb();
+  if (!db) return null;
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .select("data")
+    .eq("provider_id", providerId)
+    .eq("origin", "assisted")
+    .maybeSingle();
+  return data ? parseDraft((data as { data: unknown }).data) : null;
+}
+
 /** The ownership state of the assisted draft a listing was claimed from, if any. */
 export async function claimOwnershipForProvider(providerId: string) {
   const db = draftsDb();

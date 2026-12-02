@@ -9,11 +9,14 @@ import { Label } from "@/components/ui/label";
 import { isValidAbn } from "@/lib/abn";
 import { lookupAbn, saveListingAbn } from "@/lib/actions/claim-flow";
 import type { AbnDetails } from "@/lib/abn-lookup";
+import type { AbnCandidate } from "@/lib/vendor-journey/draft";
 
 // Finish page, for a listing saved from a claim before its ABN: the same
 // questions the save form used to ask, now one step on the checklist.
-export function AbnCard({ providerId }: { providerId: string }) {
-  const [abn, setAbn] = useState("");
+export function AbnCard({ providerId, candidate = null }: { providerId: string; candidate?: AbnCandidate | null }) {
+  // A candidate our team found (their own site or ABN Lookup) is filled in
+  // for them to check; it only becomes their ABN when THEY press Save.
+  const [abn, setAbn] = useState(candidate?.abn ?? "");
   const [gst, setGst] = useState(false);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +47,13 @@ export function AbnCard({ providerId }: { providerId: string }) {
         Your ABN
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">Every Evntly vendor needs one before their listing is reviewed. It&apos;s shown on your listing and invoices.</p>
+      {candidate && abn.replace(/\D/g, "") === candidate.abn && (
+        <p role="note" className="mt-3 rounded-xl bg-secondary p-3 text-sm">
+          We found this ABN{candidate.entityName ? <> registered to <span className="font-semibold">{candidate.entityName}</span></> : null}
+          {candidate.foundAt ? <> ({/^https?:\/\//.test(candidate.foundAt) ? "on your website" : candidate.foundAt})</> : null}. Check it&apos;s yours, then press
+          Save ABN. If it isn&apos;t, replace it with your own.
+        </p>
+      )}
       <form
         className="mt-4 space-y-4"
         onSubmit={(e) => {

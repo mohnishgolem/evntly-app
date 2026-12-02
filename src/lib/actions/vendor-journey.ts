@@ -20,7 +20,7 @@ import { assistListing } from "@/lib/vendor-journey/assist";
 import { isValidAbn } from "@/lib/abn";
 import { businessEmailVerifyEnabled, EMAIL_CODE_PATTERN, hashEmailCode, maskEmail, newEmailCode } from "@/lib/vendor-journey/business-email";
 import { normaliseCode, newOwnershipCode, OWNERSHIP_CODE_PATTERN } from "@/lib/vendor-journey/ownership";
-import { approvedPackages, instagramHandle, parseDraft, preparedQuoteProfile, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { approvedPackages, instagramHandle, parseDraft, preparedQuoteProfile, readyToSave, serviceAreasFor, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
   clearDraftCookie,
   draftExpiry,
@@ -307,7 +307,7 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
     user,
     {
       ...draft,
-      locationsServiced: draft.city ? [draft.city] : [],
+      locationsServiced: serviceAreasFor(draft),
       phone: parsed.data.phone,
       abn: parsed.data.abn,
       gstRegistered: parsed.data.gstRegistered,
