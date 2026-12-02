@@ -83,7 +83,7 @@ export default async function ProfilePage() {
   const initial = (label ?? "?").charAt(0).toUpperCase();
 
   return (
-    <div className={`mx-auto max-w-xl px-4 pt-8 sm:px-6 lg:px-8 ${switchTo && switchTo !== "list" ? "pb-28" : "pb-8"}`}>
+    <div className={`mx-auto max-w-xl px-4 pt-8 sm:px-6 lg:px-8 ${switchTo && switchTo !== "list" ? "pb-28 md:pb-8" : "pb-8"}`}>
       <h1 className="mb-6 text-[28px] font-bold tracking-tight">Profile</h1>
 
       <div className="mb-6 flex flex-col items-center rounded-2xl bg-secondary px-4 py-8 text-center">
@@ -111,7 +111,6 @@ export default async function ProfilePage() {
       </div>
 
       {switchTo === "list" && <ListBusinessCard />}
-      {switchTo && switchTo !== "list" && <ModeSwitchPill to={switchTo} />}
 
       {isAdmin && (
         <Link
@@ -158,6 +157,8 @@ export default async function ProfilePage() {
           <ChevronRight className="size-4 text-muted-foreground/60" />
         </button>
       </form>
+
+      {switchTo && switchTo !== "list" && <ModeSwitchPill to={switchTo} />}
     </div>
   );
 }

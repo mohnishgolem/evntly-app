@@ -6,15 +6,16 @@ import { LIST_BUSINESS_LABEL, listBusinessHref } from "@/lib/entry-points";
 
 /**
  * The planning ↔ business switch on the Profile pages: a floating pill,
- * centred and pinned just above the phone tab bar (bottom of the window on
- * wider screens), so it's in reach wherever the profile list is scrolled.
+ * centred and pinned just above the phone tab bar; on wider screens it sticks
+ * to the bottom of the profile column (centred on the column, not the window,
+ * which has a sidebar). Render it LAST in the page so sticking works.
  * Opening the target area selects the mode (lib/account-mode.ts);
  * presentation only. Pages that render it add bottom padding (pb-28).
  */
 export function ModeSwitchPill({ to }: { to: AccountMode }) {
   const target = SWITCH_TARGET[to];
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-height)+var(--consent-h,0px)+0.75rem)] z-30 flex justify-center px-4 md:bottom-8 print:hidden">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-height)+var(--consent-h,0px)+0.75rem)] z-30 flex justify-center px-4 md:sticky md:inset-x-auto md:bottom-8 md:mt-8 md:px-0 print:hidden">
       <Link
         href={target.href}
         className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-full bg-foreground px-6 text-[15px] font-semibold text-background shadow-lg shadow-black/20 outline-none transition-transform duration-200 ease-standard hover:scale-[1.02] focus-visible:ring-2 focus-visible:ring-ring active:scale-95"
