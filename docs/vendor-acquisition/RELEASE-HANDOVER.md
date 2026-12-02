@@ -185,3 +185,18 @@ psql "$PROD_DB_URL" -v ON_ERROR_STOP=1 -1 -f supabase/rollbacks/20261208090000_c
 ```
 
 What the rollback does: listings, photos and consents stay; pilot funnel rows move to `archive.*`; the old photo rule returns, so a 1-photo listing awaiting review needs more photos before it can be approved. Tested inside a transaction on local and staging (`tests/e2e/real-supabase/claim-rollback-impact.sh`).
+
+## 9. Decision 2 Dec 2026: one release PR (#111) replaces the stacked PRs
+
+Sai chose to ship everything as **one PR to `main`**: [#111](https://github.com/mohnishgolem/evntly-app/pull/111), `feat/claim-first-onboarding` → `main`. It contains #109, B1–B4, quote, discovery and claim-first. **Section 3's merge order no longer applies.** Sections 2, 4, 5 and 8 still do.
+
+1. Before:
+   - the real-phone checks pass;
+   - the staging auth script has run;
+   - #111 CI is green.
+2. Backup (§8.1). Apply the 7 migrations (§2), then migration 8 (§8.2). `release_readiness()` 9/9; `check-db-ready.mjs` OK.
+3. Mark #111 ready and merge it with every flag off (that deploys production). Then smoke (§8.3): 15/15, plus the manual checks.
+4. Flags in §4 order. Then `CLAIM_FIRST=pilot` (§8.4), separately approved.
+5. After it's live, close #109 and the other stacked PRs as superseded.
+
+Rollback: as in §5 and §8.5. Instant Rollback targets the production deployment from before the merge.
