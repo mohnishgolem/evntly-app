@@ -1,6 +1,6 @@
 import { getCurrentUser, getUnreadMessageCount } from "@/lib/data/user";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import { getVendorAttention } from "@/lib/data/vendor-attention";
-import { navRole } from "@/lib/nav";
 import { AppSidebar, SidebarFrame } from "@/components/site/app-sidebar";
 
 // Frame for signed-in account pages shared by roles (/dashboard, /profile,
@@ -10,7 +10,7 @@ import { AppSidebar, SidebarFrame } from "@/components/site/app-sidebar";
 // page still checks the session itself.
 export async function AccountFrame({ children }: { children: React.ReactNode }) {
   const session = await getCurrentUser();
-  const role = navRole(session?.profile?.role, !!session);
+  const role = await sessionNavRole(session);
 
   if (role === "customer") {
     return (

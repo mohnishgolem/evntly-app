@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export const THEME_CHANGE_EVENT = "evntly-theme-change";
 
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string } = {}) {
   const [theme, setTheme] = useState<"light" | "dark" | null>(null);
 
   useEffect(() => {
@@ -31,13 +32,14 @@ export function ThemeToggle() {
   // the real theme before paint, but React doesn't know which icon to show
   // until it reads the class client-side, so avoid a hydration mismatch.
   if (!theme) {
-    return <Button variant="ghost" size="icon-lg" aria-hidden className="invisible" />;
+    return <Button variant="ghost" size="icon-lg" aria-hidden className={cn("invisible", className)} />;
   }
 
   return (
     <Button
       variant="ghost"
       size="icon-lg"
+      className={className}
       aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
       onClick={toggle}
     >

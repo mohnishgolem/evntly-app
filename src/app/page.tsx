@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sessionNavRole } from "@/lib/data/account-mode";
 import { Suspense } from "react";
 import Image from "next/image";
 import { ArrowRight, CalendarCheck, CalendarHeart, FileText, MapPin, Search, Sparkles, Store } from "lucide-react";
@@ -11,7 +12,6 @@ import { CategoryRail } from "@/components/home/category-rail";
 import { getFeaturedVendors, launchCity } from "@/lib/data/vendors";
 import { getCurrentUser } from "@/lib/data/user";
 import { continuePlanning, recentlyViewedVendors } from "@/lib/data/customer-home";
-import { navRole } from "@/lib/nav";
 import { CategoryArt } from "@/components/category-art";
 import type { Metadata } from "next";
 import { FEATURED_CATEGORIES, LAUNCH_CITY, VENDOR_CATEGORIES, categoryPlural, isLaunchCategory } from "@/lib/config";
@@ -245,7 +245,7 @@ function SectionHeader({ id, eyebrow, title, href, linkLabel }: { id: string; ey
 // vendors they were looking at. Nothing renders for guests or new customers.
 async function ForYou() {
   const session = await getCurrentUser();
-  if (!session || navRole(session.profile?.role, true) !== "customer") return null;
+  if (!session || (await sessionNavRole(session)) !== "customer") return null;
   const [plans, recent] = await Promise.all([continuePlanning(session.user.id, 3), recentlyViewedVendors(session.user.id, 8)]);
   if (plans.length === 0 && recent.length === 0) return null;
   const savedVendorIds = session.profile?.saved_providers ?? [];

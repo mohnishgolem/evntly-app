@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { sessionNavRole } from "@/lib/data/account-mode";
+import { SWITCH_TARGET, canSwitchMode } from "@/lib/account-mode";
 import { Suspense } from "react";
 import { Menu, Store } from "lucide-react";
 import { getCurrentUser, getUnreadMessageCount } from "@/lib/data/user";
 import { Button } from "@/components/ui/button";
 import { NavDrawer } from "@/components/site/nav-drawer";
+import { ModeSync } from "@/components/site/mode-sync";
 import { HeaderLinks } from "@/components/site/header-links";
 import { Logo } from "@/components/site/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { navRole } from "@/lib/nav";
 import { getVendorAttention } from "@/lib/data/vendor-attention";
 import { MessagesButton, NotificationsBell } from "@/components/site/header-actions";
 import { getCustomerAttention } from "@/lib/data/customer-attention";
@@ -53,7 +55,9 @@ export function SiteHeader() {
 // permissions itself.
 async function HeaderActions() {
   const session = await getCurrentUser();
-  const role = navRole(session?.profile?.role, !!session);
+  const role = await sessionNavRole(session);
+  // Business accounts switch between planning and business (Airbnb-style).
+  const switchTo = canSwitchMode(session?.profile?.role) ? SWITCH_TARGET[role === "vendor" ? "planning" : "business"] : null;
 
   const [unread, attention] = await Promise.all([
     getUnreadMessageCount(),
@@ -61,8 +65,31 @@ async function HeaderActions() {
   ]);
 
   return (
-    <div className="flex items-center gap-1.5">
-      {(role === "customer" || role === "vendor") && <MessagesButton unread={unread} />}
+    <div className="flex items-center gap-1 sm:gap-1.5">
+      {switchTo && <ModeSync rendered={role === "vendor" ? "business" : "planning"} />}
+      {/* Customers: "List your business" in the top bar at every width (it
+          adds a business to the same account). Business accounts switch
+          between planning and business from their Profile page and the menu. */}
+      {role === "customer" && !switchTo && (
+        <Button
+          variant="outline"
+          className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
+          nativeButton={false}
+          render={
+            <VendorCta href={listBusinessHref("header")} where="header">
+              <Store className="hidden size-4 md:block" strokeWidth={1.9} aria-hidden />
+              {LIST_BUSINESS_LABEL}
+            </VendorCta>
+          }
+        />
+      )}
+      {/* Customers have Messages in the phone tab bar; vendors don't. */}
+      {role === "vendor" && <MessagesButton unread={unread} />}
+      {role === "customer" && (
+        <span className="hidden md:contents">
+          <MessagesButton unread={unread} />
+        </span>
+      )}
       {(role === "customer" || role === "vendor") && (
         <NotificationsBell
           notificationCount={attention?.notificationCount ?? 0}
@@ -95,9 +122,11 @@ async function HeaderActions() {
           </div>
         </>
       )}
-      <ThemeToggle />
+      {/* Signed in on a phone the top bar is full: the theme switch moves into the menu. */}
+      <ThemeToggle className={session ? "hidden md:inline-flex" : undefined} />
       <NavDrawer
         role={role}
+        switchTo={switchTo}
         name={session?.displayName}
         email={session?.user.email}
         unread={unread}

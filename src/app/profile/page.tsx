@@ -19,6 +19,9 @@ import {
   Lock,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/data/user";
+import { sessionNavRole } from "@/lib/data/account-mode";
+import { canSwitchMode } from "@/lib/account-mode";
+import { ListBusinessCard, ModeSwitchPill } from "@/components/site/mode-switch-card";
 import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/lib/actions/auth";
 
@@ -68,11 +71,19 @@ export default async function ProfilePage() {
   const pushPublicKey = await getVapidPublicKey();
   const savedCount = session.profile?.saved_providers?.length ?? 0;
   const isAdmin = session.profile?.role === "admin";
+  // Business accounts switch modes here; customers can add a business.
+  const switchTo = canSwitchMode(session.profile?.role)
+    ? (await sessionNavRole(session)) === "vendor"
+      ? "planning"
+      : "business"
+    : isAdmin
+      ? null
+      : "list";
   const label = session.displayName || email;
   const initial = (label ?? "?").charAt(0).toUpperCase();
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className={`mx-auto max-w-xl px-4 pt-8 sm:px-6 lg:px-8 ${switchTo && switchTo !== "list" ? "pb-28 md:pb-8" : "pb-8"}`}>
       <h1 className="mb-6 text-[28px] font-bold tracking-tight">Profile</h1>
 
       <div className="mb-6 flex flex-col items-center rounded-2xl bg-secondary px-4 py-8 text-center">
@@ -99,6 +110,8 @@ export default async function ProfilePage() {
         </Link>
       </div>
 
+      {switchTo === "list" && <ListBusinessCard />}
+
       {isAdmin && (
         <Link
           href="/admin"
@@ -124,12 +137,8 @@ export default async function ProfilePage() {
         <Row icon={Bell} label="Notification preferences" href="/dashboard/settings/notifications" />
         <Row icon={Heart} label="Saved vendors" href="/saved" />
         <Row icon={KeyRound} label="Security (two-factor)" href="/profile/security" />
-        <Row icon={Ban} label="Blocked people" href="/profile/blocked" />
-        {vendorListing ? (
-          <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />
-        ) : (
-          <Row icon={Store} label="List your business" href="/vendor-signup" last />
-        )}
+        <Row icon={Ban} label="Blocked people" href="/profile/blocked" last={!vendorListing} />
+        {vendorListing && <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />}
       </div>
 
       <div className="mb-6 overflow-hidden rounded-2xl bg-secondary">
@@ -148,6 +157,8 @@ export default async function ProfilePage() {
           <ChevronRight className="size-4 text-muted-foreground/60" />
         </button>
       </form>
+
+      {switchTo && switchTo !== "list" && <ModeSwitchPill to={switchTo} />}
     </div>
   );
 }

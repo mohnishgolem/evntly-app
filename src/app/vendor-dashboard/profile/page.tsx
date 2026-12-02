@@ -23,6 +23,7 @@ import { logout } from "@/lib/actions/auth";
 import { categoryLabel } from "@/lib/config";
 import { formatAbn } from "@/lib/abn";
 import { getPaymentsStatus } from "@/lib/payments/server";
+import { ModeSwitchPill } from "@/components/site/mode-switch-card";
 
 export const metadata: Metadata = {
   title: "Profile",
@@ -86,7 +87,7 @@ export default async function VendorProfilePage() {
   const name = session.displayName || session.user.email;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
+    <div className="mx-auto max-w-2xl px-4 pt-8 pb-28 md:pb-8">
       <h1 className="mb-6 text-2xl font-bold">Profile</h1>
 
       <div className="mb-8 flex items-center gap-4 surface-raised rounded-card p-5">
@@ -119,6 +120,7 @@ export default async function VendorProfilePage() {
           {primary?.abn && <p className="text-xs text-muted-foreground">ABN {formatAbn(primary.abn)}</p>}
         </div>
       </div>
+
 
       <Group
         title="Business"
@@ -167,6 +169,9 @@ export default async function VendorProfilePage() {
           <LogOut className="size-4" aria-hidden /> Log out
         </button>
       </form>
+
+      {/* One account: plan personal events without a second sign-up. */}
+      <ModeSwitchPill to="planning" />
     </div>
   );
 }

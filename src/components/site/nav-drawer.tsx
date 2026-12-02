@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowRight, LogOut, Menu, Store, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, LogOut, Menu, Store, X } from "lucide-react";
 import { logout } from "@/lib/actions/auth";
 import { Logo } from "@/components/site/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { NavList } from "@/components/site/nav-list";
 import { drawerSections, type NavRole } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -43,11 +44,14 @@ const ROLE_LABEL: Record<NavRole, string | null> = {
 // focus trap, Escape-to-close, scroll lock and focus return to the trigger.
 export function NavDrawer({
   role,
+  switchTo = null,
   name,
   email,
   unread = 0,
 }: {
   role: NavRole;
+  /** Business accounts: the other mode's link (planning ↔ business). */
+  switchTo?: { href: string; label: string } | null;
   name?: string | null;
   email?: string | null;
   unread?: number;
@@ -121,6 +125,9 @@ export function NavDrawer({
             <Link href="/" onClick={close} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Logo className="text-[28px]" />
             </Link>
+            <span className="ml-auto md:hidden">
+              <ThemeToggle className="text-drawer-foreground hover:bg-white/10 hover:text-drawer-foreground" />
+            </span>
             <Dialog.Close
               aria-label="Close menu"
               className="inline-flex size-11 items-center justify-center rounded-full bg-white/10 text-drawer-foreground outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring"
@@ -140,9 +147,44 @@ export function NavDrawer({
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-semibold">{label}</p>
                 <p className="truncate text-[13px] text-drawer-muted">
-                  {ROLE_LABEL[role] ? `${ROLE_LABEL[role]} account` : email}
+                  {switchTo ? (role === "vendor" ? "Business mode" : "Planning mode") : ROLE_LABEL[role] ? `${ROLE_LABEL[role]} account` : email}
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* Event businesses: one clearly separate way in, at the top.
+              Customers add a business to the same account (no second
+              sign-up); business accounts get the switch instead. */}
+          {(role === "guest" || role === "customer") && !switchTo && (
+            <div className="px-3 pt-2">
+              <VendorCta
+                href={listBusinessHref("nav_drawer")}
+                where="nav_drawer"
+                className="flex min-h-12 items-center gap-3.5 rounded-xl bg-white/10 px-3 py-2 text-[17px] text-drawer-foreground outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Store className="size-5 shrink-0 text-drawer-muted" strokeWidth={1.75} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{LIST_BUSINESS_LABEL}</span>
+                  <span className="block text-[13px] text-drawer-muted">
+                    {role === "guest" ? "Free to list. No account needed to start." : "Free, on this same account."}
+                  </span>
+                </span>
+                <ArrowRight className="size-4 shrink-0 text-drawer-muted" aria-hidden />
+              </VendorCta>
+            </div>
+          )}
+
+          {switchTo && (
+            <div className="px-3 pt-2">
+              <Link
+                href={switchTo.href}
+                onClick={close}
+                className="flex h-12 items-center gap-3.5 rounded-xl bg-white/10 px-3 text-[17px] font-semibold text-drawer-foreground outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeftRight className="size-5 text-drawer-muted" strokeWidth={1.75} aria-hidden />
+                {switchTo.label}
+              </Link>
             </div>
           )}
 
@@ -163,26 +205,6 @@ export function NavDrawer({
                 />
               </div>
             ))}
-            {/* Event businesses: one clearly separate way in. Customers can
-                add a business to the same account (no second sign-up);
-                vendors already have their business section above. */}
-            {(role === "guest" || role === "customer") && (
-              <div className="mt-4 border-t border-drawer-border pt-4">
-                <p className="px-3 pb-1.5 text-xs font-semibold tracking-wide text-drawer-muted uppercase">For event businesses</p>
-                <VendorCta
-                  href={listBusinessHref("nav_drawer")}
-                  where="nav_drawer"
-                  className="flex min-h-12 items-center gap-3.5 rounded-xl px-3 py-2 text-[17px] text-drawer-foreground outline-none transition-colors hover:bg-drawer-hover focus-visible:bg-drawer-hover"
-                >
-                  <Store className="size-5 shrink-0 text-drawer-muted" strokeWidth={1.75} aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{LIST_BUSINESS_LABEL}</span>
-                    <span className="block text-[13px] text-drawer-muted">Free to list. No account needed to start.</span>
-                  </span>
-                  <ArrowRight className="size-4 shrink-0 text-drawer-muted" aria-hidden />
-                </VendorCta>
-              </div>
-            )}
           </nav>
 
           <div className="border-t border-drawer-border px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
