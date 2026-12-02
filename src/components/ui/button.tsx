@@ -10,8 +10,10 @@ const buttonVariants = cva(
         // Coral with depth: a light-to-dark sheen over whatever background is set
         // (so colour overrides still work) and a soft coral shadow.
         // 3D: stands on a darker coral ledge and sinks onto it when pressed.
+        // The fill covers the (transparent) border too, so no pale rim shows
+        // between the button and its ledge.
         default:
-          "bg-primary bg-[image:linear-gradient(180deg,rgba(255,255,255,0.16),rgba(0,0,0,0.06))] text-primary-foreground shadow-[var(--shadow-coral-3d)] hover:bg-primary-hover active:not-aria-[haspopup]:translate-y-[3px] active:not-aria-[haspopup]:scale-100 active:shadow-[var(--shadow-coral-3d-pressed)]",
+          "bg-primary bg-clip-border bg-[image:linear-gradient(180deg,rgba(255,255,255,0.16),rgba(0,0,0,0.06))] text-primary-foreground shadow-[var(--shadow-coral-3d)] hover:bg-primary-hover active:not-aria-[haspopup]:translate-y-[3px] active:not-aria-[haspopup]:scale-100 active:shadow-[var(--shadow-coral-3d-pressed)]",
         // Neutral control raised off the surface (secondary actions on consumer pages).
         raised: "btn-raised text-foreground active:not-aria-[haspopup]:scale-100",
         // Outline and secondary are 3D too (raised on a neutral ledge).
