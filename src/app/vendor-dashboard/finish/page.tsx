@@ -127,7 +127,7 @@ export default async function FinishListingPage() {
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
-          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${isServiceLed(category) ? "a photo of you at work" : "a photo of your work"}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
+          ? `${listing.name} is saved. ${hasAbn ? "Add " : prepared?.abnCandidate ? "Confirm your ABN, then add " : "Add your ABN, "}${isServiceLed(category) ? "a photo of you at work" : "a photo of your work"}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 
