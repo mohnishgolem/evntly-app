@@ -1,5 +1,5 @@
 import { parseCsv } from "@/lib/founding/csv";
-import { FOUNDING_GOAL } from "@/lib/founding/sources";
+import { LIVE_VENDOR_GOAL } from "@/lib/founding/sources";
 
 // The vendor acquisition pipeline: prospects found by research move through
 // the first six stages by hand (database-enforced, see the
@@ -205,7 +205,8 @@ export function prospectStage(p: ProspectRecord, app: ApplicationFacts | undefin
   return p.stage;
 }
 
-export function acquisitionMetrics(prospects: ProspectRecord[], applications: ApplicationFacts[], now = new Date()) {
+/** liveVendors: approved, non-sample listings (defaults to approved founding applications). */
+export function acquisitionMetrics(prospects: ProspectRecord[], applications: ApplicationFacts[], now = new Date(), liveVendors?: number) {
   const appByEmail = new Map(applications.filter((a) => a.email).map((a) => [a.email.toLowerCase(), a]));
   const enriched = prospects.map((p) => {
     const app = p.email ? appByEmail.get(p.email.toLowerCase()) : undefined;
@@ -226,7 +227,8 @@ export function acquisitionMetrics(prospects: ProspectRecord[], applications: Ap
   const fourWeeksAgo = now.getTime() - 28 * 86_400_000;
   const recentApprovals = applications.filter((a) => isApproved(a) && a.decidedAt && new Date(a.decidedAt).getTime() >= fourWeeksAgo).length;
   const perWeek = Math.round((recentApprovals / 4) * 10) / 10;
-  const remaining = Math.max(0, FOUNDING_GOAL - approvedTotal);
+  const liveTotal = liveVendors ?? approvedTotal;
+  const remaining = Math.max(0, LIVE_VENDOR_GOAL - liveTotal);
   const contacted = enriched.filter((p) => p.contacted_at).length;
   const responded = enriched.filter((p) => p.replied_at).length;
 
@@ -255,8 +257,9 @@ export function acquisitionMetrics(prospects: ProspectRecord[], applications: Ap
       active: applications.filter(isActive).length,
       prospectConversion: contacted ? Math.round((enriched.filter((p) => p.contacted_at && ["registered", "profile_completed", "listing_approved", "active"].includes(p.pipelineStage)).length / contacted) * 1000) / 10 : null,
       responseRate: contacted ? Math.round((responded / contacted) * 1000) / 10 : null,
-      goal: FOUNDING_GOAL,
-      goalPercent: Math.min(100, Math.round((approvedTotal / FOUNDING_GOAL) * 1000) / 10),
+      liveVendors: liveTotal,
+      goal: LIVE_VENDOR_GOAL,
+      goalPercent: Math.min(100, Math.round((liveTotal / LIVE_VENDOR_GOAL) * 1000) / 10),
       phase1: Math.min(approvedTotal, 20),
     },
     followUpsDue,

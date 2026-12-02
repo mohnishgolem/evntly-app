@@ -28,7 +28,7 @@ export function buildDailyReport(beta: Pick<BetaAdminData, "stats" | "rows">, ac
   ].filter((a): a is string => !!a);
 
   const lines = [
-    `Approved vendors: ${stats.approved} of ${stats.goal} (${Math.min(stats.approved, 20)} of 20 for Phase 1).`,
+    `Live vendors: ${stats.liveVendors} of ${stats.goal}. Founding Vendors approved: ${stats.approved}.`,
     `Last 24 hours: ${submitted24h} application${submitted24h === 1 ? "" : "s"} submitted, ${approved24h} approved.`,
     `Pipeline: ${kpis.verifiedProspects} verified prospects, ${kpis.contacted} contacted, ${kpis.responses} replied, ${kpis.interested} interested; ${kpis.registered} registered, ${kpis.profilesCompleted} profiles complete, ${kpis.active} active.`,
     `Incomplete profiles: ${stats.incompleteProfiles}.`,
@@ -45,7 +45,7 @@ export function buildDailyReport(beta: Pick<BetaAdminData, "stats" | "rows">, ac
 
   const date = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", weekday: "short", day: "numeric", month: "short" }).format(now);
   return {
-    subject: `Evntly vendors ${date}: ${stats.approved}/${stats.goal} approved${actions.length ? `, ${actions.length} to action` : ""}`,
+    subject: `Evntly vendors ${date}: ${stats.liveVendors}/${stats.goal} live${actions.length ? `, ${actions.length} to action` : ""}`,
     heading: `Vendor acquisition, ${date}`,
     lines,
   };

@@ -66,19 +66,19 @@ export function BetaVendorsView({
       <section aria-labelledby="goal" className="mb-4 rounded-2xl border border-border p-4">
         <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="goal" className="text-sm font-semibold">
-            Progress to {stats.goal} approved Founding Vendors
+            Progress to {stats.goal} live vendors
           </h2>
           <span className="text-sm tabular-nums text-muted-foreground">
-            {stats.approved} / {stats.goal} · {conversion.goalPercent}%
+            {stats.liveVendors} / {stats.goal} · {conversion.goalPercent}%
           </span>
         </div>
         <div
           className="h-2.5 overflow-hidden rounded-full bg-muted"
           role="progressbar"
-          aria-label="Approved Founding Vendors toward the goal"
+          aria-label="Live vendors toward the goal"
           aria-valuemin={0}
           aria-valuemax={stats.goal}
-          aria-valuenow={stats.approved}
+          aria-valuenow={stats.liveVendors}
         >
           <div className="h-full rounded-full bg-primary" style={{ width: `${conversion.goalPercent}%` }} />
         </div>
@@ -242,13 +242,12 @@ function VerifiedFunnelCard({ verified }: { verified: AcquisitionData["verified"
       </p>
     );
   }
-  const goal = verified.target;
   return (
     <div className="mb-6 grid gap-3 rounded-2xl border border-border p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-medium">Verified vendors (test accounts excluded)</h3>
         <span className="text-xs text-muted-foreground">
-          {verified.testExcluded} test/internal account{verified.testExcluded === 1 ? "" : "s"} left out · 200 by 30 Nov needs {goal.perDay}/day for {goal.daysLeft} days
+          {verified.testExcluded} test/internal account{verified.testExcluded === 1 ? "" : "s"} left out
         </span>
       </div>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -314,9 +313,9 @@ function AcquisitionOverview({ acquisition }: { acquisition: AcquisitionData }) 
             value={kpis.prospectConversion === null ? "—" : `${kpis.prospectConversion}%`}
             sub="of contacted prospects"
           />
-          <Stat label="Phase 1" value={`${kpis.phase1} / 20`} sub="approved beta vendors" />
+          <Stat label="Live vendors" value={`${kpis.liveVendors} / ${kpis.goal}`} sub="approved listings, samples excluded" />
           <Stat
-            label="Forecast to 200"
+            label={`Forecast to ${kpis.goal} live`}
             value={forecast.weeksToGoal === null ? "—" : `~${forecast.weeksToGoal} wks`}
             sub={`${forecast.perWeek}/week approved (last 4 weeks). An estimate, not a promise`}
           />

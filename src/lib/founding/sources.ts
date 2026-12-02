@@ -21,8 +21,14 @@ export type FoundingSource = (typeof FOUNDING_SOURCES)[number]["value"];
 
 export const FOUNDING_CAMPAIGN = "founding_vendors";
 
-/** Recruitment goal shown on the admin dashboard (approved Founding Vendors). */
+/** Founding Vendor places (badge + search perks). A programme size, not a target. */
 export const FOUNDING_GOAL = 200;
+/**
+ * The goal the admin dashboard and daily report track since 1 Dec 2026:
+ * genuine live vendors (approved, non-sample listings), 3–5 per category.
+ * Replaced the 200-sign-up target.
+ */
+export const LIVE_VENDOR_GOAL = 50;
 export const FOUNDING_PATH = "/founding-vendors";
 export const CLAIM_PATH = "/founding-vendors/claim";
 

@@ -106,7 +106,11 @@ describe("pipeline stages", () => {
     expect(m.followUpsDue).toHaveLength(1);
     expect(m.kpis).toMatchObject({ awaitingApproval: 1, outreachReady: 1, contacted: 5, responses: 2, doNotContact: 1, approved: 2, active: 1, phase1: 2 });
     expect(m.kpis.prospectConversion).toBe(20);
-    expect(m.forecast).toEqual({ approvalsLast28Days: 2, perWeek: 0.5, remaining: 198, weeksToGoal: 396 });
+    expect(m.forecast).toEqual({ approvalsLast28Days: 2, perWeek: 0.5, remaining: 48, weeksToGoal: 96 });
+    expect(m.kpis).toMatchObject({ liveVendors: 2, goal: 50 });
+    // Live vendors include listings without a founding application.
+    expect(acquisitionMetrics(prospects, applications, NOW, 19).kpis).toMatchObject({ liveVendors: 19, goalPercent: 38 });
+    expect(acquisitionMetrics(prospects, applications, NOW, 19).forecast.remaining).toBe(31);
   });
 
   it("has no forecast without recent approvals", () => {
@@ -116,7 +120,7 @@ describe("pipeline stages", () => {
 
 describe("daily report", () => {
   const stats = {
-    approved: 3, goal: 200, incompleteProfiles: 2, delivered: 11, bounced: 0, complained: 0, unsubscribed: 1,
+    approved: 3, liveVendors: 5, goal: 50, incompleteProfiles: 2, delivered: 11, bounced: 0, complained: 0, unsubscribed: 1,
     remindersDue: 2, eligibleToInvite: 7, newFeedback: 0,
   };
   const rows = [
@@ -128,7 +132,8 @@ describe("daily report", () => {
   it("summarises progress and what's waiting, with counts only", () => {
     const r = buildDailyReport({ stats, rows } as never, acq, NOW);
     const text = [r.subject, r.heading, ...r.lines].join("\n");
-    expect(r.subject).toMatch(/3\/200 approved, 4 to action/);
+    expect(r.subject).toMatch(/5\/50 live, 4 to action/);
+    expect(text).toContain("Live vendors: 5 of 50. Founding Vendors approved: 3.");
     expect(text).toContain("1 application waiting for review");
     expect(text).toContain("1 prospect waiting for outreach approval");
     expect(text).toContain("2 waitlist reminders due");
@@ -201,8 +206,8 @@ describe("acquisition report cron route", () => {
     const emails = calls.filter((c) => c.url.startsWith("https://api.resend.com/emails"));
     expect(emails).toHaveLength(1);
     expect(emails[0].body).toMatchObject({ to: "admin@evntlyapp.com" });
-    expect((emails[0].body as { subject: string }).subject).toMatch(/0\/200 approved/);
+    expect((emails[0].body as { subject: string }).subject).toMatch(/0\/50 live/);
     // Read-only against the database: no inserts, updates or RPC writes.
-    expect(calls.filter((c) => c.url.includes("supabase.co") && c.method !== "GET" && !c.url.includes("/rpc/founding_vendor_places"))).toEqual([]);
+    expect(calls.filter((c) => c.url.includes("supabase.co") && c.method !== "GET" && c.method !== "HEAD" && !c.url.includes("/rpc/founding_vendor_places"))).toEqual([]);
   });
 });
