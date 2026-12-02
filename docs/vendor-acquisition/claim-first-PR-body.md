@@ -18,6 +18,7 @@ It supersedes #109 and the other stacked PRs, which can be closed once this merg
 | Quote profile | Quote-priced listings without a package; price visibility; category description minimums |
 | Discovery (C) | Research previews, recovery queue, workspace |
 | **Claim-first** | One consent tick (existing wording); emailed code = account + ownership; 1 photo to submit (3+ recommended); 14-day invitations with secure reissue; focused journey (no app navigation); pilot mode; separate KPIs and pilot scorecard |
+| **Friction fixes (2 Dec)** | Custom-quote drafts carry the quote details we prepared (no price ever), so quote vendors submit without a package; claim page "I use a different email" (staff-confirmed request, never a change from the link); admin "Correct owner email" (admin + MFA, re-runs the database checks); daily conversion report SQL |
 
 ### Flags (all off at merge; switch on in `RELEASE-HANDOVER.md` order)
 `CLAIM_FUNNEL_EVENTS`, `NEXT_PUBLIC_VISITOR_COOKIE`, `LISTING_QUOTE_PROFILE`, `PASSWORDLESS_VENDOR_SIGNIN`, `SINGLE_VENDOR_ENTRY`, `CLAIM_THREE_SCREENS`, `CLAIM_SAVE_BEFORE_ABN`, `CLAIM_BUSINESS_EMAIL_VERIFY`, then `CLAIM_FIRST=pilot` (separate approval), and `ABR_GUID` (optional).
@@ -68,13 +69,14 @@ It supersedes #109 and the other stacked PRs, which can be closed once this merg
 ### Tests (2 Dec, hosted staging + local)
 | Suite | Result |
 |---|---|
-| Claim-first, pilot mode, 4 phone profiles (incl. forwarded-link decline, no nav on sign-in page) | 68/68 |
+| Claim-first, pilot mode, 4 phone profiles (incl. forwarded-link decline, no nav on sign-in page), build `evntly-go1yxi5qz` (2 Dec, with friction fixes) | 66/66 (flag-off-later scenarios not in this run; 68/68 on the previous build) |
+| Friction fixes on hosted staging (prepared quote details, different-email request) | 13/13 |
 | Current flow, flag off | 74/74 |
 | iPhone Safari (iOS Simulator), real photo picker, full claim → submit | pass |
 | Simultaneous saves (DB) | 1 listing from 8 (local) / 15 (staging) |
 | Rollback impact (transaction) | 7/7 |
 | Reporting fixtures (KPIs, pilot scorecard) | 30/30 |
-| Unit | 1,236 |
+| Unit | 1,247 |
 | Production smoke (read-only, today's production) | 14/15 (the vendor sign-in page ships with this release) |
 
 Security this round:
