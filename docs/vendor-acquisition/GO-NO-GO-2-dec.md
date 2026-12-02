@@ -33,3 +33,19 @@ Nothing here bypasses a gate:
 - **Exact submission time:** the database has no `submitted_at`. Time-to-submit is approximate (an upper bound) until one is added. It needs a small migration; it's not in this release.
 - **Admin "Correct owner email":** unit-tested only. It needs an admin + MFA session, so check it once in Admin after the merge.
 - **Admin CSV import:** the Import button asks for confirmation in a browser dialog. That keeps a human in the loop (by design), so the import stays a one-click task for you.
+
+## Update, 2 Dec ~16:00: every check that doesn't need Sai
+
+| Check | Result |
+|---|---|
+| CI on PR #111 (`0d29e1d`, after merging main #112–#117) | **All green**: test-and-build, sast, secret-scan, dependency-audit, Vercel |
+| Hosted claim-first suite on the merged build | **66/66** (one earlier 64/65 run: a timing flake on iPhone Safari's description save; passed on re-run) |
+| Friction fixes on the merged build | **13/13** |
+| Production schema fingerprint vs the migration rehearsal | **All 12 kinds identical**, so the rehearsal still holds |
+| Production migrations | None of the release's 8 applied (last: `vendor_draft_pending_owner`): expected before Day 0 |
+| Production smoke (read-only), `off` | **14/15**: only `/become-a-vendor/sign-in` (404), which ships with #111 |
+| Real iOS Safari (simulator) with a real emailed code | **Blocked on staging, not code:** staging's Supabase project hit `over_email_send_rate_limit` (the test runs sent several codes this afternoon). Production has had **no** email rate-limit errors in 30 days. Retrying after the hourly window resets. |
+| Staging auth script | Needs Sai's personal Supabase token. Staging-only email-button fix, **not a production gate**. |
+| Instagram / Messenger in-app browsers on a real phone | Needs Sai's phone. Emulated profiles pass 66/66. |
+
+**One thing to check before the pilot** (Supabase → Authentication → Rate limits on production): "Emails sent per hour" must comfortably exceed the expected claims per hour (≥ 30 with custom SMTP). Staging's low limit is what blocked today's simulator run.
