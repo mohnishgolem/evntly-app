@@ -232,6 +232,89 @@ export async function adminRevokeDraft(id: string): Promise<AdminDraftState> {
   return { success: true };
 }
 
+const correctEmailSchema = z.object({
+  id: z.uuid(),
+  email: z.email("That email doesn't look right.").max(254),
+  note: z
+    .string()
+    .trim()
+    .min(10, "Say where the owner confirmed the new email (e.g. 'Messenger, 3 Dec: use jess@studio.com.au').")
+    .max(500),
+});
+
+/**
+ * The owner uses a different email from the one on their invitation (they
+ * asked from the claim page, or told us in the chat). Never changed in place
+ * (the draft guard forbids it, and the link may have been forwarded): the old
+ * link is cancelled and the same prepared draft is prepared again for the new
+ * address the OWNER confirmed in our chat, through prepare_assisted_draft, so
+ * the duplicate, do-not-contact and ownership rules all run again. The new
+ * link is shown once; the admin sends it in the original chat.
+ */
+export async function adminCorrectOwnerEmail(input: { id: string; email: string; note: string }): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  const parsed = correctEmailSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data: row } = await db.from("vendor_listing_drafts").select("*").eq("id", parsed.data.id).maybeSingle();
+  const old = row as {
+    id: string;
+    origin: string;
+    data: unknown;
+    email: string | null;
+    prospect_id?: string | null;
+    campaign?: string | null;
+    permission_note: string | null;
+    permission_at: string | null;
+    claimed_at: string | null;
+    revoked_at: string | null;
+  } | null;
+  if (!old || old.origin !== "assisted") return { error: "Draft not found." };
+  if (old.claimed_at) return { error: "This draft has been claimed, so the owner manages their account email now." };
+  if (old.revoked_at) return { error: "This draft is cancelled. Prepare a new one with the form." };
+  const email = parsed.data.email.trim().toLowerCase();
+  if ((old.email ?? "").toLowerCase() === email) return { error: "That's already the email on this draft." };
+
+  // 1. Cancel the old link (only while still open: a claim in between wins).
+  const { data: revoked } = await db
+    .from("vendor_listing_drafts")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", old.id)
+    .is("claimed_at", null)
+    .is("revoked_at", null)
+    .select("id");
+  if (!revoked?.length) return { error: "This draft changed just now (claimed or cancelled). Refresh and check it." };
+  await logDraftEvent(old.id, "link_revoked", session.user.id, "owner email corrected; replaced by a new draft");
+
+  // 2. The same draft, prepared again for the confirmed address.
+  const { token, hash } = newDraftToken();
+  const day = new Date().toISOString().slice(0, 10);
+  const { data: newId, error } = await db.rpc("prepare_assisted_draft", {
+    p_token_hash: hash,
+    p_data: parseDraft(old.data),
+    p_email: email,
+    p_email_source: "owner_provided",
+    p_prospect_id: old.prospect_id ?? null,
+    p_created_by: session.user.id,
+    p_permission_note: `${old.permission_note ?? ""} | Email corrected ${day}: ${parsed.data.note}`.slice(0, 1000),
+    p_permission_at: old.permission_at ?? new Date().toISOString(),
+    p_expires_at: inviteExpiry(),
+  });
+  if (error || typeof newId !== "string") {
+    console.error("[admin-drafts] correct email failed:", error?.message);
+    revalidatePath(PATH);
+    return {
+      error: `The old link is cancelled, but the new draft couldn't be prepared${error?.code === "P0001" ? `: ${error.message}` : ""}. Prepare it again with the form below.`,
+    };
+  }
+  if (old.campaign) await db.from("vendor_listing_drafts").update({ campaign: old.campaign }).eq("id", newId);
+  await logDraftEvent(newId, "edited", session.user.id, `owner email corrected (replaces draft ${old.id})`);
+  revalidatePath(PATH);
+  return { success: true, link: linkFor(token) };
+}
+
 const verifySchema = z.object({
   id: z.uuid(),
   channel: z

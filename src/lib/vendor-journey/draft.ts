@@ -36,6 +36,15 @@ export type ListingDraft = PricingDraft & {
   instagram: string;
   website: string;
   packages: DraftPackage[];
+  /**
+   * Quote-priced businesses (pricingModel "quote"): what they offer and what
+   * they need to know to quote, prepared by our team from the owner's own
+   * words or public pages. Copied to the listing's quote profile when it's
+   * saved (LISTING_QUOTE_PROFILE), so they can submit without a priced
+   * package. Never contains a price.
+   */
+  quoteServices?: string[];
+  quoteNeeds?: string;
 };
 
 export const EMPTY_DRAFT: ListingDraft = {
@@ -107,7 +116,31 @@ export const listingDraftSchema = z.object({
         .map((r) => r.data as DraftPackage)
         .slice(0, MAX_PACKAGES)
     ),
+  quoteServices: z
+    .array(z.string())
+    .optional()
+    .catch(undefined)
+    .transform((v) =>
+      v === undefined
+        ? undefined
+        : [...new Set(v.map((s) => s.trim().slice(0, 60)).filter((s) => s.length >= 2))].slice(0, MAX_QUOTE_SERVICES)
+    ),
+  quoteNeeds: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .transform((v) => (v === undefined ? undefined : v.trim().slice(0, 300))),
 });
+
+/** Same limits as save_quote_profile (20261206090000): 12 services, 2–60 characters each. */
+export const MAX_QUOTE_SERVICES = 12;
+/** Quote details we prepared, ready to copy to the listing's quote profile. */
+export function preparedQuoteProfile(d: ListingDraft): { services: string[]; needs: string } | null {
+  if (d.pricingModel !== "quote") return null;
+  const services = d.quoteServices ?? [];
+  const needs = (d.quoteNeeds ?? "").trim();
+  return services.length || needs ? { services, needs } : null;
+}
 
 export function parseDraft(value: unknown): ListingDraft {
   const parsed = listingDraftSchema.safeParse(value ?? {});

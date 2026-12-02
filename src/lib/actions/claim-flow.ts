@@ -145,8 +145,13 @@ export async function startClaim(token: string, _prev: StartClaimState, formData
   redirect("/become-a-vendor/sign-in?claim=1");
 }
 
-export type DeclineState = { done?: "declined" | "reported"; error?: string } | null;
-const DECLINE_REASONS = { not_mine: "Not my business", not_interested: "Not interested", wrong_details: "Details are wrong" } as const;
+export type DeclineState = { done?: "declined" | "reported" | "email"; error?: string } | null;
+const DECLINE_REASONS = {
+  not_mine: "Not my business",
+  not_interested: "Not interested",
+  wrong_details: "Details are wrong",
+  wrong_email: "Wants to use a different email",
+} as const;
 
 /**
  * "Not my business / Not interested / Something's wrong", in the page (a
@@ -163,10 +168,27 @@ const DECLINE_REASONS = { not_mine: "Not my business", not_interested: "Not inte
 export async function declineClaim(token: string, _prev: DeclineState, formData: FormData): Promise<DeclineState> {
   const reason = formData.get("reason")?.toString() as keyof typeof DECLINE_REASONS;
   if (!(reason in DECLINE_REASONS)) return { error: "Choose an option." };
-  const done = reason === "wrong_details" ? "reported" : "declined";
+  const done = reason === "wrong_details" ? "reported" : reason === "wrong_email" ? "email" : "declined";
   const found = await draftByToken(token);
   const db = draftsDb();
   if (!found || found.row.origin !== "assisted" || found.row.claimed_at || !db) return { done };
+  if (reason === "wrong_email") {
+    // Never changed from here: whoever holds a forwarded link could otherwise
+    // send the code (and the business) to their own inbox. Staff confirm the
+    // new address in the original chat, then use "Correct owner email" in
+    // Vendor drafts (admin + MFA), which issues a new link for it.
+    const logged = await requestOnce(db, found.row.id, "link_requested", "Owner asks to use a different email (from the claim page; confirm the new address in the original chat, then Correct owner email in Vendor drafts)");
+    // Not a decline: kept out of the claim_declined funnel count.
+    if (!logged) return { done };
+    const name = found.draft.businessName.trim() || "A prepared listing";
+    const { emailAdmins } = await import("@/lib/founding/notify");
+    await emailAdmins(
+      "A vendor wants to claim with a different email",
+      `${name}: someone with the claim link says the email we have isn't the one they use. Ask the owner in the original chat which email to use, then press "Correct owner email" on the draft in Vendor drafts and send them the new link there.`,
+      { label: "Open vendor drafts", path: "/admin/vendor-drafts" }
+    );
+    return { done };
+  }
   const note = `${DECLINE_REASONS[reason]} (from the claim page; not yet confirmed with the owner)`;
   const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
   const { count } = await db
@@ -189,6 +211,21 @@ export async function declineClaim(token: string, _prev: DeclineState, formData:
     );
   }
   return { done };
+}
+
+/** Logs a claim-page request at most once a day per invitation. True when logged now. */
+async function requestOnce(db: NonNullable<ReturnType<typeof draftsDb>>, draftId: string, action: "link_requested" | "removal_requested", note: string) {
+  const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const { count } = await db
+    .from("vendor_listing_draft_events")
+    .select("id", { count: "exact", head: true })
+    .eq("draft_id", draftId)
+    .eq("action", action)
+    .ilike("note", note.slice(0, 40) + "%")
+    .gte("created_at", since);
+  if (count) return false;
+  await logDraftEvent(draftId, action, null, note.slice(0, 500));
+  return true;
 }
 
 /** Success screen: "I'll finish later". The checklist keeps everything. */

@@ -11,7 +11,7 @@ import { categoryLabel } from "@/lib/config";
 import { foundingCampaignFromCookie, foundingSourceFromCookie, recordFunnelEvent } from "@/lib/funnel-events";
 import { campaignFromParams, isFoundingSource, resolveFoundingTags, sourceFromParams } from "@/lib/founding/sources";
 import { parseSourceParams } from "@/lib/page-views";
-import { FINISH_PATH } from "@/lib/listing-completion";
+import { FINISH_PATH, quoteProfileEnabled } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
 import { claimSaveBeforeAbn } from "@/lib/vendor-journey/paths";
@@ -20,7 +20,7 @@ import { assistListing } from "@/lib/vendor-journey/assist";
 import { isValidAbn } from "@/lib/abn";
 import { businessEmailVerifyEnabled, EMAIL_CODE_PATTERN, hashEmailCode, maskEmail, newEmailCode } from "@/lib/vendor-journey/business-email";
 import { normaliseCode, newOwnershipCode, OWNERSHIP_CODE_PATTERN } from "@/lib/vendor-journey/ownership";
-import { approvedPackages, instagramHandle, parseDraft, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { approvedPackages, instagramHandle, parseDraft, preparedQuoteProfile, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
 import {
   clearDraftCookie,
   draftExpiry,
@@ -388,6 +388,22 @@ async function finishSavedListing(
         active: true,
       });
       if (pkg.success) await supabase.from("vendor_packages").insert({ ...packageRow(pkg.data), provider_id: providerId });
+    }
+  }
+  // Quote-priced: copy the quote details we prepared (services, what they
+  // need to quote) so they can submit without a priced package. Only into an
+  // empty quote profile, as the owner (save_quote_profile checks it's theirs).
+  // Reply time is theirs to choose, so it stays empty for the finish page.
+  const quote = preparedQuoteProfile(draft);
+  if (quote && quoteProfileEnabled()) {
+    const { data: current } = await supabase.from("service_providers").select("quote_services, quote_needs").eq("id", providerId).maybeSingle();
+    const existing = current as { quote_services?: string[] | null; quote_needs?: string | null } | null;
+    if (!existing?.quote_services?.length && !existing?.quote_needs) {
+      const { error } = await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ error: { message: string } | null }>)(
+        "save_quote_profile",
+        { p_provider_id: providerId, p_services: quote.services, p_needs: quote.needs, p_reply_hours: null, p_range_min: null, p_range_max: null, p_display: "quote" }
+      );
+      if (error) console.error("[vendor-journey] prepared quote profile not copied:", error.message);
     }
   }
   if (row.origin === "assisted" && photoHelp) {

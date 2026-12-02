@@ -11,6 +11,7 @@ import { PricingFields } from "@/components/pricing-fields";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import {
+  adminCorrectOwnerEmail,
   adminCreateAssistedDraft,
   adminMarkCodeSent,
   adminMarkLinkSent,
@@ -211,6 +212,35 @@ export function AdminDraftForm() {
           </div>
         </fieldset>
         <PricingFields idPrefix="ad" value={draft} onChange={(p) => update(p)} />
+        {draft.pricingModel === "quote" && (
+          <div className="space-y-3 rounded-xl bg-secondary p-3">
+            <p className="text-sm">
+              Custom quote: they can submit without a priced package once their quote details are in. Fill these from their own words or
+              public pages; the owner checks them and adds their reply time.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-quote-services">What they offer (one per line, 3 or more)</Label>
+              <Textarea
+                id="ad-quote-services"
+                rows={4}
+                className="rounded-xl"
+                placeholder={"Wedding photography\nEngagement shoots\nPortraits"}
+                value={(draft.quoteServices ?? []).join("\n")}
+                onChange={(e) => update({ quoteServices: e.target.value.split("\n") })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-quote-needs">What they need to know to quote</Label>
+              <Input
+                id="ad-quote-needs"
+                className="h-10 rounded-xl"
+                placeholder="Date, venue, hours of coverage"
+                value={draft.quoteNeeds ?? ""}
+                onChange={(e) => update({ quoteNeeds: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="ad-bio">About (their words; the owner reviews it)</Label>
           <Textarea id="ad-bio" rows={5} className="rounded-xl" value={draft.bio} onChange={(e) => update({ bio: e.target.value, bioSource: "assisted" })} />
@@ -238,6 +268,9 @@ export function AdminDraftForm() {
 export function AdminDraftActions({ id, canRelink, canRevoke = true }: { id: string; canRelink: boolean; canRevoke?: boolean }) {
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
+  const [correcting, setCorrecting] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailNote, setEmailNote] = useState("");
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
@@ -261,7 +294,44 @@ export function AdminDraftActions({ id, canRelink, canRevoke = true }: { id: str
             Revoke
           </Button>
         )}
+        {canRevoke && canRelink && !correcting && (
+          <Button size="sm" variant="ghost" disabled={pending} onClick={() => setCorrecting(true)}>
+            Correct owner email
+          </Button>
+        )}
       </div>
+      {canRevoke && canRelink && correcting && !state?.link && (
+        <form
+          className="space-y-2 rounded-xl bg-secondary p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(async () => setState(await adminCorrectOwnerEmail({ id, email: newEmail, note: emailNote })));
+          }}
+        >
+          <p className="text-xs text-muted-foreground">
+            Only with the new address the owner confirmed in our chat. The current link stops working and a new one is made for this email.
+          </p>
+          <Label htmlFor={`ce-email-${id}`}>Email the owner uses</Label>
+          <Input id={`ce-email-${id}`} type="email" required className="h-9 rounded-xl" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+          <Label htmlFor={`ce-note-${id}`}>Where they confirmed it</Label>
+          <Input
+            id={`ce-note-${id}`}
+            required
+            className="h-9 rounded-xl"
+            placeholder="Messenger, 3 Dec: 'please use jess@studio.com.au'"
+            value={emailNote}
+            onChange={(e) => setEmailNote(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button size="sm" type="submit" disabled={pending}>
+              Cancel old link and make a new one
+            </Button>
+            <Button size="sm" type="button" variant="ghost" onClick={() => setCorrecting(false)}>
+              Close
+            </Button>
+          </div>
+        </form>
+      )}
       {state?.link && <OneTimeLink link={state.link} />}
       {state?.error && <p className="text-xs text-destructive-text">{state.error}</p>}
     </div>

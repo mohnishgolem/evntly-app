@@ -114,6 +114,7 @@ const OPTIONS = [
   { reason: "not_mine", label: "Not my business" },
   { reason: "not_interested", label: "Not interested" },
   { reason: "wrong_details", label: "Something's wrong in it" },
+  { reason: "wrong_email", label: "I use a different email" },
 ] as const;
 
 /** In-page "no thanks" (a mailto: link often does nothing in Instagram or Facebook). */
@@ -124,6 +125,14 @@ export function DeclinePanel({ token }: { token: string }) {
     return (
       <p role="status" className="mt-4 rounded-xl bg-secondary p-3 text-sm">
         Thanks, we&apos;ve passed this to our team. They&apos;ll remove this draft and stop contacting you about it within 2 business days.
+      </p>
+    );
+  }
+  if (state?.done === "email") {
+    return (
+      <p role="status" className="mt-4 rounded-xl bg-secondary p-3 text-sm">
+        Thanks! We&apos;ll ask you in our chat which email you use and send you a new link for it, usually the same day. For your security we
+        never change it from this page.
       </p>
     );
   }
@@ -138,7 +147,7 @@ export function DeclinePanel({ token }: { token: string }) {
     <div className="mt-4 text-sm">
       {!open ? (
         <button type="button" onClick={() => setOpen(true)} className="text-muted-foreground underline underline-offset-2">
-          Not your business, not interested, or something&apos;s wrong?
+          Not your business, wrong email, or something&apos;s wrong?
         </button>
       ) : (
         <form action={action} className="flex flex-wrap gap-2">
