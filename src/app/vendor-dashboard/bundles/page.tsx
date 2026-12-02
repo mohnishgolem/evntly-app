@@ -5,6 +5,8 @@ import { DashboardNav } from "@/components/dashboard-nav";
 import { CreateBundleForm } from "@/components/create-bundle-form";
 import { PackageInviteActions } from "@/components/package-invite-actions";
 import { formatAudDollars } from "@/lib/payments/money";
+import { redirect } from "next/navigation";
+import { bundlesEnabled } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "Your bundles",
@@ -18,6 +20,8 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default async function VendorBundlesPage() {
+  // Bundles are off: vendors manage individual packages and quotes instead.
+  if (!bundlesEnabled()) redirect("/vendor-dashboard/pricing");
   const session = await requireVendor("/vendor-dashboard/bundles");
 
   const [myPackages, invites] = await Promise.all([
