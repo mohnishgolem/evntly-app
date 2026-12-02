@@ -269,7 +269,7 @@ await (async () => {
   const fw = prepare(`CFH Forwarded ${run}`, { email: fo, prospectId: pid });
   const X = await device("android-chrome");
   await go(X.p, `/become-a-vendor/claim/${fw.token}`);
-  await X.p.getByText(/Not your business, not interested/).click();
+  await X.p.getByText(/^Not your business, /).click();
   await X.p.getByRole("button", { name: "Not interested" }).click();
   await X.p.getByRole("status").first().waitFor({ timeout: 15000 }).catch(() => {});
   ok("Forwarded link 'Not interested': invitation NOT revoked, business NOT marked do-not-contact",

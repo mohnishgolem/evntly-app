@@ -257,7 +257,7 @@ await (async () => {
   const n = prepare(`CF Decline ${run}`);
   await go(p, `/become-a-vendor/claim/${n.token}`);
   ok("Claim button stays disabled until the agreement is ticked", await p.getByRole("button", { name: "Claim my profile" }).isDisabled());
-  await p.getByText(/Not your business, not interested/).click();
+  await p.getByText(/^Not your business, /).click();
   await p.getByRole("button", { name: "Not interested" }).click();
   await p.getByText(/deleted this draft/).waitFor({ timeout: 10000 }).catch(() => {});
   ok("Decline in the page (no mailto): draft revoked and logged", sql(`select (revoked_at is not null) || '|' || (select count(*) from public.vendor_listing_draft_events e where e.draft_id = d.id and e.action = 'removal_requested') from public.vendor_listing_drafts d where id = '${n.id}'`) === "true|1");
