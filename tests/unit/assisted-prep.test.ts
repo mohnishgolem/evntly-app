@@ -83,3 +83,14 @@ describe("where the owner sees them", () => {
     expect(server).toContain('.eq("origin", "assisted")');
   });
 });
+
+describe("finish checklist with a prepared ABN", () => {
+  it("asks them to confirm the ABN we found, not add one", async () => {
+    const { completionSteps } = await import("@/lib/listing-completion");
+    const step = (abnPrepared?: boolean) => completionSteps({ photos: 0, packages: 0, status: "draft", hasAbn: false, abnPrepared })[0];
+    expect(step(true)).toMatchObject({ label: "Confirm your ABN", done: false });
+    expect(step(true).detail).toMatch(/Check it's yours/);
+    expect(step()).toMatchObject({ label: "Add your ABN", detail: expect.stringMatching(/Applying is free/) });
+    expect(completionSteps({ photos: 0, packages: 0, status: "draft", hasAbn: true, abnPrepared: true })[0]).toMatchObject({ label: "Business details", done: true });
+  });
+});

@@ -100,6 +100,8 @@ export function completionSteps(c: {
   packages: number;
   status: string | null;
   hasAbn?: boolean;
+  /** Our team found an ABN for them (Phase 4a): they confirm it rather than add one. */
+  abnPrepared?: boolean;
   /** Quote-priced with the quote profile form available: a package OR the profile. */
   quoteOption?: boolean;
   quoteProfile?: boolean;
@@ -115,7 +117,9 @@ export function completionSteps(c: {
   return [
     hasAbn
       ? { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true }
-      : { key: "details", label: "Add your ABN", detail: "Needed before you submit. Applying is free at abr.gov.au", done: false },
+      : c.abnPrepared
+        ? { key: "details", label: "Confirm your ABN", detail: "We've filled it in from public records. Check it's yours, then save it", done: false }
+        : { key: "details", label: "Add your ABN", detail: "Needed before you submit. Applying is free at abr.gov.au", done: false },
     {
       key: "photos",
       label: isServiceLed(c.category) ? "Add a photo of you at work or your setup" : "Add a photo of your work",

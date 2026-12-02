@@ -96,7 +96,7 @@ export default async function FinishListingPage() {
   const recommendedPhotos = recommendedPhotosFor(category);
   const complete = isListingComplete({ ...counts, quoteProfile: quoteDone, category, description });
   const hasAbn = !!listing.abn;
-  const steps = completionSteps({ ...counts, status: listing.status, hasAbn, quoteOption, quoteProfile: quoteDone, category, description });
+  const steps = completionSteps({ ...counts, status: listing.status, hasAbn, abnPrepared: !!prepared?.abnCandidate, quoteOption, quoteProfile: quoteDone, category, description });
   const isDraft = listing.status === "draft";
   // Just saved (the claim's last screen lands here): say so plainly, then
   // show what's left. Assumes the server clock; only affects this banner.
