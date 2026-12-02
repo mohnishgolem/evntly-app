@@ -215,8 +215,11 @@ Outreach: `.claude/skills/evntly-outreach-drafter/references/claim-first-email-a
 
 **Scorecard:** `docs/vendor-acquisition/claim-first-pilot-scorecard.sql` (read-only; one row per measure with vendor counts, denominators and percentages). Its cohort is the list of selected interested businesses, so vendors who never give an email or never get a link are counted. **Where each vendor stops:** `claim-first-pilot-journeys.sql`. Both are checked against synthetic fixtures with known answers (`tests/e2e/real-supabase/reporting-fixtures.sh`).
 
+**Pass mark (Sai, 3 Dec 2026):** the flow is ready to go wide when **7 or more of 10 invited vendors submit without our help** (scorecard row "finished without our help": submitted, with no manual code, setup request, new-link or removal request, or email review). Below 7 in 10, fix where they stopped before inviting more. One day after each vendor gets their link, message them once: "where did you get stuck?", and note the answer next to their journey.
+
 | Measure | How | Go-wide signal | Stop/rethink signal |
 |---|---|---|---|
+| **Finished without our help** | submitted with no staff help / invited | **≥ 70 % (7 of 10)** | < 50 % |
 | Interest → email | owner gave email / invited | ≥ 70 % | < 50 % (the question is costing us; send links without asking) |
 | Email → claim | claimed / gave email | ≥ 70 % | < 40 % |
 | Claim → submission | submitted / claimed | ≥ 60 % | < 30 % |

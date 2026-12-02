@@ -158,6 +158,7 @@ check "submission -> publication"                          "1/2|50|"   "$(row 'p
 check "sent back / rejected"                               "1/2|50|"   "$(row 'sent back or rejected at review')"
 check "staff per unique vendor"                            "3/6|50|"   "$(row 'needed staff (unique vendors)')"
 check "re-invited counted once"                            "1/6|17|"   "$(row 're-invited (more than one draft)')"
+check "finished without help (P1 only; P2 asked for setup)" "1/6|17|"   "$(row 'finished without our help (submitted, no staff)')"
 check "code failure recovered"                             "1/5|20|"   "$(row 'code failure, recovered (claimed later)')"
 check "code failure blocking"                              "1/5|20|"   "$(row 'code failure, BLOCKING (never claimed)')"
 check "photo failure recovered"                            "1/4|25|"   "$(row 'photo failure, recovered (submitted later)')"

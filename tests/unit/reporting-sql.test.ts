@@ -66,4 +66,8 @@ describe("reporting SQL: accuracy rules", () => {
     expect(sc).toMatch(/from p\s+left join d on d\.prospect_id = p\.id/);
     expect(sc).toContain("when denom > 0");
   });
+  it("pilot scorecard reports the 7-of-10 'finished without our help' pass mark", () => {
+    const sc = read("docs/vendor-acquisition/claim-first-pilot-scorecard.sql");
+    expect(sc).toContain("'finished without our help (submitted, no staff)', count(*) filter (where submitted and not needed_staff), count(*) filter (where invited)");
+  });
 });

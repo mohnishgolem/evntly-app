@@ -106,6 +106,9 @@ m(ord, measure, n, denom) as (
   union all select 16, '  of which: asked for a new link', count(*) filter (where asked_new_link), count(*) filter (where draft_id is not null) from w
   union all select 17, '  of which: asked to be removed (to confirm)', count(*) filter (where asked_removal), count(*) filter (where draft_id is not null) from w
   union all select 18, 're-invited (more than one draft)', count(*) filter (where invitations > 1), count(*) filter (where draft_id is not null) from w
+  -- Headline pass mark (Sai, 3 Dec): ready to go wide when >= 7 in 10 invited
+  -- vendors submit without any of the staff help counted in row 13.
+  union all select 19, 'finished without our help (submitted, no staff)', count(*) filter (where submitted and not needed_staff), count(*) filter (where invited) from w
   union all select 20, 'code failure, recovered (claimed later)', count(*) filter (where recovered_code), count(*) filter (where claim_opened_at is not null) from w
   union all select 21, 'code failure, BLOCKING (never claimed)', count(*) filter (where blocked_code), count(*) filter (where claim_opened_at is not null) from w
   union all select 22, 'photo failure, recovered (submitted later)', count(*) filter (where recovered_photo), count(*) filter (where claimed_at is not null) from w
