@@ -89,9 +89,11 @@ export function packEmail(path: string | undefined): { email: string; source: "o
   // "…draft: info@x.com.au" or "…draft on admin@x.com.au (ask…)": the first address after it.
   const m = (path ?? "").match(/email-matched draft\b[^@]{0,40}?([^\s,;():]+@[^\s,;()]+\.[a-z]{2,})/i);
   if (!m) return null;
-  // An Evntly account's sign-up email was given by the owner; anything else
-  // (their website, the address we wrote to) was found published.
-  return { email: m[1].toLowerCase(), source: /^account exists/i.test((path ?? "").trim()) ? "owner_provided" : "published" };
+  // An Evntly account's sign-up email, or one the owner sent us ("(owner gave
+  // it)"), was given by the owner; anything else (their website, the address
+  // we wrote to) was found published.
+  const given = /^account exists/i.test((path ?? "").trim()) || /\(owner gave it\)/i.test(path ?? "");
+  return { email: m[1].toLowerCase(), source: given ? "owner_provided" : "published" };
 }
 
 function kindOf(prospectId: string | null, path: string, business: string): QueueKind {

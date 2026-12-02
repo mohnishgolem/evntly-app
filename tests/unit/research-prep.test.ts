@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RUN_CONFIG, runDiscovery } from "@/lib/acquisition/discovery/engine";
 import { DuplicateIndex } from "@/lib/acquisition/discovery/match";
-import { candidateFromQueue, parseRecoveryPack } from "@/lib/acquisition/discovery/recovery";
+import { candidateFromQueue, packEmail, parseRecoveryPack } from "@/lib/acquisition/discovery/recovery";
 
 // Fictional vendor. 51 824 753 556 is a published test-valid ABN.
 const HEADER =
@@ -55,6 +55,11 @@ describe("research columns in the recovery pack (Phase 4c)", () => {
     expect(errors.join(" ")).toMatch(/isn't a valid ABN/);
     expect(errors.join(" ")).toMatch(/description mentions a price/);
     expect(errors.join(" ")).toMatch(/without a source URL/);
+  });
+
+  it("records an email the owner sent us as owner-provided", () => {
+    expect(packEmail("live email-matched draft: Ari@Lumen.example (owner gave it)")).toEqual({ email: "ari@lumen.example", source: "owner_provided" });
+    expect(packEmail("live email-matched draft: info@lumen.example")).toEqual({ email: "info@lumen.example", source: "published" });
   });
 
   it("has no research when the columns are empty (older packs)", () => {

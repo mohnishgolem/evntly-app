@@ -51,7 +51,7 @@ order,section,business,prospect_id,permission_class,evidence,channel,path,catego
 **Field rules:**
 - `permission_class` is `A1` (said yes to us preparing it).
 - `evidence` is their exact words, the channel and the date (e.g. `Messenger 2 Dec 15:56: "Yes sure you can prepare it"`).
-- `path` is `Email: name@example.com (owner gave it)` **only** if they gave us the email. Otherwise leave it empty: the link then uses the code-in-chat ownership check.
+- `path` is `live email-matched draft: name@example.com (owner gave it)` **only** if they sent us that email themselves. Otherwise leave it empty: the link then uses the code-in-chat ownership check.
 - `packages`: `Wedding day: 8 hours, online gallery | Engagement shoot: 1 hour`.
 
 **Messages:** two short ones, with the claim link added by Admin.
