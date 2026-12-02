@@ -21,7 +21,7 @@ import {
 import { getCurrentUser } from "@/lib/data/user";
 import { sessionNavRole } from "@/lib/data/account-mode";
 import { canSwitchMode } from "@/lib/account-mode";
-import { ModeSwitchCard } from "@/components/site/mode-switch-card";
+import { ListBusinessCard, ModeSwitchPill } from "@/components/site/mode-switch-card";
 import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/lib/actions/auth";
 
@@ -83,7 +83,7 @@ export default async function ProfilePage() {
   const initial = (label ?? "?").charAt(0).toUpperCase();
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className={`mx-auto max-w-xl px-4 pt-8 sm:px-6 lg:px-8 ${switchTo && switchTo !== "list" ? "pb-28" : "pb-8"}`}>
       <h1 className="mb-6 text-[28px] font-bold tracking-tight">Profile</h1>
 
       <div className="mb-6 flex flex-col items-center rounded-2xl bg-secondary px-4 py-8 text-center">
@@ -93,8 +93,6 @@ export default async function ProfilePage() {
         <p className="text-lg font-semibold">{session.displayName || "Your account"}</p>
         <p className="text-sm text-muted-foreground">{email}</p>
       </div>
-
-      {switchTo && <ModeSwitchCard to={switchTo} />}
 
       <div className="mb-6 grid grid-cols-2 gap-3">
         <Link
@@ -111,6 +109,9 @@ export default async function ProfilePage() {
           <p className="text-sm text-muted-foreground">{savedCount} saved</p>
         </Link>
       </div>
+
+      {switchTo === "list" && <ListBusinessCard />}
+      {switchTo && switchTo !== "list" && <ModeSwitchPill to={switchTo} />}
 
       {isAdmin && (
         <Link

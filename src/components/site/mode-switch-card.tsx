@@ -4,46 +4,49 @@ import { VendorCta } from "@/components/vendor-journey/vendor-cta";
 import { SWITCH_TARGET, type AccountMode } from "@/lib/account-mode";
 import { LIST_BUSINESS_LABEL, listBusinessHref } from "@/lib/entry-points";
 
-const DETAIL: Record<AccountMode, string> = {
-  planning: "Plan your own events on this account: quotes, bookings, saved vendors.",
-  business: "Your listing, leads and bookings.",
-};
-
-const CARD =
-  "mb-6 flex min-h-16 items-center gap-3 rounded-2xl bg-foreground px-4 py-4 text-background outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
-
 /**
- * The account switch on the profile pages (Airbnb-style). Business accounts
- * get "Switch to planning / business" (opening that area selects the mode);
- * everyone else gets "List your business", which adds a business to the same
- * account. Presentation only, like the mode itself.
+ * The planning ↔ business switch on the Profile pages: a floating pill,
+ * centred and pinned just above the phone tab bar (bottom of the window on
+ * wider screens), so it's in reach wherever the profile list is scrolled.
+ * Opening the target area selects the mode (lib/account-mode.ts);
+ * presentation only. Pages that render it add bottom padding (pb-28).
  */
-export function ModeSwitchCard({ to }: { to: AccountMode | "list" }) {
-  if (to === "list") {
-    return (
-      <VendorCta href={listBusinessHref("profile")} where="profile" className={CARD}>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-background/15">
-          <Store className="size-5" strokeWidth={1.75} aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold">{LIST_BUSINESS_LABEL}</span>
-          <span className="block text-sm text-background/70">Free, on this same account. Switch between planning and business any time.</span>
-        </span>
-        <ChevronRight className="size-4 text-background/60" aria-hidden />
-      </VendorCta>
-    );
-  }
+export function ModeSwitchPill({ to }: { to: AccountMode }) {
   const target = SWITCH_TARGET[to];
   return (
-    <Link href={target.href} className={CARD}>
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-background/15">
-        <ArrowLeftRight className="size-5" strokeWidth={1.75} aria-hidden />
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-height)+var(--consent-h,0px)+0.75rem)] z-30 flex justify-center px-4 md:bottom-8 print:hidden">
+      <Link
+        href={target.href}
+        className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-full bg-foreground px-6 text-[15px] font-semibold text-background shadow-lg shadow-black/20 outline-none transition-transform duration-200 ease-standard hover:scale-[1.02] focus-visible:ring-2 focus-visible:ring-ring active:scale-95"
+      >
+        <ArrowLeftRight className="size-[18px]" strokeWidth={2} aria-hidden />
+        {target.label}
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * Customers: add a business to the same account. A raised card in the
+ * profile, under the identity card and shortcuts.
+ */
+export function ListBusinessCard() {
+  return (
+    <VendorCta
+      href={listBusinessHref("profile")}
+      where="profile"
+      className="surface-raised lift mb-6 flex items-center gap-4 rounded-card p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl [background:var(--gradient-coral)]">
+        <Store className="size-7 text-white" strokeWidth={1.75} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold">{target.label}</span>
-        <span className="block text-sm text-background/70">{DETAIL[to]}</span>
+        <span className="block text-[17px] font-semibold">{LIST_BUSINESS_LABEL}</span>
+        <span className="mt-0.5 block text-sm text-muted-foreground">
+          Run an event business? List it free on this same account and get quote requests from people planning events.
+        </span>
       </span>
-      <ChevronRight className="size-4 text-background/60" aria-hidden />
-    </Link>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    </VendorCta>
   );
 }
