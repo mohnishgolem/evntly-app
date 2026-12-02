@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 import { completenessPercent, profileChecklist } from "@/lib/profile-completeness";
-import { FOUNDING_GOAL } from "@/lib/founding/sources";
+import { LIVE_VENDOR_GOAL } from "@/lib/founding/sources";
+import { LAUNCH_CATEGORIES } from "@/lib/config";
 import { sourceFunnel } from "@/lib/founding/source-funnel";
 
 // Everything the Beta Vendors admin page and its CSV export show. Reads use
@@ -61,6 +62,7 @@ export async function getBetaAdminData(opts: { serviceClient?: SupabaseClient<Da
     { data: applications },
     { data: feedback },
     { data: places },
+    { count: liveCount },
   ] = await Promise.all([
     supabase.from("beta_program").select("*").eq("id", 1).maybeSingle(),
     supabase.from("vendor_waitlist").select("*").order("created_at", { ascending: true }).limit(5000),
@@ -68,6 +70,14 @@ export async function getBetaAdminData(opts: { serviceClient?: SupabaseClient<Da
     supabase.from("beta_applications").select("*").order("created_at", { ascending: true }).limit(5000),
     supabase.from("beta_feedback").select("*").order("created_at", { ascending: false }).limit(500),
     supabase.rpc("founding_vendor_places"),
+    // Live vendors: what customers can see (approved, not a sample listing),
+    // whether or not they came through a founding application.
+    supabase
+      .from("service_providers")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "approved")
+      .eq("is_demo", false)
+      .in("service_type", LAUNCH_CATEGORIES),
   ]);
 
   const apps = applications ?? [];
@@ -218,11 +228,12 @@ export async function getBetaAdminData(opts: { serviceClient?: SupabaseClient<Da
     applicationsStarted: live.length,
     applicationsSubmitted: live.filter((a) => a.status !== "started").length,
     approved: apps.filter((a) => a.status === "approved").length,
+    liveVendors: liveCount ?? 0,
     remaining: places?.[0]?.remaining ?? null,
     capacity: places?.[0]?.capacity ?? program?.capacity ?? null,
     onboardingCompleted: rows.filter((r) => r.applicationStatus === "approved" && r.onboardingPercent === 100).length,
     newFeedback: (feedback ?? []).filter((f) => f.status === "new").length,
-    goal: FOUNDING_GOAL,
+    goal: LIVE_VENDOR_GOAL,
     failedEmails: inv.filter((i) => i.status === "failed" || ["bounced", "complained", "failed"].includes(i.delivery_status ?? "")).length,
     incompleteProfiles: rows.filter((r) => r.applicationId && r.applicationStatus !== "withdrawn" && r.applicationStatus !== "rejected" && (r.onboardingPercent === null || r.onboardingPercent < 100)).length,
     remindersSent: inv.filter((i) => i.reminder_sent_at).length,
@@ -237,8 +248,8 @@ export async function getBetaAdminData(opts: { serviceClient?: SupabaseClient<Da
     signup: rate(rows.filter((r) => r.sendCount > 0 && r.applicationId).length),
     /** % of invited contacts who are now approved. */
     approved: rate(rows.filter((r) => r.sendCount > 0 && r.applicationStatus === "approved").length),
-    /** Approved vendors as a share of the 200 goal. */
-    goalPercent: Math.min(100, Math.round((stats.approved / FOUNDING_GOAL) * 1000) / 10),
+    /** Live vendors as a share of the live-vendor goal. */
+    goalPercent: Math.min(100, Math.round((stats.liveVendors / LIVE_VENDOR_GOAL) * 1000) / 10),
   };
 
   const bySource = sourceFunnel(

@@ -10,7 +10,7 @@ import { HeroVideo } from "@/components/hero-video";
 import { VendorMapLoader } from "@/components/vendor-map-loader";
 import { HeroSearch } from "@/components/home/hero-search";
 import { CategoryRail } from "@/components/home/category-rail";
-import { getFeaturedVendors, launchCity } from "@/lib/data/vendors";
+import { launchCity, searchVendors } from "@/lib/data/vendors";
 import { getCurrentUser } from "@/lib/data/user";
 import { continuePlanning, recentlyViewedVendors } from "@/lib/data/customer-home";
 import { CategoryArt } from "@/components/category-art";
@@ -308,7 +308,10 @@ function formatEventDate(iso: string) {
 }
 
 async function HomeVendors() {
-  const [vendors, session] = await Promise.all([getFeaturedVendors(8), getCurrentUser()]);
+  // One query: the map shows every live vendor, the Featured grid the first 8
+  // (searchVendors uses the same order as getFeaturedVendors).
+  const [allVendors, session] = await Promise.all([searchVendors(), getCurrentUser()]);
+  const vendors = allVendors.slice(0, 8);
   const savedVendorIds = session?.profile?.saved_providers ?? [];
 
   if (vendors.length === 0) {
@@ -347,7 +350,7 @@ async function HomeVendors() {
       <section aria-labelledby="map-heading" className="mt-20 md:mt-28">
         <SectionHeader id="map-heading" eyebrow="Nearby" title="Find vendors near you" href="/explore?view=map" linkLabel="Open full map" />
         <div className="surface-raised relative h-80 overflow-hidden rounded-[2rem] md:h-[26rem]">
-          <VendorMapLoader vendors={vendors} embedded deferUntilVisible />
+          <VendorMapLoader vendors={allVendors} embedded deferUntilVisible />
           <Link
             href="/explore?view=map"
             className="btn-raised absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold whitespace-nowrap"
