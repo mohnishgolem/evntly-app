@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import Link from "next/link";
 import { requireVendor } from "@/lib/data/user";
 import { getVendorQuotes } from "@/lib/data/vendor-quotes";
@@ -45,9 +46,11 @@ export default async function VendorQuotesPage() {
       )}
 
       {quotes.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-          No quotes yet. When you reply to a request with a price, it moves here.
-        </p>
+        <div className="surface-raised rounded-card px-6 py-12 text-center">
+          <Illustration name="sent" className="mx-auto mb-3 size-28" />
+          <p className="font-semibold">No quotes yet</p>
+          <p className="mt-1 text-sm text-muted-foreground">When you reply to a request with a price, it moves here.</p>
+        </div>
       ) : (
         <div className="space-y-8">
           {open.length > 0 && (

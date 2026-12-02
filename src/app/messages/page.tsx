@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser, getUnreadMessageCount } from "@/lib/data/user";
@@ -54,7 +55,11 @@ export default async function MessagesPage() {
         <h1 className="mb-6 text-2xl font-bold">Messages</h1>
         <PushToggle publicKey={pushPublicKey} compact />
         {!threads || threads.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No conversations yet.</p>
+          <div className="surface-raised rounded-card px-6 py-12 text-center">
+            <Illustration name="messages" className="mx-auto mb-3 size-28" />
+            <p className="font-semibold">No conversations yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Messages with vendors and customers appear here.</p>
+          </div>
         ) : (
           <div className="divide-y divide-border overflow-hidden surface-raised rounded-card">
             {threads.map((t) => {

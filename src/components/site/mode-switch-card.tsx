@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, Store } from "lucide-react";
+import { Illustration } from "@/components/illustration";
+import { ArrowLeftRight, ChevronRight } from "lucide-react";
 import { VendorCta } from "@/components/vendor-journey/vendor-cta";
 import { SWITCH_TARGET, type AccountMode } from "@/lib/account-mode";
 import { LIST_BUSINESS_LABEL, listBusinessHref } from "@/lib/entry-points";
-import { IconTile } from "@/components/ui/icon-tile";
 
 /**
  * The planning ↔ business switch on the Profile pages: a floating pill,
@@ -39,7 +39,7 @@ export function ListBusinessCard() {
       where="profile"
       className="surface-raised lift press-3d mb-6 flex items-center gap-4 rounded-card p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <IconTile icon={Store} size="lg" tone="coral" />
+      <Illustration name="list-business" className="size-20 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="block text-[17px] font-semibold">{LIST_BUSINESS_LABEL}</span>
         <span className="mt-0.5 block text-sm text-muted-foreground">

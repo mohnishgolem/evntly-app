@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { QuoteList } from "@/components/quote-list";
-import { CategoryArt } from "@/components/category-art";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { findSimilarVendors, type SimilarVendor } from "@/lib/data/vendors";
 import { effectiveQuoteStatus } from "@/lib/quote-expiry";
@@ -53,7 +53,7 @@ export default async function CustomerQuotesPage() {
 
       {!quotes || quotes.length === 0 ? (
         <div className="surface-raised flex flex-col items-center rounded-card px-6 py-12 text-center">
-          <CategoryArt value="event_planner" className="size-20 drop-shadow-[0_6px_6px_rgba(28,25,23,0.16)]" />
+          <Illustration name="empty-quotes" className="size-28" />
           <p className="mt-3 font-semibold">No quote requests yet</p>
           <p className="mt-1 max-w-xs text-sm text-muted-foreground">Ask a vendor for a price from their profile. Requests and quotes appear here.</p>
           <Link href="/explore" className="btn-coral mt-5 inline-flex h-11 items-center rounded-full px-5 text-sm font-semibold">

@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import { redirect } from "next/navigation";
 import { PushToggle } from "@/components/push-toggle";
 import { getVapidPublicKey } from "@/lib/push";
 import Link from "next/link";
 import {
   ChevronRight,
-  CalendarClock,
   Heart,
   ShieldCheck,
   Settings,
@@ -100,12 +100,12 @@ export default async function ProfilePage() {
           href="/dashboard/bookings"
           className="rounded-2xl surface-raised press-3d p-4 transition-colors hover:bg-muted/40"
         >
-          <IconTile icon={CalendarClock} size="md" className="mb-3" />
+          <Illustration name="bookings" className="mb-2 size-16" />
           <p className="text-sm font-semibold">My Bookings</p>
           <p className="text-sm text-muted-foreground">{bookingsCount ?? 0} total</p>
         </Link>
         <Link href="/saved" className="rounded-2xl surface-raised press-3d p-4 transition-colors hover:bg-muted/40">
-          <IconTile icon={Heart} size="md" className="mb-3" />
+          <Illustration name="saved" className="mb-2 size-16" />
           <p className="text-sm font-semibold">Saved Vendors</p>
           <p className="text-sm text-muted-foreground">{savedCount} saved</p>
         </Link>

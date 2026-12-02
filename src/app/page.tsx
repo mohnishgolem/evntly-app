@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { Illustration } from "@/components/illustration";
 import { sessionNavRole } from "@/lib/data/account-mode";
 import { Suspense } from "react";
 import Image from "next/image";
-import { ArrowRight, CalendarCheck, CalendarHeart, FileText, MapPin, Search, Sparkles, Store } from "lucide-react";
+import { ArrowRight, CalendarCheck, FileText, MapPin, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VendorCard } from "@/components/vendor-card";
 import { HeroVideo } from "@/components/hero-video";
@@ -185,9 +186,7 @@ function JourneyChooser() {
         href={START_PLANNING_PATH}
         className="surface-raised lift press-3d group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
       >
-        <span className="tile-coral-3d flex size-10 shrink-0 items-center justify-center rounded-2xl md:size-12">
-          <CalendarHeart className="size-5 text-white md:size-6" strokeWidth={1.9} aria-hidden />
-        </span>
+        <Illustration name="my-events" eager className="size-14 shrink-0 md:size-16" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] text-muted-foreground md:text-sm">Planning an event?</span>
           <span className="mt-0.5 flex items-center gap-1 text-[15px] font-semibold md:text-[17px]">
@@ -202,9 +201,7 @@ function JourneyChooser() {
         where="home_hero"
         className="surface-raised lift press-3d group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
       >
-        <span className="tile-3d flex size-10 shrink-0 items-center justify-center rounded-2xl md:size-12">
-          <Store className="size-5 text-primary md:size-6" strokeWidth={1.9} aria-hidden />
-        </span>
+        <Illustration name="list-business" eager className="size-14 shrink-0 md:size-16" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] text-muted-foreground md:text-sm">
             <span className="md:hidden">Event business?</span>
