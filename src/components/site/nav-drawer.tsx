@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
-import { LogOut, Menu, X } from "lucide-react";
+import { ArrowRight, LogOut, Menu, Store, X } from "lucide-react";
 import { logout } from "@/lib/actions/auth";
 import { Logo } from "@/components/site/logo";
 import { NavList } from "@/components/site/nav-list";
 import { drawerSections, type NavRole } from "@/lib/nav";
 import { cn } from "@/lib/utils";
+import { VendorCta } from "@/components/vendor-journey/vendor-cta";
+import { LIST_BUSINESS_LABEL, START_PLANNING_LABEL, START_PLANNING_PATH, listBusinessHref } from "@/lib/entry-points";
 
 const TABBABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -161,6 +163,26 @@ export function NavDrawer({
                 />
               </div>
             ))}
+            {/* Event businesses: one clearly separate way in. Customers can
+                add a business to the same account (no second sign-up);
+                vendors already have their business section above. */}
+            {(role === "guest" || role === "customer") && (
+              <div className="mt-4 border-t border-drawer-border pt-4">
+                <p className="px-3 pb-1.5 text-xs font-semibold tracking-wide text-drawer-muted uppercase">For event businesses</p>
+                <VendorCta
+                  href={listBusinessHref("nav_drawer")}
+                  where="nav_drawer"
+                  className="flex min-h-12 items-center gap-3.5 rounded-xl px-3 py-2 text-[17px] text-drawer-foreground outline-none transition-colors hover:bg-drawer-hover focus-visible:bg-drawer-hover"
+                >
+                  <Store className="size-5 shrink-0 text-drawer-muted" strokeWidth={1.75} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{LIST_BUSINESS_LABEL}</span>
+                    <span className="block text-[13px] text-drawer-muted">Free to list. No account needed to start.</span>
+                  </span>
+                  <ArrowRight className="size-4 shrink-0 text-drawer-muted" aria-hidden />
+                </VendorCta>
+              </div>
+            )}
           </nav>
 
           <div className="border-t border-drawer-border px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -177,11 +199,11 @@ export function NavDrawer({
             ) : (
               <div className="flex flex-col gap-2 px-2 py-1">
                 <Link
-                  href="/signup"
+                  href={START_PLANNING_PATH}
                   onClick={close}
                   className="flex h-12 items-center justify-center rounded-full bg-primary text-[17px] font-semibold text-primary-foreground outline-none transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Sign up
+                  {START_PLANNING_LABEL}
                 </Link>
                 <Link
                   href={loginHref}

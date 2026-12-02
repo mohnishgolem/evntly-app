@@ -319,7 +319,9 @@ export default async function FoundingVendorsPage({
   );
 }
 
-const CLAIM_LABEL = "Claim my free listing";
+// General acquisition CTA: "Create". "Claim" is only for a listing we have
+// genuinely prepared for one business (the personal claim link).
+const CLAIM_LABEL = "Create my free listing";
 // The done-with-you route: vendors we'd already spoken to converted at ~15%
 // against ~1% for cold visitors, mostly by sending photos and letting us set
 // the listing up. Offered right beside Claim, not four screens down.
