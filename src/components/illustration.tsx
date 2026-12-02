@@ -1,7 +1,9 @@
 import { cn } from "@/lib/utils";
 
-// Evntly's own 3D illustrations (Dec 2026), in the same clay-like coral and
-// peach style as the category art. Transparent WebP, 320px square.
+// Evntly's own 3D illustrations (Dec 2026): realistic miniature renders,
+// each object in its own vivid real-world colour (blue, green, red, purple,
+// turquoise, gold, navy, pink, sky, orange, violet, emerald). Transparent
+// WebP, 320px square.
 export const ILLUSTRATIONS = {
   "my-events": "/images/illustrations/my-events.webp",
   bookings: "/images/illustrations/bookings.webp",
@@ -32,7 +34,7 @@ export function Illustration({ name, className, eager = false }: { name: Illustr
       loading={eager ? "eager" : "lazy"}
       decoding="async"
       draggable={false}
-      className={cn("object-contain select-none drop-shadow-[0_6px_8px_rgba(28,25,23,0.14)]", className)}
+      className={cn("object-contain select-none drop-shadow-[0_8px_10px_rgba(28,25,23,0.16)]", className)}
     />
   );
 }
