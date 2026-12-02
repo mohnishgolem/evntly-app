@@ -9,7 +9,9 @@ import { cn } from "@/lib/utils";
 // bit of every page (and the footer) clear of it. The bar sits above the
 // home indicator (safe-area inset, at least 8px) and is inset from the
 // sides so the outer tabs clear the screen's rounded corners.
-const FOCUSED = ["/become-a-vendor/claim", "/become-a-vendor/sign-in", "/become-a-vendor/save", "/become-a-vendor/saved"];
+// One-task screens: no app navigation. /auth/confirm is the one-tap page the
+// sign-in and confirm emails open (part of the claim journey).
+const FOCUSED = ["/become-a-vendor/claim", "/become-a-vendor/sign-in", "/become-a-vendor/save", "/become-a-vendor/saved", "/auth/confirm"];
 
 export function TabBar({
   nav = "customer",

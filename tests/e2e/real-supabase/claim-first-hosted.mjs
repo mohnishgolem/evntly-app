@@ -82,12 +82,14 @@ function prepare(name, o = {}) {
   if (!o.notPilot) sql(`update public.vendor_listing_drafts set campaign = 'claim-first-pilot' where id = '${id}'`);
   return { id, token };
 }
+const confirmNavCounts = [];
 // The owner signs in exactly as the email's button would (new account: unconfirmed until this link).
 async function signIn(p, email, next, base = BASE) {
   await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: h, body: JSON.stringify({ email, email_confirm: false }) });
   const r = await (await fetch(`${API}/auth/v1/admin/generate_link`, { method: "POST", headers: h, body: JSON.stringify({ type: "magiclink", email }) })).json();
   const th = r.hashed_token ?? r.properties?.hashed_token;
   await go(p, `/auth/confirm?token_hash=${th}&type=email&next=${encodeURIComponent(next)}`, base);
+  confirmNavCounts.push(await p.locator('nav[aria-label="Main"]').count());
   await p.getByRole("button", { name: /Continue/ }).first().click({ noWaitAfter: true });
   await p.waitForURL((u) => !u.pathname.startsWith("/auth/confirm"), { timeout: 30000 });
   await p.waitForLoadState("networkidle");
@@ -383,6 +385,7 @@ await (async () => {
   await signIn(F.p, fe, `/become-a-vendor/claim/${f.token}`);
   await tickAndClaim(F.p);
   await F.p.waitForURL("**/become-a-vendor/saved", { timeout: 30000 });
+  ok("Email sign-in page (/auth/confirm): no bottom navigation", confirmNavCounts.length > 0 && confirmNavCounts.every((n) => n === 0), confirmNavCounts.join(","));
   ok("Saved screen: no bottom navigation", (await F.p.locator('nav[aria-label="Main"]').count()) === 0);
   await F.p.screenshot({ path: `${out}/focus-saved.png`, fullPage: false });
   await go(F.p, "/vendor-dashboard/finish");

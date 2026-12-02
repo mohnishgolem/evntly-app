@@ -99,7 +99,7 @@ export function ClaimForm({ token, emailGiven, signedIn = false }: { token: stri
       <Button type="submit" size="lg" className="w-full" disabled={pending || !agree}>
         {pending ? (
           <>
-            <Loader2 className="animate-spin" aria-hidden /> Sending your code…
+            <Loader2 className="animate-spin" aria-hidden /> {signedIn ? "Saving your profile…" : "Sending your code…"}
           </>
         ) : (
           "Claim my profile"
