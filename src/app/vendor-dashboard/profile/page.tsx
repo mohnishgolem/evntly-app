@@ -24,6 +24,7 @@ import { categoryLabel } from "@/lib/config";
 import { formatAbn } from "@/lib/abn";
 import { getPaymentsStatus } from "@/lib/payments/server";
 import { ModeSwitchPill } from "@/components/site/mode-switch-card";
+import { IconTile } from "@/components/ui/icon-tile";
 
 export const metadata: Metadata = {
   title: "Profile",
@@ -43,7 +44,7 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
           const Icon = r.icon;
           const inner = (
             <>
-              <Icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden />
+              <IconTile icon={Icon} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{r.label}</span>
                 {r.detail && <span className="block truncate text-xs text-muted-foreground">{r.detail}</span>}

@@ -31,7 +31,7 @@ function StepList({ steps }: { steps: Step[] }) {
   return (
     <ol className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {steps.map((s, i) => (
-        <li key={s.title} className="flex flex-col rounded-2xl bg-secondary p-5">
+        <li key={s.title} className="flex flex-col rounded-2xl surface-raised p-5">
           <div className="flex items-center gap-3">
             <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-background text-primary-text shadow-sm">
               <s.icon className="size-[22px]" strokeWidth={1.75} aria-hidden />

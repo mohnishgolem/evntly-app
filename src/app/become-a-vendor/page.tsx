@@ -86,7 +86,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
       <SourceCookie source={tags.source} referral={tags.referral} campaign={tags.campaign} />
 
       {expired && (
-        <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl bg-secondary px-4 py-3 text-center text-[15px]">
+        <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl surface-raised px-4 py-3 text-center text-[15px]">
           That link has expired or was replaced. Start again below, or email hello@evntlyapp.com and we&apos;ll help.
         </p>
       )}
@@ -165,7 +165,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             For most event businesses one or two extra bookings a month makes a real difference. Try your own numbers. We
             won&apos;t pretend to know how many you&apos;ll get.
           </p>
-          <p className="mt-4 max-w-lg rounded-2xl bg-secondary p-4 text-[15px] leading-relaxed">
+          <p className="mt-4 max-w-lg rounded-2xl surface-raised p-4 text-[15px] leading-relaxed">
             <span className="font-semibold">Where Evntly is today:</span> we&apos;re new and listing Sydney vendors first, so customer
             enquiries are only just starting. We&apos;ll be straight with you about how it&apos;s going.
           </p>
@@ -270,7 +270,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
             </details>
           ))}
         </div>
-        <p className="mt-8 rounded-card bg-secondary p-5 text-[15px] leading-relaxed">
+        <p className="mt-8 rounded-card surface-raised p-5 text-[15px] leading-relaxed">
           Evntly is a {LAUNCH_CITY} business run by Mohnish. Every listing is checked by a person, and you can reach us at{" "}
           <a href="mailto:hello@evntlyapp.com" className="font-medium underline underline-offset-2">
             hello@evntlyapp.com

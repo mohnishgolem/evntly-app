@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
@@ -179,6 +180,7 @@ export default async function VendorHomePage() {
   if (!attention) {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <Illustration name="listing" className="mx-auto mb-3 size-28" />
         <h1 className="mb-2 text-2xl font-bold">You don&apos;t have a listing yet</h1>
         <p className="mb-6 text-muted-foreground">
           Set up your vendor profile to start appearing in Evntly search.

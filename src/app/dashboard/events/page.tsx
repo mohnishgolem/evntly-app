@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -59,7 +60,8 @@ export default async function MyEventsPage() {
           We couldn&apos;t load your events. Refresh to try again.
         </div>
       ) : !events || events.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-border px-6 py-14 text-center">
+        <div className="surface-raised rounded-card px-6 py-12 text-center">
+          <Illustration name="empty-events" className="mx-auto mb-3 size-28" />
           <p className="mb-1 font-semibold">No events yet</p>
           <p className="mb-5 text-sm text-muted-foreground">Tell us about your event and we&apos;ll suggest vendors free on your date.</p>
           <Button size="lg" nativeButton={false} render={<Link href="/plan">Start planning</Link>} />

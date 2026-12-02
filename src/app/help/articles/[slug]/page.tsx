@@ -69,7 +69,7 @@ export default async function HelpArticlePage({ params }: { params: Promise<{ sl
           <h2 id="related-heading" className="mb-3 text-[15px] font-semibold">
             Related
           </h2>
-          <ul className="overflow-hidden rounded-2xl bg-secondary">
+          <ul className="overflow-hidden rounded-2xl surface-raised">
             {related.map((r, i) => (
               <li key={r.slug} className={i < related.length - 1 ? "border-b border-border/60" : ""}>
                 <Link

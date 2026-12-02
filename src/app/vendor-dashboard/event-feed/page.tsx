@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import Link from "next/link";
 import { categoryLabel } from "@/lib/config";
 import { requireVendor } from "@/lib/data/user";
@@ -24,6 +25,7 @@ export default async function VendorEventFeedPage() {
   if (!vendor) {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <Illustration name="listing" className="mx-auto mb-3 size-28" />
         <h1 className="mb-2 text-2xl font-bold">You don&apos;t have a listing yet</h1>
         <p className="mb-6 text-muted-foreground">
           Set up your vendor profile to start applying to events.

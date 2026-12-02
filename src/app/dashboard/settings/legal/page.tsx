@@ -32,12 +32,12 @@ export default async function LegalSettingsPage() {
       <p className="mb-6 text-sm text-muted-foreground">Your email choices and the documents you&apos;ve agreed to.</p>
 
       <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">Emails</h2>
-      <div className="mb-6 overflow-hidden rounded-2xl bg-secondary">
+      <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
         <MarketingConsentToggle initial={status?.marketing === true} />
       </div>
 
       <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">Documents</h2>
-      <ul className="mb-3 overflow-hidden rounded-2xl bg-secondary">
+      <ul className="mb-3 overflow-hidden rounded-2xl surface-raised">
         {records.map((r, i) => (
           <li key={r.document} className={`px-4 py-3 ${i < records.length - 1 ? "border-b border-border/60" : ""}`}>
             <Link href={legalDocumentHref(r.document as LegalDocumentKey)} className="text-[15px] font-medium underline-offset-2 hover:underline">
@@ -59,7 +59,7 @@ export default async function LegalSettingsPage() {
 
       <Link
         href="/dashboard/settings/delete-account"
-        className="flex min-h-12 items-center rounded-2xl bg-secondary px-4 py-3 text-[15px] font-medium text-destructive-text hover:bg-accent"
+        className="flex min-h-12 items-center rounded-2xl surface-raised px-4 py-3 text-[15px] font-medium text-destructive-text hover:bg-accent"
       >
         Delete account
       </Link>

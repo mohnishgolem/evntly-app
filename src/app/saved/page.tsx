@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { Illustration } from "@/components/illustration";
 import { redirect } from "next/navigation";
-import { Heart } from "lucide-react";
 import { getCurrentUser } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { VendorCard } from "@/components/vendor-card";
@@ -28,8 +28,8 @@ export default async function SavedVendorsPage() {
       <p className="mb-6 text-sm text-muted-foreground">Vendors you&apos;ve bookmarked for later.</p>
 
       {!vendors || vendors.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border py-16 text-center">
-          <Heart className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+        <div className="surface-raised rounded-card px-6 py-12 text-center">
+          <Illustration name="empty-saved" className="mx-auto mb-3 size-28" />
           <p className="mb-1 text-lg font-semibold">No saved vendors yet</p>
           <p className="text-sm text-muted-foreground">
             Tap the heart on any vendor to save them here.

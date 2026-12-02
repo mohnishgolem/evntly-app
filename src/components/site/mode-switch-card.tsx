@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, Store } from "lucide-react";
+import { Illustration } from "@/components/illustration";
+import { ArrowLeftRight, ChevronRight } from "lucide-react";
 import { VendorCta } from "@/components/vendor-journey/vendor-cta";
 import { SWITCH_TARGET, type AccountMode } from "@/lib/account-mode";
 import { LIST_BUSINESS_LABEL, listBusinessHref } from "@/lib/entry-points";
@@ -18,7 +19,7 @@ export function ModeSwitchPill({ to }: { to: AccountMode }) {
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-height)+var(--consent-h,0px)+0.75rem)] z-30 flex justify-center px-4 md:sticky md:inset-x-auto md:bottom-8 md:mt-8 md:px-0 print:hidden">
       <Link
         href={target.href}
-        className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-full bg-foreground px-6 text-[15px] font-semibold text-background shadow-lg shadow-black/20 outline-none transition-transform duration-200 ease-standard hover:scale-[1.02] focus-visible:ring-2 focus-visible:ring-ring active:scale-95"
+        className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-full bg-foreground px-6 text-[15px] font-semibold text-background shadow-[0_3px_0_#000,0_10px_24px_-6px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.18)] outline-none transition-transform duration-150 ease-standard focus-visible:ring-2 focus-visible:ring-ring active:translate-y-[3px] active:shadow-[0_0_0_#000,0_4px_10px_-4px_rgba(0,0,0,0.3)] dark:shadow-[0_3px_0_#9a9aa3,0_10px_24px_-6px_rgba(0,0,0,0.5)]"
       >
         <ArrowLeftRight className="size-[18px]" strokeWidth={2} aria-hidden />
         {target.label}
@@ -36,11 +37,9 @@ export function ListBusinessCard() {
     <VendorCta
       href={listBusinessHref("profile")}
       where="profile"
-      className="surface-raised lift mb-6 flex items-center gap-4 rounded-card p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="surface-raised lift press-3d mb-6 flex items-center gap-4 rounded-card p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl [background:var(--gradient-coral)]">
-        <Store className="size-7 text-white" strokeWidth={1.75} aria-hidden />
-      </span>
+      <Illustration name="list-business" className="size-20 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="block text-[17px] font-semibold">{LIST_BUSINESS_LABEL}</span>
         <span className="mt-0.5 block text-sm text-muted-foreground">

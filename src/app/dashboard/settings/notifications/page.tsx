@@ -41,7 +41,7 @@ export default async function NotificationSettingsPage() {
         <h2 id="device" className="mb-2 px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
           Push on this device
         </h2>
-        <div className="rounded-2xl bg-secondary p-4">
+        <div className="rounded-2xl surface-raised p-4">
           <PushToggle publicKey={publicKey} />
         </div>
       </section>
