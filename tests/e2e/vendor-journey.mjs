@@ -15,6 +15,10 @@ const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebK
 
 const b = await chromium.launch({ channel: "chrome" });
 const errors = [];
+// React's development-only Server Component performance track sometimes
+// throws this after a server-side redirect (performance.measure is only
+// called by react-*-development builds, never in production). Not ours.
+const DEV_ONLY = /Failed to execute 'measure' on 'Performance': .* cannot have a negative time stamp/;
 async function device({ width = 390, height = 844, signedIn = false } = {}) {
   const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 700, hasTouch: width < 700, userAgent: IPHONE });
   await ctx.route("**/*", (r) => (ALLOWED.test(r.request().url()) ? r.continue() : r.abort()));
@@ -28,13 +32,142 @@ async function device({ width = 390, height = 844, signedIn = false } = {}) {
     await ctx.addCookies([{ name: "sb-127-auth-token", value: "base64-" + Buffer.from(JSON.stringify(session)).toString("base64url"), domain: "localhost", path: "/" }]);
   }
   const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(e.message.slice(0, 160)));
+  p.on("pageerror", (e) => !DEV_ONLY.test(e.message) && errors.push(e.message.slice(0, 160)));
   return { ctx, p };
 }
 const shot = (p, name, full = false) => p.screenshot({ path: `${out}/${name}.png`, fullPage: full });
 const go = async (p, path) => { const r = await p.goto(BASE + path, { waitUntil: "networkidle" }); await p.waitForTimeout(400); return r?.status(); };
 const draftCookie = async (ctx) => (await ctx.cookies()).find((c) => c.name === "evntly_vdraft");
 const cont = (p) => p.getByRole("button", { name: /^(Continue|Skip for now)$/ }).click();
+
+// ── Timing mode: open claim link → authenticated → listing saved ────────
+// node tests/e2e/vendor-journey.mjs <screenshot dir> --timing
+// A prepared draft (no owner email: ownership by code) is opened on four
+// phone profiles. Every request is measured end to end by the browser
+// against the local stack; typing is instant, so the times are the product's
+// own waiting (page loads, server actions), not a person's reading time.
+const PROFILES = [
+  { name: "iphone-safari", width: 390, height: 844, ua: IPHONE },
+  { name: "android-chrome", width: 412, height: 915, ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36" },
+  { name: "instagram-iab", width: 390, height: 844, ua: IPHONE.replace(" Safari/604.1", " Instagram 357.0.0.25.101 (iPhone15,2; iOS 18_5; en_AU; en-AU; scale=3.00; 1179x2556; 657412345)") },
+  { name: "facebook-iab", width: 390, height: 844, ua: IPHONE.replace(" Safari/604.1", " [FBAN/FBIOS;FBAV/489.0.0.41.109;FBBV/654321;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.5;FBSS/3;FBCR/;FBID/phone;FBLC/en_AU;FBOP/5]") },
+];
+async function seedPrepared(tag) {
+  const token = randomBytes(32).toString("base64url");
+  await fetch(`${MOCK}/rest/v1/vendor_listing_drafts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: crypto.randomUUID(),
+      token_hash: createHash("sha256").update(token).digest("hex"),
+      origin: "assisted", email: null,
+      permission_note: "QA fixture: owner said yes by Instagram DM", permission_at: new Date().toISOString(),
+      data: { serviceType: "photographer", businessName: `QA Harbour Studio ${tag}`, city: "Mosman", eventTypes: ["Wedding", "Birthday"], pricingModel: "from", basePrice: 900, bio: "Relaxed, candid wedding and birthday photography around Sydney.", packages: [{ name: "Half day", description: "4 hours, edited gallery", price: 900, includedHours: 4, inclusions: [], approved: true }] },
+      expires_at: new Date(Date.now() + 864e6).toISOString(),
+      claimed_at: null, revoked_at: null, claim_opened_at: null, updated_at: new Date().toISOString(),
+    }),
+  });
+  return token;
+}
+async function timeClaim(profile) {
+  const ctx = await b.newContext({ viewport: { width: profile.width, height: profile.height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: profile.ua });
+  await ctx.route("**/*", (r) => (ALLOWED.test(r.request().url()) ? r.continue() : r.abort()));
+  await ctx.addInitScript(() => { document.cookie = "evntly_ad_consent=denied; path=/"; document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = "nextjs-portal{display:none!important}"; document.head.appendChild(st); }); });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => !DEV_ONLY.test(e.message) && errors.push(`${profile.name}: ${e.message.slice(0, 160)}`));
+  const email = `qa-${profile.name}-${Date.now()}@example.test`;
+  const tag = `${profile.name}-${Date.now().toString(36)}`;
+  const token = await seedPrepared(tag);
+  const marks = {};
+  const t0 = performance.now();
+  let paused = 0; // test-only waits and screenshots, not the product's time
+  const mark = (k) => (marks[k] = Math.round(performance.now() - t0 - paused));
+  const snap = async (name, full) => { const t = performance.now(); await shot(p, name, full); paused += performance.now() - t; };
+  let taps = 0, typed = 0, screens = 1;
+  const tap = async (loc) => { taps++; await loc.click(); };
+  const type = async (loc, text) => { typed += text.length; await loc.fill(text); };
+
+  await p.goto(`${BASE}/become-a-vendor/claim/${token}`, { waitUntil: "load" });
+  mark("link_open");
+  await snap(`${profile.name}-1-claim-link`);
+  const threeScreens = (await p.getByRole("button", { name: /Looks right: save it as mine/ }).count()) > 0;
+  if (threeScreens) {
+    // Screen 1 (review) → 2 (sign in): one tap.
+    await tap(p.getByRole("button", { name: /Looks right: save it as mine/ }));
+  } else {
+    await tap(p.getByRole("button", { name: /Review and edit my listing/ }));
+    await p.waitForURL("**/become-a-vendor/start?review=1");
+    await p.locator("a", { hasText: "Save my listing" }).waitFor();
+    mark("review"); screens++;
+    await snap(`${profile.name}-2-review`);
+    await tap(p.locator("a", { hasText: "Save my listing" }));
+  }
+  await p.waitForURL("**/become-a-vendor/sign-in");
+  await p.locator("#code-email").waitFor();
+  mark("sign_in_screen"); screens++;
+  const googleShown = (await p.getByRole("button", { name: /Continue with Google/ }).count()) > 0;
+  await snap(`${profile.name}-3-sign-in`);
+  await type(p.locator("#code-email"), email);
+  await tap(p.getByRole("checkbox", { name: /Terms/ }));
+  await tap(p.getByRole("button", { name: "Email me a code" }));
+  await p.locator("#email-code").waitFor();
+  mark("code_sent"); screens++;
+  await snap(`${profile.name}-4-code`);
+  const { code } = await (await fetch(`${MOCK}/__qa/otp?email=${encodeURIComponent(email)}`)).json();
+  await type(p.locator("#email-code"), code); // 6 digits auto-submit
+  await p.waitForURL("**/become-a-vendor/save", { timeout: 20000 });
+  await p.getByRole("button", { name: /Save my listing/ }).waitFor();
+  mark("authenticated"); screens++;
+  await snap(`${profile.name}-5-save`);
+  const pauseStart = performance.now();
+  await p.waitForTimeout(800); // the tour opens after hydration, if it's going to
+  const tourOnSave = (await p.getByText(/Step 1 of 7/).count()) > 0;
+  paused += performance.now() - pauseStart;
+  if (await p.locator("#save-abn").count()) await type(p.locator("#save-abn"), "53004085616");
+  await tap(p.getByRole("checkbox", { name: /Vendor Service Agreement/ }));
+  await tap(p.getByRole("button", { name: /Save my listing/ }));
+  await p.waitForURL("**/vendor-dashboard/finish**", { timeout: 20000 });
+  await p.getByRole("heading", { name: /Finish your listing/ }).waitFor({ timeout: 20000 });
+  mark("listing_saved"); screens++;
+  await snap(`${profile.name}-6-saved`);
+  const savedBanner = (await p.getByText(/is saved$/).count()) > 0;
+  // The vendor never sees the ownership code: it is sent to the business's own
+  // channel and typed here. Simulate the message arriving, then type it.
+  const codeBox = (await p.locator("#ownership-code").count()) > 0;
+  const codeShown = /EV-[A-HJ-NP-Z2-9]{6}/.test(await p.locator("main, body").first().innerText());
+  let codeConfirmed = false;
+  if (codeBox) {
+    const { code: ownership } = await (await fetch(`${MOCK}/__qa/ownership-code?name=${encodeURIComponent(`QA Harbour Studio ${tag}`)}`)).json();
+    await p.locator("#ownership-code").fill(`EV-${ownership}`);
+    await p.getByRole("button", { name: "Confirm" }).click();
+    codeConfirmed = await p.getByText(/Confirmed\. Thanks|Business ownership confirmed/).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+  }
+  const abnStep = (await p.locator("#finish-abn").count()) > 0;
+  await snap(`${profile.name}-7-finish-full`, true);
+  const drafts = await table("vendor_listing_drafts");
+  const claimed = drafts.find((d) => d.data?.businessName === `QA Harbour Studio ${tag}`);
+  await ctx.close();
+  return { profile: profile.name, flow: threeScreens ? "3-screen" : "builder", ...marks, screens, taps, typed_chars: typed, google_button: googleShown, claimed: !!claimed?.claimed_at, ownership: claimed?.ownership_method ?? null, saved_banner: savedBanner, code_box: codeBox, code_hidden: !codeShown, code_confirmed: codeConfirmed, abn_on_finish: abnStep, tour_on_save: tourOnSave };
+}
+if (process.argv.includes("--timing")) {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(out, { recursive: true });
+  const runs = Number(process.env.QA_RUNS ?? 3);
+  const rows = [];
+  // One warm-up so dev-mode compilation isn't counted as the product's time.
+  await timeClaim({ ...PROFILES[0], name: "warmup" }).catch((e) => console.error("warmup", e.message));
+  for (let i = 0; i < runs; i++) for (const prof of PROFILES) rows.push({ run: i + 1, ...(await timeClaim(prof)) });
+  writeFileSync(`${out}/timings.json`, JSON.stringify(rows, null, 2));
+  console.table(rows);
+  const med = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  for (const prof of PROFILES) {
+    const r = rows.filter((x) => x.profile === prof.name);
+    console.log(`${prof.name}: median open→authenticated ${med(r.map((x) => x.authenticated))} ms, open→saved ${med(r.map((x) => x.listing_saved))} ms, ${r[0].screens} screens, ${r[0].taps} taps, ${r[0].typed_chars} chars, Google shown: ${r[0].google_button}, claimed: ${r.every((x) => x.claimed)}`);
+  }
+  console.log(errors.length ? `page errors: ${errors.join(" | ")}` : "no page errors");
+  await b.close();
+  process.exit(0);
+}
 
 // ── 1. Landing ──────────────────────────────────────────────────────────
 let { ctx, p } = await device();
@@ -62,7 +195,7 @@ ok("Landing view recorded with its source", landingViews.some((v) => v.source ==
 
 // ── 2. Builder, one question per screen ─────────────────────────────────
 await p.locator("a", { hasText: "Start your free listing" }).first().click();
-await p.waitForURL("**/become-a-vendor/start");
+await p.waitForURL(/\/become-a-vendor\/start(\?|$)/); // #110 keeps ?src= on the link
 await p.waitForTimeout(500);
 ok("No account needed to start", !(await p.url()).includes("signup"));
 await shot(p, "06-q1-category");
@@ -93,6 +226,9 @@ await cont(p);
 await p.locator("#vj-notes").fill("relaxed candid style. edited gallery in three weeks");
 await p.getByRole("button", { name: /Suggest a description/ }).click();
 await p.getByText(/Suggestion: check it/).waitFor({ timeout: 15000 });
+// The builder may already show a description prepared from the earlier answers;
+// wait for the one written from these notes.
+await p.getByText(/Relaxed candid style/).first().waitFor({ timeout: 15000 }).catch(() => {});
 const suggestion = await p.locator("text=Suggestion: check it").locator("..").innerText();
 ok("Suggested description uses only the vendor's words", /QA Lens Studio is a photographer based in Mosman/.test(suggestion) && /Relaxed candid style/.test(suggestion) && !/\d/.test(suggestion));
 await shot(p, "11-q6-about-suggestion");
@@ -116,7 +252,7 @@ const previewText = await p.getByRole("article", { name: "Listing preview" }).fi
 ok("Preview reflects answers (price, package, events)", /\$900/.test(previewText) && /Event photography/.test(previewText) && /Wedding/.test(previewText));
 await shot(p, "13-review", true);
 const saveLink = p.locator("a", { hasText: "Save my listing" });
-ok("Save asks for a free account only now", (await saveLink.getAttribute("href")) === "/signup?role=vendor");
+ok("Save asks for an account only now (passwordless sign-in)", (await saveLink.getAttribute("href")) === "/become-a-vendor/sign-in");
 const stored = (await table("vendor_listing_drafts"))[0];
 ok("Server copy has every answer", stored.data.city === "Mosman" && stored.data.eventTypes.length === 2 && stored.data.packages[0]?.approved === true);
 
@@ -180,7 +316,8 @@ await go(owner.p, `/become-a-vendor/claim/${claimToken}`);
 ok("Claim page shows the prepared draft privately", (await owner.p.content()).includes("QA Sound Co") && (await owner.p.getByText(/Private\./).count()) > 0);
 ok("Claim page is not indexed and sends no referrer", (await owner.p.locator('meta[name="robots"][content*="noindex"]').count()) > 0 && (await owner.p.locator('meta[name="referrer"][content="no-referrer"]').count()) > 0);
 await shot(owner.p, "16-claim-link", true);
-await owner.p.getByRole("button", { name: /Review and edit my listing/ }).click();
+ok("Claim page offers save-as-mine and edit-first", (await owner.p.getByRole("button", { name: /Looks right: save it as mine/ }).count()) === 1);
+await owner.p.getByRole("button", { name: /Change something first/ }).click();
 await owner.p.waitForURL("**/become-a-vendor/start?review=1");
 await owner.p.waitForTimeout(600);
 ok("Owner lands on review with the team-prepared note", (await owner.p.getByText(/Our team prepared this draft with you/).count()) > 0);
@@ -193,22 +330,33 @@ await owner.ctx.close();
 
 // ── 6. Saving needs a verified account; then ABN + agreement ───────────
 await go(p, "/become-a-vendor/save");
-ok("Signed out: saving goes to sign-up", p.url().includes("/signup?role=vendor"));
+ok("Signed out: saving goes to sign-in", p.url().includes("/become-a-vendor/sign-in"));
 await ctx.close();
 
 const signed = await device({ signedIn: true });
 await signed.ctx.addCookies([{ ...rotated }]);
 await go(signed.p, "/vendor-signup");
+// The redirect is a server-component redirect: on a production build it can land after "load".
+await signed.p.waitForURL("**/become-a-vendor/save", { timeout: 15000 }).catch(() => {});
+await signed.p.getByRole("button", { name: /Save my listing/ }).waitFor({ timeout: 15000 }).catch(() => {});
 ok("After sign-up, a vendor with a draft continues it (not a blank form)", signed.p.url().endsWith("/become-a-vendor/save"), signed.p.url());
-ok("Save page asks for ABN and the agreement", (await signed.p.locator("#save-abn").count()) === 1 && (await signed.p.getByText(/Vendor Service Agreement/).count()) > 0);
 const saveBtn = signed.p.getByRole("button", { name: /Save my listing/ });
-ok("Save stays disabled without a valid ABN and agreement", await saveBtn.isDisabled());
-await signed.p.locator("#save-abn").fill("12 345 678 901");
-ok("Invalid ABN is flagged", (await signed.p.getByText(/doesn't look like a valid ABN/).count()) > 0);
-await signed.p.locator("#save-abn").fill("53 004 085 616");
-await signed.p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
-await shot(signed.p, "18-save-abn-agreement", true);
-ok("Valid ABN + agreement enables Save", await saveBtn.isEnabled());
+if (await signed.p.locator("#save-abn").count()) {
+  ok("Save page asks for ABN and the agreement", (await signed.p.getByText(/Vendor Service Agreement/).count()) > 0);
+  ok("Save stays disabled without a valid ABN and agreement", await saveBtn.isDisabled());
+  await signed.p.locator("#save-abn").fill("12 345 678 901");
+  ok("Invalid ABN is flagged", (await signed.p.getByText(/doesn't look like a valid ABN/).count()) > 0);
+  await signed.p.locator("#save-abn").fill("53 004 085 616");
+  await signed.p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
+  await shot(signed.p, "18-save-abn-agreement", true);
+  ok("Valid ABN + agreement enables Save", await saveBtn.isEnabled());
+} else {
+  // CLAIM_SAVE_BEFORE_ABN=on: confirm & save is one tick; the ABN comes on the finish page.
+  ok("Confirm & save asks only for the agreement", (await signed.p.getByText(/Vendor Service Agreement/).count()) > 0 && (await saveBtn.isDisabled()));
+  await signed.p.getByRole("checkbox", { name: /Vendor Service Agreement/ }).click();
+  await shot(signed.p, "18-confirm-and-save", true);
+  ok("Agreement enables Save", await saveBtn.isEnabled());
+}
 await saveBtn.click();
 await signed.p.waitForURL("**/vendor-dashboard/**", { timeout: 15000 }).catch(() => {});
 ok("Saved listing goes to the finish page (photos, then submit for review)", signed.p.url().includes("/vendor-dashboard/finish"), signed.p.url());
@@ -228,6 +376,15 @@ for (const path of ["/", "/founding-vendors", "/vendor-signup", "/explore", "/pl
   const s = await go(regress.p, path);
   ok(`Existing page still loads: ${path}`, s === 200, String(s));
 }
+// One vendor entry point: old addresses lead to the builder, keeping their source tags.
+await go(regress.p, "/vendor-signup?src=instagram_dm");
+ok("/vendor-signup (signed out) leads to the builder with its source", regress.p.url().endsWith("/become-a-vendor/start?src=instagram_dm"), regress.p.url());
+await go(regress.p, `/signup?role=vendor&next=${encodeURIComponent("/founding-vendors/claim?src=meta_ads&claim=1")}`);
+ok("Vendor sign-up form leads to the builder (founding source kept)", regress.p.url().endsWith("/become-a-vendor/start?src=meta_ads"), regress.p.url());
+await go(regress.p, "/signup");
+ok("Customer sign-up is unchanged", regress.p.url().endsWith("/signup"));
+await go(regress.p, "/founding-vendors?src=meta_ads");
+ok("Founding CTA starts the builder", (await regress.p.locator('a[href^="/become-a-vendor/start?src=meta_ads"]').count()) > 0);
 ok("No page errors", errors.length === 0, errors.join(" | "));
 await b.close();
 console.log(results.join("\n"));

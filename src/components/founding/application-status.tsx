@@ -3,7 +3,6 @@ import { ArrowRight, CheckCircle2, ChevronRight, Circle, Clock, PartyPopper, Pen
 import { Button } from "@/components/ui/button";
 import { ApplicationAction } from "@/components/founding/claim-controls";
 import type { MyFoundingStatus, FoundingApplicationStatus } from "@/lib/data/founding";
-import { MIN_PHOTOS } from "@/lib/profile-completeness";
 import { cn } from "@/lib/utils";
 
 // A vendor's founding application: status, what's next, and the steps.
@@ -30,7 +29,9 @@ export function ApplicationStatusView({
 }) {
   const s = STATUS[application.status];
   const photosDone = checklist.find((c) => c.key === "photos")?.done ?? false;
-  const packagesDone = checklist.find((c) => c.key === "packages")?.done ?? false;
+  const packagesItem = checklist.find((c) => c.key === "packages");
+  const packagesDone = packagesItem?.done ?? false;
+  const quoteVendor = packagesItem?.label === "Your quote details";
   const steps = [
     { label: "Account created and email confirmed", done: true },
     {
@@ -38,8 +39,8 @@ export function ApplicationStatusView({
       done: !!listing,
       href: listing ? undefined : "/vendor-signup",
     },
-    { label: `Add at least ${MIN_PHOTOS} photos of your work`, done: photosDone, href: listing && !photosDone ? "/vendor-dashboard/finish" : undefined },
-    { label: "Add a package (what's included and the price)", done: packagesDone, href: listing && !packagesDone ? "/vendor-dashboard/finish" : undefined },
+    { label: "Add a photo of your work", done: photosDone, href: listing && !photosDone ? "/vendor-dashboard/finish" : undefined },
+    { label: quoteVendor ? "Quote details" : "Add a package (what's included and the price)", done: packagesDone, href: listing && !packagesDone ? "/vendor-dashboard/finish" : undefined },
     { label: "Submitted for review", done: application.status !== "started" && application.status !== "withdrawn" },
     { label: "Approved by the Evntly team", done: application.status === "approved" },
   ];

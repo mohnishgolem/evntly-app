@@ -5,6 +5,9 @@ import Link from "next/link";
 import {
   addDays,
   addMonths,
+  differenceInCalendarDays,
+  endOfMonth,
+  endOfWeek,
   format,
   isSameMonth,
   parseISO,
@@ -99,8 +102,11 @@ export function VendorCalendar({
   }, [bookings, listingId]);
 
   const days = useMemo(() => {
+    // Only the weeks this month touches (4–6 rows), not a fixed 6, so there's
+    // never a whole row of next month.
     const start = startOfWeek(month, { weekStartsOn: 1 });
-    return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+    const end = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
+    return Array.from({ length: differenceInCalendarDays(end, start) + 1 }, (_, i) => addDays(start, i));
   }, [month]);
 
   // Persist with rollback: apply locally, save, restore on failure.
@@ -260,22 +266,27 @@ export function VendorCalendar({
                 aria-pressed={isSelected}
                 className={cn(
                   "relative flex aspect-square min-h-11 flex-col items-stretch rounded-xl p-1 text-left transition-colors sm:aspect-[4/3] sm:p-1.5",
-                  // Past and other-month days stay readable (they're still
-                  // tappable to see past bookings): muted, not faded.
+                  // Past days stay readable (tappable to see past bookings);
+                  // other months' days are clearly faded so this month reads
+                  // as one block, in both themes.
                   inMonth && !isPast ? "text-foreground" : "text-muted-foreground",
-                  !inMonth && "font-normal",
+                  !inMonth && "font-normal opacity-40",
                   isBlocked
                     ? "bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)]"
                     : isWeeklyOff
                       ? "bg-muted/60"
                       : "hover:bg-muted/60",
-                  isSelected && "ring-2 ring-foreground"
+                  // One marker per meaning: today is the filled red date,
+                  // the selected day a soft outline (no ring stacked on today).
+                  isSelected && !isToday && "bg-muted ring-1 ring-border",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 )}
               >
                 <span
                   className={cn(
                     "flex size-6 items-center justify-center rounded-full text-xs font-semibold",
-                    isToday && "bg-[#c2412c] text-white"
+                    isToday && "bg-[#c2412c] text-white",
+                    isToday && isSelected && "ring-2 ring-[#c2412c]/35 ring-offset-1 ring-offset-background"
                   )}
                 >
                   {format(d, "d")}
@@ -318,7 +329,7 @@ export function VendorCalendar({
             Blocked
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="size-3 rounded bg-muted" /> Day off
+            <span className="size-3 rounded border border-border bg-muted" /> Day off
           </span>
         </div>
       </div>

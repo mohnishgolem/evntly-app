@@ -1,0 +1,15 @@
+PASS  A: claimed and saved (iPhone Safari)  (2.1 s from tick to saved)
+PASS  A: the listing's quote services are exactly the ones we prepared  (Engagement shoots;Music videos;Portraits;Wedding photography)
+PASS  A: what they need to quote is copied  (Date, venue and hours of coverage)
+PASS  A: reply time is left for the owner to choose  (null)
+PASS  A: the listing is quote-priced, with no package and no price invented
+PASS  A: the finish page shows their own services, not generic suggestions  (How you quote  You price by quote, so you don't need a fixed package. Tell custo)
+PASS  A: one confirm completes the quote profile (no priced package needed)  (true|24)
+PASS  B: a draft without quote details copies nothing (as before)  (0|)
+PASS  C: logged as a request for staff
+PASS  C: nothing revoked, the email unchanged, the link still claimable  (true|fr-email-536da4@example.com|true)
+PASS  C: not counted as a decline
+PASS  C: a second press the same day isn't logged again  (1)
+PASS  C: claim button still offered
+
+13/13 passed

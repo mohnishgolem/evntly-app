@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { addPortfolioItem, deletePortfolioItem } from "@/lib/actions/portfolio";
 import { createClient } from "@/lib/supabase/client";
+import { prepareImage } from "@/lib/image-prep";
 import {
   PORTFOLIO_ACCEPT,
   PORTFOLIO_BUCKET,
@@ -55,8 +56,10 @@ export function PortfolioUploader({
     startTransition(async () => {
       let ok = 0;
       const failures: string[] = [];
-      for (const [i, file] of files.entries()) {
+      for (const [i, picked] of files.entries()) {
         setProgress({ done: i, total: files.length });
+        // Smaller, and no location data, before it leaves the phone.
+        const file = await prepareImage(picked);
         const fileError = portfolioFileError(file);
         if (fileError) {
           failures.push(`${file.name}: ${fileError}`);
@@ -64,11 +67,20 @@ export function PortfolioUploader({
         }
         // Straight to storage: server actions can't take bodies over 1 MB.
         const path = portfolioPath(userId, providerId, file.type);
-        const { error: uploadError } = await createClient()
-          .storage.from(PORTFOLIO_BUCKET)
-          .upload(path, file, { contentType: file.type });
+        // A dropped connection can make Safari's fetch throw instead of
+        // returning an error: catch it so the vendor is told and can retry.
+        let uploadError: { message: string } | null = null;
+        try {
+          ({ error: uploadError } = await createClient()
+            .storage.from(PORTFOLIO_BUCKET)
+            .upload(path, file, { contentType: file.type }));
+        } catch {
+          failures.push(`${file.name}: ${CONNECTION_LOST}`);
+          continue;
+        }
         if (uploadError) {
-          failures.push(`${file.name}: couldn't upload (${uploadError.message}). Check your connection and try again.`);
+          // The raw error ("Load failed", "Failed to fetch") means nothing to a vendor.
+          failures.push(`${file.name}: couldn't upload. Check your connection and try again.`);
           continue;
         }
         // A dropped connection makes the server action call throw (19 Nov:

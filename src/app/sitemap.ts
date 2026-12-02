@@ -24,7 +24,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/explore`, changeFrequency: "daily", priority: 0.9 },
     ...(BUNDLES_PUBLIC ? [{ url: `${SITE_URL}/bundles`, changeFrequency: "daily" as const, priority: 0.7 }] : []),
     { url: `${SITE_URL}/plan`, changeFrequency: "weekly", priority: 0.6 },
-    { url: `${SITE_URL}/vendor-signup`, changeFrequency: "monthly", priority: 0.5 },
+    // /vendor-signup now redirects to the builder; the landing page is the entry.
+    { url: `${SITE_URL}/become-a-vendor`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/founding-vendors`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/how-it-works`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/help`, changeFrequency: "monthly", priority: 0.5 },

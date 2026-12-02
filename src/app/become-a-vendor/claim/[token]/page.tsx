@@ -4,7 +4,13 @@ import { Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { openClaimLink } from "@/lib/actions/vendor-journey";
-import { draftByToken } from "@/lib/vendor-journey/server";
+import { confirmClaimLink } from "@/lib/actions/claim-flow";
+import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
+import { claimFirst, claimFirstFor, claimSaveBeforeAbn, claimThreeScreens } from "@/lib/vendor-journey/paths";
+import { createClient } from "@/lib/supabase/server";
+import { ClaimForm, DeclinePanel, NewLinkRequest } from "@/components/vendor-journey/claim-form";
+import { FunnelPing } from "@/components/founding/funnel-ping";
+import { draftByToken, inviteStateByToken } from "@/lib/vendor-journey/server";
 import type { ListingDraft } from "@/lib/vendor-journey/draft";
 
 export const metadata: Metadata = {
@@ -26,6 +32,42 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
 
   if (found?.row.origin === "self") return <OwnDraft token={token} draft={found.draft} />;
 
+  if (!found && claimFirst()) {
+    // Say what actually happened to this invitation (never a way in).
+    const invite = await inviteStateByToken(token);
+    if (invite?.state === "claimed") {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <h1 className="text-title">Your listing is already saved</h1>
+          <p className="mt-3 text-muted-foreground">
+            {invite.businessName || "This listing"} has been claimed. Sign in with the same email to carry on where you left off.
+          </p>
+          <Button className="mt-6" size="lg" nativeButton={false} render={<Link href="/become-a-vendor/sign-in">Sign in</Link>} />
+        </div>
+      );
+    }
+    if (invite?.state === "expired") {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <h1 className="text-title">This invitation has expired</h1>
+          <p className="mt-3 text-muted-foreground">
+            Invitations last 14 days. Ask for a new one and we&apos;ll send it in the chat where we messaged you. Nothing you saved is lost.
+          </p>
+          <NewLinkRequest token={token} />
+        </div>
+      );
+    }
+    if (invite?.state === "cancelled") {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <h1 className="text-title">This invitation was cancelled</h1>
+          <p className="mt-3 text-muted-foreground">
+            If that&apos;s a mistake, reply to the message we sent you or email hello@evntlyapp.com.
+          </p>
+        </div>
+      );
+    }
+  }
   if (!found || found.row.origin !== "assisted") {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
@@ -43,11 +85,22 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
   }
 
   const open = openClaimLink.bind(null, token);
+  const confirm = confirmClaimLink.bind(null, token);
+  const abnLater = claimSaveBeforeAbn();
+  const threeScreens = claimThreeScreens();
+  if (claimFirstFor(found.row)) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return <ClaimFirstPage token={token} found={found} signedIn={!!user} />;
+  }
 
   return (
     <div className="min-h-full bg-canvas">
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-14">
         <div>
+          {threeScreens && <ClaimSteps current={1} />}
           <p className="text-eyebrow text-primary-text">Prepared for you by Evntly</p>
           <h1 className="mt-2 text-[30px] leading-tight font-bold tracking-tight sm:text-[38px]">
             We&apos;ve drafted your listing. Is it right?
@@ -67,23 +120,42 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
             <li className="flex gap-3">
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
               <span>
-                <span className="font-semibold">You&apos;re in control.</span> To save it you&apos;ll confirm your email, add your ABN and accept
-                the vendor agreement, the same as every Evntly vendor.
+                <span className="font-semibold">You&apos;re in control.</span>{" "}
+                {abnLater
+                  ? "Saving it takes a minute: sign in with your email and accept the vendor agreement. Your ABN and photos come next, before anything goes live."
+                  : "To save it you'll sign in with your email, add your ABN and accept the vendor agreement, the same as every Evntly vendor."}
+                {!found.row.email && (
+                  <> Then we&apos;ll send a short code to your business&apos;s Instagram, Facebook or website email for you to type in, so we know it&apos;s really you.</>
+                )}
               </span>
             </li>
           </ul>
 
-          <form action={open} className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button type="submit" size="lg">
-              Review and edit my listing
-            </Button>
-            <Button
-              variant="raised"
-              size="lg"
-              nativeButton={false}
-              render={<a href="mailto:hello@evntlyapp.com?subject=Please%20delete%20my%20Evntly%20draft">Not for me: delete it</a>}
-            />
-          </form>
+          {threeScreens ? (
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <form action={confirm}>
+                <Button type="submit" size="lg" className="w-full">
+                  Looks right: save it as mine
+                </Button>
+              </form>
+              <form action={open}>
+                <Button type="submit" size="lg" variant="raised" className="w-full">
+                  Change something first
+                </Button>
+              </form>
+            </div>
+          ) : (
+            <form action={open} className="mt-8">
+              <Button type="submit" size="lg">
+                Review and edit my listing
+              </Button>
+            </form>
+          )}
+          <p className="mt-3 text-sm">
+            <a className="text-muted-foreground underline underline-offset-2" href="mailto:hello@evntlyapp.com?subject=Please%20delete%20my%20Evntly%20draft">
+              Not my business, or not for me: delete it
+            </a>
+          </p>
           <p className="mt-3 text-sm text-muted-foreground">Free to list. Questions? Reply to the message we sent you, or email hello@evntlyapp.com.</p>
         </div>
 
@@ -133,6 +205,80 @@ function OwnDraft({ token, draft }: { token: string; draft: ListingDraft }) {
         </div>
         <div>
           <ListingPreview draft={draft} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Claim-first (Sai, 1 Dec 2026): review, then claim right here with one
+// consent tick and an emailed code. Trust details up front.
+function ClaimFirstPage({
+  token,
+  found,
+  signedIn,
+}: {
+  token: string;
+  found: NonNullable<Awaited<ReturnType<typeof draftByToken>>>;
+  signedIn: boolean;
+}) {
+  const open = openClaimLink.bind(null, token);
+  const emailGiven = found.row.email_source === "owner_provided" && !!found.row.email;
+  const prepared = new Date(found.row.created_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" });
+  return (
+    <div className="min-h-full bg-canvas">
+      <FunnelPing event="claim_reviewed" />
+      <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-14">
+        <div className="min-w-0">
+          <p className="text-eyebrow text-primary-text">Prepared for you by Evntly</p>
+          <h1 className="mt-2 text-[30px] leading-tight font-bold tracking-tight sm:text-[38px]">Your Evntly profile is ready to claim</h1>
+          <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground">
+            You said yes in our chat, so on {prepared} we drafted this from your public business profile. Check it, then claim it: it takes about a
+            minute. It stays private until you submit it and we&apos;ve checked it.
+          </p>
+          <ul className="mt-6 space-y-3 text-[15px]">
+            <li className="flex gap-3">
+              <Lock className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="font-semibold">Private.</span> Nobody else can see this draft. Don&apos;t forward this link.
+              </span>
+            </li>
+            <li className="flex gap-3">
+              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="font-semibold">Free to list.</span> See the{" "}
+                <Link href="/founding-vendors" target="_blank" className="underline underline-offset-2">
+                  Founding Vendor terms
+                </Link>{" "}
+                for how it works. We can&apos;t promise enquiries or bookings, and a real person checks every listing.
+                {!emailGiven && found.row.email_source !== "published" && (
+                  <> After you claim it, we&apos;ll send a short code to your business&apos;s Instagram or Facebook to confirm it&apos;s really yours.</>
+                )}
+              </span>
+            </li>
+          </ul>
+          <ClaimForm token={token} emailGiven={emailGiven} signedIn={signedIn} />
+          <form action={open} className="mt-3">
+            <Button type="submit" size="lg" variant="raised" className="w-full">
+              Change something first
+            </Button>
+          </form>
+          <DeclinePanel token={token} />
+          <p className="mt-4 text-sm text-muted-foreground">
+            Not ready yet? Close this page: your link keeps working until{" "}
+            {new Date(found.row.expires_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" })}, and anything you save
+            stays saved.
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Questions? Reply to the message we sent you, or email hello@evntlyapp.com. How we handle your details:{" "}
+            <Link href="/privacy-policy" target="_blank" className="underline underline-offset-2">
+              Privacy Policy
+            </Link>
+            .
+          </p>
+        </div>
+        <div>
+          <ListingPreview draft={found.draft} />
         </div>
       </div>
     </div>

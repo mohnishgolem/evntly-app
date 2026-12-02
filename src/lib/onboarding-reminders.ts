@@ -1,5 +1,5 @@
 import { isTestVendorAccount } from "@/lib/acquisition/test-accounts";
-import { FINISH_PATH, isListingComplete, MIN_PACKAGES, MIN_PHOTOS } from "@/lib/listing-completion";
+import { descriptionAsk, descriptionOk, FINISH_PATH, isListingComplete, MIN_PACKAGES, minPhotosFor } from "@/lib/listing-completion";
 import { SETUP_TIME } from "@/lib/vendor-terms";
 
 // Onboarding reminders for the two groups the draft reminders never reach
@@ -81,6 +81,8 @@ export type DueOnboardingReminder = {
   listingName?: string;
   photos?: number;
   packages?: number;
+  category?: string | null;
+  description?: string | null;
 };
 
 export function pickNoListingReminders(
@@ -105,6 +107,9 @@ export type LiveListingCandidate = Account & {
   liveSince: string;
   photos: number;
   packages: number;
+  quoteProfile?: boolean;
+  category?: string | null;
+  description?: string | null;
 };
 
 export function pickLiveIncompleteReminders(
@@ -118,16 +123,20 @@ export function pickLiveIncompleteReminders(
     if (isTestVendorAccount({ role: c.role, email: c.email, isDemo: c.isDemo, campaign: c.campaign ?? null, listingName: c.listingName })) continue;
     if (!isEligibleAccount(c, Date.parse(c.liveSince))) continue;
     const kind = dueStep(LIVE_INCOMPLETE_SCHEDULE, hoursSince(c.liveSince, now), sentFor(sent, c.userId), LIVE_INCOMPLETE_MAX_AGE_HOURS);
-    if (kind) due.push({ userId: c.userId, email: c.email!, kind, listingName: c.listingName, photos: c.photos, packages: c.packages });
+    if (kind)
+      due.push({ userId: c.userId, email: c.email!, kind, listingName: c.listingName, photos: c.photos, packages: c.packages, category: c.category, description: c.description });
   }
   return due;
 }
 
 /** What a listing still needs, in words ("2 more photos of your work and one package"). */
-export function missingParts(photos: number, packages: number): string {
-  const morePhotos = Math.max(0, MIN_PHOTOS - photos);
+export function missingParts(photos: number, packages: number, category?: string | null, description?: string | null): string {
+  const morePhotos = Math.max(0, minPhotosFor(category) - photos);
+  // Legacy callers pass no category: no description rule for them (as isListingComplete).
+  const needsDescription = category !== undefined && !descriptionOk(category, description);
   return [
     morePhotos ? `${morePhotos} ${photos ? "more " : ""}photo${morePhotos === 1 ? "" : "s"} of your work` : null,
+    needsDescription ? descriptionAsk(category) : null,
     packages < MIN_PACKAGES ? "one package (what's included and the price)" : null,
   ]
     .filter(Boolean)
@@ -162,7 +171,7 @@ export function onboardingReminderEmail(r: DueOnboardingReminder): ReminderEmail
     case "live_incomplete_48h":
     case "live_incomplete_7d": {
       const name = r.listingName ?? "Your listing";
-      const missing = missingParts(r.photos ?? 0, r.packages ?? 0);
+      const missing = missingParts(r.photos ?? 0, r.packages ?? 0, r.category, r.description);
       return {
         subject: r.kind === "live_incomplete_48h" ? `Finish ${name} on Evntly` : `${name} is still missing ${r.packages ? "photos" : "a package"}`,
         heading: "Your listing is live but not finished",

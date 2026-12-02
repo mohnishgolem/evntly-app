@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashInviteToken, looksLikeInviteToken, newInviteToken } from "@/lib/founding/tokens";
 import { parseDraft, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { canContinueFromCookie } from "@/lib/vendor-journey/ownership";
 
 // Server side of private listing drafts (public.vendor_listing_drafts,
 // migrations 20261130090000 and 20261202090000). Service role only; every
@@ -34,18 +35,28 @@ export type DraftRow = {
   created_at: string;
   updated_at: string;
   provider_id: string | null;
+  prospect_id: string | null;
+  email_source: "owner_provided" | "published" | null;
+  ownership_method: "email_match" | "email_review" | "channel_code" | null;
+  ownership_verified_at: string | null;
+  ownership_rejected_at: string | null;
   pending_user_id: string | null;
   source: string | null;
   campaign: string | null;
 };
 
-export type StoredDraft = { row: DraftRow; draft: ListingDraft };
+export type StoredDraft = {
+  row: DraftRow;
+  draft: ListingDraft;
+  /** Hash of the link this browser opened it with; null when found by verified email. */
+  tokenHash: string | null;
+};
 
 /** Who is asking for a draft: the signed-in account, if any. */
 export type DraftViewer = { id?: string | null; email?: string | null; emailVerified: boolean };
 
 const COLUMNS =
-  "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, pending_user_id, source, campaign";
+  "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, pending_user_id, source, campaign, prospect_id, email_source, ownership_method, ownership_verified_at, ownership_rejected_at";
 
 /** The service-role client, untyped for this table (not in generated types yet). */
 export function draftsDb(): SupabaseClient | null {
@@ -58,6 +69,33 @@ export function isUsable(row: Pick<DraftRow, "claimed_at" | "revoked_at" | "expi
 
 export function draftExpiry(now = Date.now()) {
   return new Date(now + DRAFT_DAYS * 86_400_000).toISOString();
+}
+
+/** Invitations our team sends (claim links) last 14 days (Sai, 1 Dec 2026). */
+export const INVITE_DAYS = 14;
+export function inviteExpiry(now = Date.now()) {
+  return new Date(now + INVITE_DAYS * 86_400_000).toISOString();
+}
+
+/**
+ * The invitation a link points at, whatever its state (claimed, cancelled,
+ * expired), so the claim page can say what happened. Never used to claim:
+ * draftByToken() is the only way in.
+ */
+export async function inviteStateByToken(token: string | null | undefined): Promise<
+  { id: string; state: "claimed" | "cancelled" | "expired"; businessName: string } | null
+> {
+  if (!looksLikeInviteToken(token)) return null;
+  const db = draftsDb();
+  if (!db) return null;
+  const { data } = await db.from("vendor_listing_drafts").select("id, origin, data, claimed_at, revoked_at, expires_at").eq("token_hash", hashInviteToken(token)).maybeSingle();
+  const row = data as { id: string; origin: string; data: unknown; claimed_at: string | null; revoked_at: string | null; expires_at: string } | null;
+  if (!row || row.origin !== "assisted") return null;
+  const businessName = parseDraft(row.data).businessName.trim();
+  if (row.claimed_at) return { id: row.id, state: "claimed", businessName };
+  if (row.revoked_at) return { id: row.id, state: "cancelled", businessName };
+  if (new Date(row.expires_at).getTime() <= Date.now()) return { id: row.id, state: "expired", businessName };
+  return null;
 }
 
 export function newDraftToken() {
@@ -84,7 +122,7 @@ export async function draftByToken(token: string | null | undefined): Promise<St
   if (!db) return null;
   const { data } = await db.from("vendor_listing_drafts").select(COLUMNS).eq("token_hash", hashInviteToken(token)).maybeSingle();
   const row = data as DraftRow | null;
-  return row && isUsable(row) ? { row, draft: parseDraft(row.data) } : null;
+  return row && isUsable(row) ? { row, draft: parseDraft(row.data), tokenHash: hashInviteToken(token) } : null;
 }
 
 /** This browser's draft (from the httpOnly cookie), if it is still open. */
@@ -110,7 +148,7 @@ export async function draftForAccount(user: DraftViewer): Promise<StoredDraft | 
     .order("updated_at", { ascending: false })
     .limit(1);
   const row = (data?.[0] ?? null) as DraftRow | null;
-  return row && row.pending_user_id === user.id && isUsable(row) ? { row, draft: parseDraft(row.data) } : null;
+  return row && row.pending_user_id === user.id && isUsable(row) ? { row, draft: parseDraft(row.data), tokenHash: null } : null;
 }
 
 /**
@@ -121,30 +159,49 @@ export async function draftForAccount(user: DraftViewer): Promise<StoredDraft | 
  * Assisted drafts are only ever returned for the email the owner gave
  * permission with.
  */
-export async function pendingDraftFor(user: DraftViewer): Promise<(StoredDraft & { via: "cookie" | "account" | "email" }) | null> {
-  const own = await draftFromCookie();
-  const email = user.email?.trim().toLowerCase() ?? "";
-  if (own) {
-    // The cookie is the draft's bearer credential, as before.
-    if (own.row.origin === "self") return { ...own, via: "cookie" };
-    if (own.row.origin === "assisted" && user.emailVerified && own.row.email?.toLowerCase() === email) return { ...own, via: "cookie" };
+/**
+ * `linkToken`: the claim link this very request holds (claim-first, signed
+ * in): used instead of the cookie, which the same request has only just set
+ * and may not read back. Same bearer rules as the cookie.
+ */
+export async function pendingDraftFor(user: DraftViewer, linkToken?: string): Promise<(StoredDraft & { via: "claim" | "cookie" | "account" | "email" }) | null> {
+  const db = draftsDb();
+  // A claim this account already holds (a retry after a lost reply or a
+  // failed save): continue it, whatever link or cookie this browser has.
+  if (user.id && db) {
+    const { data: held } = await db
+      .from("vendor_listing_drafts")
+      .select(COLUMNS)
+      .eq("claimed_by", user.id)
+      .is("provider_id", null)
+      .not("claimed_at", "is", null)
+      // A revoked claim is never resumed (20261208090000).
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (held) return { row: held as DraftRow, draft: parseDraft((held as DraftRow).data), tokenHash: null, via: "claim" };
   }
+  const own = linkToken ? await draftByToken(linkToken).then((f) => (f ? { ...f, token: linkToken } : null)) : await draftFromCookie();
+  const email = user.email?.trim().toLowerCase() ?? "";
+  // The cookie is the draft's bearer credential, as before. Prepared drafts
+  // without an email (owner known by Instagram or website) only reach a
+  // verified account through the cookie their claim link set; that claim
+  // then needs a channel code before approval (ownership.ts).
+  if (own && canContinueFromCookie(own.row, { email: user.email, emailVerified: user.emailVerified })) return { ...own, via: "cookie" };
   const linked = await draftForAccount(user);
   if (linked) return { ...linked, via: "account" };
-  if (!user.emailVerified || !email) return null;
-  const db = draftsDb();
-  if (!db) return null;
+  if (!user.emailVerified || !email || !db) return null;
   const { data } = await db
     .from("vendor_listing_drafts")
     .select(COLUMNS)
-    .ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`))
+    // PostgREST also reads * as a wildcard.
+    .ilike("email", email.replace(/[\\%_*]/g, (c) => `\\${c}`))
     .is("claimed_at", null)
     .is("revoked_at", null)
     .gt("expires_at", new Date().toISOString())
     .order("updated_at", { ascending: false })
     .limit(1);
   const row = (data?.[0] ?? null) as DraftRow | null;
-  return row ? { row, draft: parseDraft(row.data), via: "email" } : null;
+  return row ? { row, draft: parseDraft(row.data), tokenHash: null, via: "email" } : null;
 }
 
 /**
@@ -210,3 +267,65 @@ export function claimPath(token: string) {
 }
 
 export const looksLikeDraftToken = looksLikeInviteToken;
+
+export type DraftEventAction =
+  | "prepared"
+  | "edited"
+  | "link_issued"
+  | "link_revoked"
+  | "link_opened"
+  | "claimed"
+  | "claim_resumed"
+  | "claim_released"
+  | "listing_linked"
+  | "code_sent"
+  | "code_failed"
+  | "ownership_verified"
+  | "ownership_rejected"
+  | "removal_requested"
+  | "link_requested";
+
+/** Audit log (vendor_listing_draft_events). Never blocks the action it records. */
+export async function logDraftEvent(draftId: string, action: DraftEventAction, actorUserId: string | null, note?: string) {
+  const db = draftsDb();
+  if (!db) return;
+  const { error } = await db
+    .from("vendor_listing_draft_events")
+    .insert({ draft_id: draftId, action, actor_user_id: actorUserId, note: note?.slice(0, 500) ?? null });
+  if (error) console.error("[drafts] audit log failed:", error.message);
+}
+
+/** The ownership state of the assisted draft a listing was claimed from, if any. */
+export async function claimOwnershipForProvider(providerId: string) {
+  const db = draftsDb();
+  if (!db) return null;
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    // Never the code: it's sent to the business's channel, not shown to the claimant.
+    .select("id, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_attempts, ownership_code_sent_at")
+    .eq("provider_id", providerId)
+    .eq("origin", "assisted")
+    .maybeSingle();
+  return (data ?? null) as
+    | (Pick<DraftRow, "id" | "ownership_method" | "ownership_verified_at" | "ownership_rejected_at"> & { ownership_attempts: number; ownership_code_sent_at: string | null })
+    | null;
+}
+
+/**
+ * The masked trusted business email a claimant may verify with, or null when
+ * the option is off or the address isn't trusted (the database decides:
+ * business_email_trust, migration 20261205090000).
+ */
+export async function trustedBusinessEmailFor(draftId: string): Promise<string | null> {
+  const { businessEmailVerifyEnabled, maskEmail } = await import("@/lib/vendor-journey/business-email");
+  if (!businessEmailVerifyEnabled()) return null;
+  const db = draftsDb();
+  if (!db) return null;
+  const [{ data: t }, { data: d }] = await Promise.all([
+    db.rpc("business_email_trust", { p_draft_id: draftId }),
+    db.from("vendor_listing_drafts").select("business_email").eq("id", draftId).maybeSingle(),
+  ]);
+  const trusted = (t as { trusted: boolean }[] | null)?.[0]?.trusted === true;
+  const email = (d as { business_email: string | null } | null)?.business_email;
+  return trusted && email ? maskEmail(email) : null;
+}

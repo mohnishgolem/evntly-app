@@ -8,7 +8,9 @@ export const privacyPolicy: LegalDocument = {
   version: LEGAL_VERSIONS.privacy_policy,
   // 24 Nov 2026: event planner (planner activity, the plan cookie, guest
   // drafts). Same purposes, no new third party: notice only, no re-acceptance.
-  lastUpdated: "2026-11-24",
+  // 2 Dec 2026: the page-view ID is also kept in a first-party cookie
+  // (evntly_vid). Same purpose, nothing new collected: notice only.
+  lastUpdated: "2026-12-02",
   summary: "What personal information Evntly collects, why, who we share it with, and your choices and rights.",
   keyPoints: [
     "We collect what we need to run the marketplace: your account, events, listings, messages, quotes and bookings.",
@@ -145,7 +147,7 @@ export const privacyPolicy: LegalDocument = {
       id: "cookies",
       title: "8. Cookies and browser storage",
       blocks: [
-        "We use cookies that are needed to keep you signed in and secure, and one that helps the event planner work: when you leave your plan to look at vendors, `evntly_plan_event` remembers which of your events you're browsing for (for up to 7 days, or until you log out), so a quote request lands on the right event. It holds only the event's ID. In your browser's local storage we keep your light/dark theme choice, the random ID used for page-view counts and, if you start planning before creating an account, your plan draft until you save it. If you block cookies, you won't be able to sign in.",
+        "We use cookies that are needed to keep you signed in and secure, and one that helps the event planner work: when you leave your plan to look at vendors, `evntly_plan_event` remembers which of your events you're browsing for (for up to 7 days, or until you log out), so a quote request lands on the right event. It holds only the event's ID. In your browser's local storage we keep your light/dark theme choice, the random ID used for page-view counts (also kept in a first-party cookie, `evntly_vid`, so steps like creating an account or saving a listing are counted with the visit that led to them; it is removed if your browser sends Do Not Track or Global Privacy Control) and, if you start planning before creating an account, your plan draft until you save it. If you block cookies, you won't be able to sign in.",
         "**Ad measurement (Meta), only if you allow it.** We advertise to event businesses on Facebook and Instagram. When ad measurement is switched on, a banner asks whether you allow it, and nothing Meta-related loads until you press Allow. If you allow it, Meta's Pixel sets its own cookies (`_fbp`, and `_fbc` if you came from one of our ads) and tells Meta about page visits and, if you sign up as a Vendor and confirm your email, that a vendor registration happened. Our server sends the same registration to Meta (Conversions API) with your IP address, browser type and those Meta cookies, so Meta can match it to the ad. We never send your name, email address, phone number or account details. Meta uses this under its own privacy policy, including to measure and improve ads. If you press No thanks, or your browser sends Do Not Track or Global Privacy Control, none of this happens; choosing No thanks later also deletes Meta's cookies from our site. To change your mind at any time, use **Ad choices** at the bottom of any page: it stops Meta measurement straight away, deletes Meta's cookies from our site and asks again. We only report a vendor registration once, for a newly created account, when its email is first confirmed.",
       ],
     },

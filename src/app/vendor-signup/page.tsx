@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { VendorSignupWizard } from "@/components/vendor-signup-wizard";
 import { pendingDraftFor } from "@/lib/vendor-journey/server";
+import { builderPath, singleVendorEntry } from "@/lib/vendor-journey/paths";
 import { Button } from "@/components/ui/button";
 import { FEE_CHANGE_PROMISE, FEE_SUMMARY, SETUP_TIME } from "@/lib/vendor-terms";
 
@@ -19,8 +20,16 @@ const WHAT_YOU_NEED = [
 // one, and asking at the end lost everything they'd typed. Signed-in users who already have a listing are sent to manage
 // it instead of filling in a form that would only bounce them on submit —
 // submitVendorListing allows one listing per account.
-export default async function VendorSignupPage() {
-  const session = await getCurrentUser();
+export default async function VendorSignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [session, params] = await Promise.all([getCurrentUser(), searchParams]);
+  // One way in: this old address (emails, bookmarks, ads) leads to the
+  // listing builder, keeping the link's source tags.
+  const single = singleVendorEntry();
+  if (single && !session) redirect(builderPath(params));
   if (session) {
     const supabase = await createClient();
     const { data: existing } = await supabase
@@ -40,6 +49,8 @@ export default async function VendorSignupPage() {
     } = await supabase.auth.getUser();
     const draft = await pendingDraftFor({ id: user?.id, email: user?.email, emailVerified: !!user?.email_confirmed_at });
     if (draft) redirect("/become-a-vendor/save");
+    // No listing and no draft yet: build one (no questions asked twice).
+    if (single) redirect(builderPath(params));
   }
 
   if (!session) {

@@ -8,6 +8,8 @@ import { isBookingReturn, safeNextPath, isPlanReturn } from "@/lib/safe-redirect
 import { isFoundingPath } from "@/lib/founding/sources";
 import { FunnelPing } from "@/components/founding/funnel-ping";
 import { FEE_SUMMARY, PHOTO_RULE } from "@/lib/vendor-terms";
+import { redirect } from "next/navigation";
+import { builderPath, isVendorJourneyPath, singleVendorEntry, tagsFromNext } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = {
   title: "Sign up",
@@ -25,6 +27,21 @@ export default async function SignupPage({
   const review = isReviewReturn(next);
   const founding = role === "vendor" && isFoundingPath(next);
   const plan = !founding && isPlanReturn(next);
+
+  // One way in for vendors: the listing builder (no account needed to
+  // start). Booking, review and plan returns, journey sign-ins with the
+  // passwordless page switched off, and founding invites keep this form.
+  if (
+    role === "vendor" &&
+    singleVendorEntry() &&
+    !booking &&
+    !review &&
+    !plan &&
+    !isVendorJourneyPath(next) &&
+    !tagsFromNext(next)?.has("invite")
+  ) {
+    redirect(builderPath(tagsFromNext(next)));
+  }
 
   return (
     <div className="mx-auto flex max-w-sm flex-col justify-center px-4 py-16">

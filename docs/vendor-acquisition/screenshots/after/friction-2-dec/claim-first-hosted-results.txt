@@ -1,0 +1,73 @@
+PASS  iphone-safari: claimed and saved privately
+PASS  iphone-safari: ownership verified by the owner's email
+PASS  iphone-safari: the one tick recorded every document  (cancellation_policy,customer_terms,privacy_policy,vendor_agreement,vendor_fee_schedule)
+PASS  iphone-safari: no "Before you continue" prompt after claiming
+PASS  iphone-safari: submitted with ONE photo (1-photo rule live on staging)  (pending_review)
+PASS  iphone-safari: photo resized (long edge <= 2560 px) and its GPS location removed  (stored 1915 KB, 2560x1920, GPS False, EXIF tags 1 (original 1943 KB, 4032x3024, GPS))
+PASS  instagram-ios: claimed and saved privately
+PASS  instagram-ios: ownership verified by the owner's email
+PASS  instagram-ios: the one tick recorded every document  (cancellation_policy,customer_terms,privacy_policy,vendor_agreement,vendor_fee_schedule)
+PASS  instagram-ios: no "Before you continue" prompt after claiming
+PASS  instagram-ios: submitted with ONE photo (1-photo rule live on staging)  (pending_review)
+PASS  instagram-ios: photo resized (long edge <= 2560 px) and its GPS location removed  (stored 1915 KB, 2560x1920, GPS False, EXIF tags 1 (original 1943 KB, 4032x3024, GPS))
+PASS  Accessibility (axe, WCAG A/AA): claim page: no critical or serious issues  (none)
+PASS  Accessibility (axe, WCAG A/AA): saved screen: no critical or serious issues  (none)
+PASS  android-chrome: claimed and saved privately
+PASS  android-chrome: ownership verified by the owner's email
+PASS  android-chrome: the one tick recorded every document  (cancellation_policy,customer_terms,privacy_policy,vendor_agreement,vendor_fee_schedule)
+PASS  android-chrome: no "Before you continue" prompt after claiming
+PASS  Accessibility (axe, WCAG A/AA): finish page: no critical or serious issues  (none)
+PASS  android-chrome: submitted with ONE photo (1-photo rule live on staging)  (pending_review)
+PASS  android-chrome: photo resized (long edge <= 2560 px) and its GPS location removed  (stored 1074 KB, 2560x1920, GPS False, EXIF tags 0 (original 1943 KB, 4032x3024, GPS))
+PASS  facebook-android: claimed and saved privately
+PASS  facebook-android: ownership verified by the owner's email
+PASS  facebook-android: the one tick recorded every document  (cancellation_policy,customer_terms,privacy_policy,vendor_agreement,vendor_fee_schedule)
+PASS  facebook-android: no "Before you continue" prompt after claiming
+PASS  facebook-android: submitted with ONE photo (1-photo rule live on staging)  (pending_review)
+PASS  facebook-android: photo resized (long edge <= 2560 px) and its GPS location removed  (stored 1074 KB, 2560x1920, GPS False, EXIF tags 0 (original 1943 KB, 4032x3024, GPS))
+PASS  Stolen link (other account): no listing, claim not taken  (https://evntly-go1yxi5qz-mohnishgolems-projects.vercel.app/become-a-vendor/save)
+PASS  Stolen link: the page doesn't reveal the owner's full email
+PASS  Pre-bound email: an injected address is ignored (no account made for it)
+PASS  Simultaneous claims: exactly one listing
+PASS  Duplicate claim by another account after it's saved: refused
+PASS  Typed email: saved, ownership NOT verified (channel code pending)
+PASS  Typed email: saved screen says we'll message a code (no false 'verified')
+PASS  Typed email: the database refuses approval until ownership is confirmed
+PASS  Link previews: opening the link doesn't mark it opened, claim it or use it up
+PASS  Forwarded link 'Not interested': invitation NOT revoked, business NOT marked do-not-contact
+PASS  Forwarded link 'Not interested': logged once for staff to confirm
+PASS  Forwarded link 'Not interested': doesn't claim to have deleted anything
+PASS  Forwarded link 'Not interested': the genuine owner can still claim  (https://evntly-go1yxi5qz-mohnishgolems-projects.vercel.app/become-a-vendor/saved)
+PASS  Undeliverable address: a clear message on the claim page, no dead-end code screen  (We couldn't send a code just now. Please wait a minute and try again.)
+PASS  Closed before claiming, back later in Safari: claims fine  (https://evntly-go1yxi5qz-mohnishgolems-projects.vercel.app/become-a-vendor/saved)
+PASS  Failed photo upload: says so and how to fix it
+PASS  Retry after a failed upload works
+PASS  Came back on another device: ABN and photo still there
+PASS  Came back: lands on their own listing, nothing to redo  (https://evntly-go1yxi5qz-mohnishgolems-projects.vercel.app/vendor-dashboard/finish)
+PASS  Slow 3G: claim still completes  (claim page 3 s, claim to saved 2 s)
+PASS  Claim page: no bottom navigation
+PASS  Claim page: 'Claim my profile' is fully visible and tappable (nothing on top of it)
+PASS  Claim page: says 'Free to list' at most once  (1)
+PASS  Claim page: a clear way to leave and come back later
+PASS  Email sign-in page (/auth/confirm): no bottom navigation  (0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+PASS  Saved screen: no bottom navigation
+PASS  Finish page: the offer to set it up for them appears once
+PASS  Claimed link opened again: 'already saved', no claim form
+PASS  Expired link: says it has expired, no claim form
+PASS  Expired link: 'Ask for a new link' confirms
+PASS  Expired link: asking twice logs one request (no spam to the team)
+PASS  Reissued: the old link no longer opens the claim form
+PASS  Reissued: the new link opens the same prepared listing
+PASS  Cancelled link: says so, no claim form even for the right email
+PASS  Pilot mode: invitations outside the pilot keep the current flow
+PASS  Fallback save screen: 'already accepted', no second agreement tick
+PASS  Fallback save: listing created without recording the agreement twice  (consents 5 -> 5)
+PASS  Funnel steps recorded on staging  (abn_added:5,claim_declined:1,claim_link_opened:15,claim_reviewed:17,claim_saved:10,claim_started:15,code_failed:2,listing_created:11,listing_submitted:4,ownership_verified:10,photo_added:5,profile_enhanced:5,signup_error:2)
+PASS  Funnel: no codes, emails or claim tokens
+
+iphone-safari: claim 16 s (sign-in by link, no email wait), finish to submitted 10 s (automated)
+instagram-ios: claim 8 s (sign-in by link, no email wait), finish to submitted 10 s (automated)
+android-chrome: claim 8 s (sign-in by link, no email wait), finish to submitted 9 s (automated)
+facebook-android: claim 7 s (sign-in by link, no email wait), finish to submitted 9 s (automated)
+
+66/66 passed

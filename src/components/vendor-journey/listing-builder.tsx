@@ -16,6 +16,8 @@ import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { cn } from "@/lib/utils";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import { packageTemplatesFor } from "@/lib/package-templates";
+import { descriptionMinFor } from "@/lib/listing-completion";
+import { plainDescription } from "@/lib/vendor-journey/plain-description";
 import { analyticsVisitorId, trackVendorJourney } from "@/lib/track-client";
 import { funnelParamsFrom } from "@/lib/page-views";
 import { emailDraftLink, forgetDraft, saveListingDraft, suggestListingCopy } from "@/lib/actions/vendor-journey";
@@ -60,6 +62,8 @@ export type BuilderProps = {
   server: { draft: ListingDraft; updatedAt: string; origin: "self" | "assisted" } | null;
   signedIn: boolean;
   startOnReview?: boolean;
+  /** Where a signed-out vendor goes to save (passwordless sign-in, or the old sign-up form). */
+  signInHref?: string;
 };
 
 export function ListingBuilder(props: BuilderProps) {
@@ -81,6 +85,7 @@ export function ListingBuilder(props: BuilderProps) {
 function Builder({
   server,
   signedIn,
+  signInHref = "/signup?role=vendor",
   initial,
   persist,
 }: BuilderProps & { initial: { draft: ListingDraft; step: number } | null; persist: boolean }) {
@@ -202,6 +207,8 @@ function Builder({
                 update={update}
                 onPicked={() => setTimeout(() => go(step + 1), 180)}
                 signedIn={signedIn}
+                signInHref={signInHref}
+                assisted={assisted}
                 goTo={go}
               />
             </div>
@@ -276,6 +283,8 @@ function StepBody({
   update,
   onPicked,
   signedIn,
+  signInHref,
+  assisted,
   goTo,
 }: {
   id: (typeof BUILDER_STEPS)[number]["id"];
@@ -283,6 +292,8 @@ function StepBody({
   update: (p: Partial<ListingDraft>) => void;
   onPicked: () => void;
   signedIn: boolean;
+  signInHref: string;
+  assisted: boolean;
   goTo: (step: number) => void;
 }) {
   switch (id) {
@@ -376,13 +387,19 @@ function StepBody({
       return <PackagesStep draft={draft} update={update} />;
 
     case "review":
-      return <ReviewStep draft={draft} signedIn={signedIn} goTo={goTo} />;
+      return <ReviewStep draft={draft} signedIn={signedIn} signInHref={signInHref} assisted={assisted} goTo={goTo} />;
   }
 }
 
 function AboutStep({ draft, update }: { draft: ListingDraft; update: (p: Partial<ListingDraft>) => void }) {
   const [notes, setNotes] = useState("");
-  const [suggestion, setSuggestion] = useState<string | null>(null);
+  // A prepared description from the answers so far, shown straight away when
+  // there's no description yet: one tap to use it, or edit it.
+  const [suggestion, setSuggestion] = useState<string | null>(() =>
+    draft.bio.trim() ? null : plainDescription({ ...draft, notes: "" }),
+  );
+  const minDescription = descriptionMinFor(draft.serviceType);
+  const descriptionShort = draft.bio.trim().length < minDescription;
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -408,8 +425,11 @@ function AboutStep({ draft, update }: { draft: ListingDraft; update: (p: Partial
           value={draft.bio}
           onChange={(e) => update({ bio: e.target.value, bioSource: "vendor" })}
         />
-        <p className="text-right text-xs text-muted-foreground tabular-nums">
-          {draft.bio.length}/{BIO_MAX}
+        <p className="flex justify-between gap-3 text-xs text-muted-foreground tabular-nums">
+          <span>{descriptionShort ? `At least ${minDescription} characters (${draft.bio.trim().length} so far)` : "Looks good"}</span>
+          <span>
+            {draft.bio.length}/{BIO_MAX}
+          </span>
         </p>
       </div>
 
@@ -562,10 +582,23 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
   );
 }
 
-function ReviewStep({ draft, signedIn, goTo }: { draft: ListingDraft; signedIn: boolean; goTo: (step: number) => void }) {
+function ReviewStep({
+  draft,
+  signedIn,
+  signInHref,
+  assisted,
+  goTo,
+}: {
+  draft: ListingDraft;
+  signedIn: boolean;
+  signInHref: string;
+  assisted: boolean;
+  goTo: (step: number) => void;
+}) {
   const ready = readyToSave(draft);
   const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.required && !stepComplete(s.id, draft));
-  const saveHref = signedIn ? "/become-a-vendor/save" : "/signup?role=vendor";
+  const saveHref = signedIn ? "/become-a-vendor/save" : signInHref;
+  const passwordless = signInHref !== "/signup?role=vendor";
 
   return (
     <div className="space-y-6">
@@ -593,7 +626,11 @@ function ReviewStep({ draft, signedIn, goTo }: { draft: ListingDraft; signedIn: 
         <ol className="mt-3 space-y-2 text-[15px]">
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">1</span>
-            {signedIn ? "You're signed in: next we'll ask for your ABN." : "Create a free account. We'll email you a code to confirm it's you."}
+            {signedIn
+              ? "You're signed in: next we'll ask for your ABN."
+              : passwordless
+                ? "Sign in with your email (we'll send a code, no password) or Google."
+                : "Create a free account. We'll email you a code to confirm it's you."}
           </li>
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">2</span>
@@ -610,8 +647,14 @@ function ReviewStep({ draft, signedIn, goTo }: { draft: ListingDraft; signedIn: 
             className="mt-5 w-full sm:w-auto"
             nativeButton={false}
             render={
-              <Link href={saveHref} onClick={() => trackVendorJourney("save_clicked")}>
-                Save my listing{signedIn ? "" : ": create free account"}
+              <Link
+                href={saveHref}
+                onClick={() => {
+                  trackVendorJourney("save_clicked");
+                  if (assisted) trackVendorJourney("claim_started");
+                }}
+              >
+                Save my listing{signedIn || passwordless ? "" : ": create free account"}
               </Link>
             }
           />

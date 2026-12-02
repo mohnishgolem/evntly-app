@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const inserts: Record<string, unknown>[] = [];
 let sourceCookie: string | undefined = "meta_ads";
 let campaignCookie: string | undefined;
+let visitorCookie: string | undefined;
+let draftCookie: string | undefined;
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -23,13 +25,23 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => {
-      const value = name === "evntly_fv_src" ? sourceCookie : name === "evntly_fv_cmp" ? campaignCookie : undefined;
+      const value =
+        name === "evntly_fv_src"
+          ? sourceCookie
+          : name === "evntly_fv_cmp"
+            ? campaignCookie
+            : name === "evntly_vid"
+              ? visitorCookie
+              : name === "evntly_vdraft"
+                ? draftCookie
+                : undefined;
       return value ? { value } : undefined;
     },
   }),
 }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => true), clientIpFrom: () => "1.2.3.4" }));
 
+process.env.CLAIM_FUNNEL_EVENTS = "on";
 const { POST } = await import("@/app/api/track/route");
 const { recordFunnelEvent } = await import("@/lib/funnel-events");
 const { NextRequest } = await import("next/server");
@@ -41,6 +53,8 @@ beforeEach(() => {
   inserts.length = 0;
   sourceCookie = "meta_ads";
   campaignCookie = undefined;
+  visitorCookie = undefined;
+  draftCookie = undefined;
 });
 
 describe("/api/track funnel events", () => {
@@ -147,6 +161,67 @@ describe("recordFunnelEvent", () => {
     await recordFunnelEvent("signup_error", { detail: "weak_password" });
     await recordFunnelEvent("signup_error", { detail: "someone@example.com" });
     expect(inserts.map((r) => r.detail)).toEqual(["weak_password", null]);
+  });
+});
+
+describe("server-side steps carry the browser's visitor id", () => {
+  it("reads the evntly_vid cookie when no id is passed (account created, listing saved)", async () => {
+    visitorCookie = "0f8c2a1e-5b7d-4c3e-9a1f-2b3c4d5e6f70";
+    await recordFunnelEvent("account_created", { detail: "email" });
+    await recordFunnelEvent("listing_created", { detail: "assisted" });
+    expect(inserts.map((r) => r.visitor_id)).toEqual([visitorCookie, visitorCookie]);
+  });
+
+  it("ignores a tampered cookie and an explicit null (admin acting for a vendor)", async () => {
+    visitorCookie = "someone@example.com";
+    await recordFunnelEvent("email_confirmed", { detail: "code" });
+    visitorCookie = "0f8c2a1e-5b7d-4c3e-9a1f-2b3c4d5e6f70";
+    await recordFunnelEvent("listing_submitted", { visitorId: null });
+    expect(inserts.map((r) => r.visitor_id)).toEqual([null, null]);
+  });
+
+  it("an explicit id from the page still wins over the cookie", async () => {
+    visitorCookie = "cookie-visitor-123";
+    await recordFunnelEvent("draft_saved", { visitorId: "page-visitor-456" });
+    expect(inserts[0].visitor_id).toBe("page-visitor-456");
+  });
+
+  it("accepts claim_started from the browser; auth/ownership/publish steps are server-only", async () => {
+    for (const event of ["claim_started", "auth_completed", "ownership_verified", "listing_published", "profile_enhanced"]) {
+      await post({ event, visitorId: "visitor-abc-123" });
+    }
+    expect(inserts.map((r) => r.event)).toEqual(["claim_started"]);
+  });
+});
+
+describe("claim funnel helpers", () => {
+  it("claim events stay off until CLAIM_FUNNEL_EVENTS=on (migration 20261202100000)", async () => {
+    process.env.CLAIM_FUNNEL_EVENTS = "";
+    await recordFunnelEvent("auth_completed", { detail: "code" });
+    await recordFunnelEvent("account_created", { detail: "email" });
+    process.env.CLAIM_FUNNEL_EVENTS = "on";
+    expect(inserts.map((r) => r.event)).toEqual(["account_created"]);
+  });
+
+  it("auth_completed only counts sign-ins while this browser holds a listing draft", async () => {
+    const { recordAuthCompleted } = await import("@/lib/vendor-journey/claim-funnel");
+    visitorCookie = "visitor-abc-123";
+    await recordAuthCompleted("google");
+    draftCookie = "draft-token";
+    await recordAuthCompleted("code");
+    await recordAuthCompleted(async () => "apple");
+    expect(inserts).toEqual([
+      expect.objectContaining({ event: "auth_completed", detail: "code", visitor_id: "visitor-abc-123" }),
+      expect.objectContaining({ event: "auth_completed", detail: "apple", visitor_id: "visitor-abc-123" }),
+    ]);
+  });
+
+  it("profile_enhanced only counts listings still being set up", async () => {
+    const { recordProfileEnhanced } = await import("@/lib/vendor-journey/claim-funnel");
+    await recordProfileEnhanced("approved", "photo");
+    await recordProfileEnhanced("draft", "photo");
+    await recordProfileEnhanced("draft", "package");
+    expect(inserts.map((r) => r.detail)).toEqual(["photo", "package"]);
   });
 });
 

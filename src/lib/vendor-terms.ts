@@ -21,9 +21,9 @@ export const FEE_CHANGE_PROMISE =
 export const SETUP_TIME = "about 10 minutes";
 
 /**
- * What a listing needs, in the order the flow asks for it. The 3-photo and
+ * What a listing needs, in the order the flow asks for it. The 1-photo and
  * 1-package minimum is enforced by submit_listing_for_review (MIN_PHOTOS,
  * MIN_PACKAGES in src/lib/listing-completion.ts).
  */
 export const PHOTO_RULE =
-  "You can save your listing without photos. To submit it for review you'll need 3 photos of your work and one package.";
+  "You can save your listing without photos. To submit it for review you'll need a photo of your work (3 or more recommended) and one package.";

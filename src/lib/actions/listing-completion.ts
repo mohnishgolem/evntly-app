@@ -8,6 +8,7 @@ import { recordFunnelEvent } from "@/lib/funnel-events";
 import { emailAdmins, emailApplicationReceived } from "@/lib/founding/notify";
 import { CLAIM_PATH } from "@/lib/founding/sources";
 import { FINISH_PATH } from "@/lib/listing-completion";
+import { BIO_MAX } from "@/lib/vendor-journey/draft";
 
 export type CompletionActionState = { error?: string; success?: boolean } | null;
 
@@ -28,6 +29,10 @@ export async function submitListingForReview(providerId: string): Promise<Comple
     data: { user },
   } = await supabase.auth.getUser();
   if (!user?.email) return { error: "Log in first." };
+  // Listings saved from a claim before their ABN: the database refuses them
+  // too (20261203090000); this also holds before that migration is applied.
+  const { data: own } = await supabase.rpc("my_service_providers").select("id, abn").eq("id", providerId).maybeSingle();
+  if (own && !own.abn) return { error: "Add your ABN first." };
 
   const { data, error } = await supabase.rpc("submit_listing_for_review", { p_provider_id: providerId });
   if (error) return { error: vendorMessage(error) };
@@ -49,6 +54,27 @@ export async function submitListingForReview(providerId: string): Promise<Comple
     });
   }
   redirect(FINISH_PATH);
+}
+
+/**
+ * The vendor's description, saved from the finish page (the checklist asks
+ * for one: 80+ characters, or 150+ for DJs, MCs, celebrants and planners).
+ * RLS (service_providers_update_own) limits this to the caller's own row; the
+ * database decides completeness (listing_completion).
+ */
+export async function saveListingDescription(providerId: string, bio: string): Promise<CompletionActionState> {
+  if (typeof providerId !== "string" || !providerId) return { error: "Listing not found." };
+  const text = typeof bio === "string" ? bio.trim() : "";
+  if (text.length > BIO_MAX) return { error: `Keep it under ${BIO_MAX} characters.` };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Log in first." };
+  const { data, error } = await supabase.from("service_providers").update({ bio: text || null }).eq("id", providerId).eq("owner_user_id", user.id).select("id");
+  if (error || !data?.length) return { error: "That didn't save. Please try again." };
+  revalidatePath(FINISH_PATH);
+  return { success: true };
 }
 
 // ── Done-with-you setup (R5) ────────────────────────────────────────────

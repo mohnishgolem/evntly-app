@@ -62,6 +62,7 @@ function memDb() {
       is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), b),
       gt: (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b),
       gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), b),
+      not: (c: string, o: string, v: unknown) => (filters.push((r) => (o === "is" ? (r[c] ?? null) !== v : r[c] !== v)), b),
       ilike: (c: string, v: string) => (filters.push((r) => String(r[c] ?? "").toLowerCase() === v.replace(/\\/g, "").toLowerCase()), b),
       order: (col: string, o?: { ascending?: boolean }) => ((order = { col, asc: o?.ascending !== false }), b),
       limit: (n: number) => ((limit = n), b),
@@ -83,7 +84,23 @@ function memDb() {
       },
     },
   };
-  return { from, auth };
+  // reserve_listing_draft (20261201100000), the parts these journeys use: self
+  // drafts by link or by the account they were linked to; one claim, once.
+  const rpc = async (name: string, a: { p_draft_id: string; p_user_id: string; p_user_email: string; p_token_hash: string | null }) => {
+    if (name !== "reserve_listing_draft") return { data: null, error: null };
+    const d = rowsOf("vendor_listing_drafts").find((r) => r.id === a.p_draft_id);
+    const out = (status: string, provider_id: unknown = null) => ({ data: [{ status, ownership_method: null, provider_id }], error: null });
+    if (!d) return out("not_found");
+    if (d.claimed_at) return d.claimed_by === a.p_user_id ? (d.provider_id ? out("saved", d.provider_id) : out("resumed")) : out("taken");
+    if (d.revoked_at) return out("closed");
+    if (a.p_token_hash && a.p_token_hash !== d.token_hash) return out("replaced");
+    const em = (a.p_user_email ?? "").toLowerCase();
+    if (!a.p_token_hash && String(d.email ?? "").toLowerCase() !== em && !(d.origin === "self" && d.pending_user_id === a.p_user_id)) return out("forbidden");
+    if (d.origin === "assisted" && d.email && String(d.email).toLowerCase() !== em) return out("forbidden");
+    Object.assign(d, { claimed_by: a.p_user_id, claimed_at: new Date().toISOString() });
+    return out("claimed");
+  };
+  return { from, auth, rpc };
 }
 const accountVerified: Record<string, boolean> = {};
 let authDown = false;
@@ -109,7 +126,11 @@ const redirect = vi.fn((path: string) => {
   throw Object.assign(new Error("NEXT_REDIRECT"), { path });
 });
 const foundingClaims: string[] = [];
-const createVendorListing = vi.fn(async (_s: unknown, user: { id: string }) => ({ providerId: `listing-of-${user.id}` }));
+const createVendorListing = vi.fn(async (_s: unknown, user: { id: string }) => {
+  // trg_service_providers_link_claimed_draft: the new listing is linked to the claim this account holds.
+  for (const d of rowsOf("vendor_listing_drafts")) if (d.claimed_by === user.id && !d.provider_id) d.provider_id = `listing-of-${user.id}`;
+  return { providerId: `listing-of-${user.id}` };
+});
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -131,9 +152,15 @@ vi.mock("@/lib/supabase/server", () => ({
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal1", nextLevel: "aal1" } }) },
     },
     from: (t: string) => memDb().from(t),
-    rpc: async (name: string, args: { p_source?: string }) => {
+    // Also chainable (rpc(...).select(...).eq(...)), resolving to no rows.
+    rpc: (name: string, args: { p_source?: string }) => {
       if (name === "claim_founding_vendor_place") foundingClaims.push(args.p_source ?? "");
-      return { data: null, error: null };
+      const done = Promise.resolve({ data: null, error: null });
+      const chain: Record<string, unknown> = new Proxy(
+        {},
+        { get: (_t, k) => (k === "then" ? done.then.bind(done) : () => chain) },
+      );
+      return chain;
     },
   }),
 }));
@@ -174,9 +201,11 @@ const form = (fields: Record<string, string>) => {
 };
 async function redirectedTo(p: Promise<unknown>): Promise<string | null> {
   try {
-    await p;
+    const r = await p;
+    if (process.env.DEBUG_REDIRECT) console.log("no redirect:", JSON.stringify(r));
     return null;
   } catch (e) {
+    if (process.env.DEBUG_REDIRECT && !(e as { path?: string }).path) console.log("threw:", (e as Error).message);
     return (e as { path?: string }).path ?? null;
   }
 }
@@ -384,7 +413,7 @@ describe("admin claim link for a self draft", () => {
     expect(await adminNewClaimLink(id)).toEqual({ error: "Not authorized." });
     adminOk = true;
     drafts()[0].claimed_at = new Date().toISOString();
-    expect((await adminNewClaimLink(id))?.error).toMatch(/Only unclaimed drafts/);
+    expect((await adminNewClaimLink(id))?.error).toMatch(/Only open, unclaimed drafts/);
   });
 });
 

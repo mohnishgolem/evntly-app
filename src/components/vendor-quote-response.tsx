@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { respondToQuote } from "@/lib/actions/quotes";
@@ -87,7 +88,7 @@ export function VendorQuoteResponse({ quoteId, estimatedHours }: { quoteId: stri
       <div className="grid grid-cols-2 items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor={id("amount")}>Total price (AUD)</Label>
-          <Input className="h-11 md:h-9" id={id("amount")} inputMode="decimal" placeholder="$" value={form.amount} onChange={set("amount")} />
+          <MoneyInput cents className="h-11 md:h-9" id={id("amount")} value={form.amount} onChange={set("amount")} />
         </div>
         <div className="space-y-1">
           <Label htmlFor={id("hours")}>Hours of coverage</Label>
@@ -110,11 +111,11 @@ export function VendorQuoteResponse({ quoteId, estimatedHours }: { quoteId: stri
           <div className="grid grid-cols-3 items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor={id("travel")} className="text-xs">Travel (in total)</Label>
-              <Input className="h-11 md:h-9" id={id("travel")} inputMode="decimal" placeholder="$0" value={form.travelFee} onChange={set("travelFee")} />
+              <MoneyInput cents className="h-11 md:h-9" id={id("travel")} placeholder="0" value={form.travelFee} onChange={set("travelFee")} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={id("deposit")} className="text-xs">Deposit</Label>
-              <Input className="h-11 md:h-9" id={id("deposit")} inputMode="decimal" placeholder="$" value={form.deposit} onChange={set("deposit")} />
+              <MoneyInput cents className="h-11 md:h-9" id={id("deposit")} value={form.deposit} onChange={set("deposit")} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={id("delivery")} className="text-xs">Delivery (days)</Label>

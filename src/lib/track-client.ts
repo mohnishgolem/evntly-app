@@ -8,15 +8,43 @@ import { funnelParamsFrom } from "@/lib/page-views";
 export function analyticsVisitorId(): string | null {
   try {
     const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
-    if (nav.doNotTrack === "1" || nav.globalPrivacyControl) return null;
+    if (nav.doNotTrack === "1" || nav.globalPrivacyControl) {
+      syncVisitorCookie(null);
+      return null;
+    }
     let id = localStorage.getItem("evntly_vid");
     if (!id) {
       id = crypto.randomUUID();
       localStorage.setItem("evntly_vid", id);
     }
+    syncVisitorCookie(id);
     return id;
   } catch {
     return null;
+  }
+}
+
+// The same random id, mirrored into a first-party cookie so steps recorded on
+// our server (account created, email confirmed, listing saved) are counted
+// against the browser that took the earlier steps. Nothing personal; removed
+// under Do Not Track / Global Privacy Control. Off unless
+// NEXT_PUBLIC_VISITOR_COOKIE=on (off: server steps record no visitor, as before,
+// and any cookie already set is removed).
+export const VISITOR_COOKIE = "evntly_vid";
+const VISITOR_COOKIE_ON = process.env.NEXT_PUBLIC_VISITOR_COOKIE === "on";
+
+function syncVisitorCookie(id: string | null) {
+  try {
+    const current = document.cookie.match(/(?:^|; )evntly_vid=([^;]*)/)?.[1] ?? null;
+    if (!VISITOR_COOKIE_ON || !id) {
+      if (current) document.cookie = `${VISITOR_COOKIE}=; path=/; max-age=0; samesite=lax`;
+      return;
+    }
+    if (current === id) return;
+    const secure = location.protocol === "https:" ? "; secure" : "";
+    document.cookie = `${VISITOR_COOKIE}=${id}; path=/; max-age=${400 * 86_400}; samesite=lax${secure}`;
+  } catch {
+    // Cookies blocked: server-side steps just aren't linked to this browser.
   }
 }
 
@@ -35,7 +63,7 @@ export function sendTrack(payload: Record<string, unknown>) {
 // cache, a remount on navigation) must not record the step twice. Production
 // showed 3 same-visitor repeats within 10 seconds in 30 days. Clicks and
 // attempts are real repeated actions and are still sent each time.
-const ONCE_PER_SESSION = new Set(["signup_view", "listing_started"]);
+const ONCE_PER_SESSION = new Set(["signup_view", "listing_started", "claim_reviewed"]);
 
 /** True the first time this browser session records `event`. */
 export function firstInSession(event: string): boolean {
@@ -50,7 +78,7 @@ export function firstInSession(event: string): boolean {
 }
 
 /** Records a founding funnel step from the browser (claim click, sign-up attempt). */
-export function trackFunnelEvent(event: "claim_click" | "signup_view" | "signup_attempt" | "listing_started") {
+export function trackFunnelEvent(event: "claim_click" | "signup_view" | "signup_attempt" | "listing_started" | "claim_reviewed") {
   if (event === "claim_click") metaPixelTrack("Lead"); // no-op until the pixel is switched on
   const visitorId = analyticsVisitorId();
   if (!visitorId) return;
@@ -61,8 +89,8 @@ export function trackFunnelEvent(event: "claim_click" | "signup_view" | "signup_
   sendTrack({ event, visitorId, ...(params ? { params } : {}) });
 }
 
-export type VendorJourneyEvent = "vendor_cta" | "calculator_used" | "builder_started" | "builder_step" | "builder_preview" | "save_clicked";
-const VENDOR_ONCE = new Set<VendorJourneyEvent>(["calculator_used", "builder_started", "builder_preview"]);
+export type VendorJourneyEvent = "vendor_cta" | "calculator_used" | "builder_started" | "builder_step" | "builder_preview" | "save_clicked" | "claim_started";
+const VENDOR_ONCE = new Set<VendorJourneyEvent>(["calculator_used", "builder_started", "builder_preview", "claim_started"]);
 
 /**
  * Vendor journey steps (/become-a-vendor). `detail` is a short code such as

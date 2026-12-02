@@ -5,6 +5,7 @@
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 
 // MOCK_PORT lets two QA stacks run side by side.
 const PORT = Number(process.env.MOCK_PORT ?? 54399);
@@ -153,15 +154,29 @@ const RPC = {
 };
 
 function b64url(s) { return Buffer.from(s).toString("base64url"); }
-export function testToken() {
-  return [b64url(JSON.stringify({ alg: "HS256", typ: "JWT" })), b64url(JSON.stringify({ sub: TEST_USER.id, email: TEST_USER.email, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: TEST_USER.user_metadata, session_id: "qa" })), "qa-signature"].join(".");
+// Every account the mock knows: the fixture customer plus any made by an
+// emailed code (passwordless sign-in QA). Codes are random per request and
+// only readable through /__qa/otp, standing in for the person's inbox.
+const AUTH_USERS = new Map([[TEST_USER.id, TEST_USER]]);
+const OTP = new Map(); // email -> code
+const LINKS = new Map(); // email -> { token_hash, redirect_to }
+const OAUTH_CODES = new Map(); // code -> user id
+const OAUTH_AS = { email: null, appOrigin: null };
+export function testToken(user = TEST_USER) {
+  return [b64url(JSON.stringify({ alg: "HS256", typ: "JWT" })), b64url(JSON.stringify({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", aal: "aal1", amr: [{ method: "otp", timestamp: Math.floor(Date.now() / 1000) }], exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: user.user_metadata, session_id: "qa" })), "qa-signature"].join(".");
 }
 function bearerUser(req) {
   const t = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
   try {
     const p = JSON.parse(Buffer.from(t.split(".")[1] ?? "", "base64url").toString());
-    return p.sub === TEST_USER.id && t.endsWith(".qa-signature") ? TEST_USER : null;
+    return t.endsWith(".qa-signature") ? (AUTH_USERS.get(p.sub) ?? null) : null;
   } catch { return null; }
+}
+function sessionFor(user) {
+  return { access_token: testToken(user), refresh_token: `qa-refresh-${user.id}`, token_type: "bearer", expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, user };
+}
+function userByEmail(email) {
+  return [...AUTH_USERS.values()].find((u) => u.email.toLowerCase() === String(email ?? "").toLowerCase());
 }
 
 // PostgREST-style filters: eq, neq, in, is, not.is, gte, lte, gt, lt, cs.
@@ -180,6 +195,19 @@ function matches(row, key, raw) {
   else if (op === "lte") ok = cell != null && cell <= arg;
   else if (op === "gt") ok = cell != null && cell > arg;
   else if (op === "lt") ok = cell != null && cell < arg;
+  else if (op === "ilike" || op === "like") {
+    // PostgREST LIKE: % any, _ one, backslash escapes the next character.
+    let re = "";
+    const src = decodeURIComponent(arg);
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === "\\" && i + 1 < src.length) re += src[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      else if (ch === "%") re += ".*";
+      else if (ch === "_") re += ".";
+      else re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    ok = cell != null && new RegExp(`^${re}$`, op === "ilike" ? "i" : "").test(String(cell));
+  }
   else if (op === "cs") { const want = arg.replace(/^[{[]|[}\]]$/g, "").split(",").map((x) => x.replaceAll('"', "")); ok = Array.isArray(cell) && want.every((w) => cell.includes(w)); }
   else ok = true;
   return neg ? !ok : ok;
@@ -213,12 +241,114 @@ http
       res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "max-age=3600" });
       return res.end(readFileSync(file));
     }
-    if (url.pathname === "/auth/v1/user") { const u = bearerUser(req); return u ? send(200, u) : send(401, { message: "invalid token" }); }
+    if (url.pathname === "/auth/v1/user") {
+      const u = bearerUser(req);
+      if (!u) return send(401, { message: "invalid token" });
+      if (req.method === "PUT") { const body = await readBody(req); Object.assign(u.user_metadata, body?.data ?? {}); }
+      return send(200, u);
+    }
+    if (url.pathname === "/auth/v1/otp" && req.method === "POST") {
+      const body = await readBody(req);
+      const email = String(body?.email ?? "").trim();
+      if (!email) return send(400, { error_code: "validation_failed", msg: "email required" });
+      if (!userByEmail(email)) {
+        if (body?.create_user === false) return send(422, { error_code: "otp_disabled", msg: "Signups not allowed for otp" });
+        const id = crypto.randomUUID();
+        AUTH_USERS.set(id, { id, aud: "authenticated", role: "authenticated", email, user_metadata: { ...(body?.data ?? {}) }, app_metadata: { provider: "email" }, created_at: new Date().toISOString(), email_confirmed_at: null });
+        store.users.push({ id, email, role: body?.data?.role === "vendor" ? "vendor" : "customer", saved_providers: [], created_at: new Date().toISOString() });
+      }
+      OTP.set(email.toLowerCase(), String(Math.floor(100000 + Math.random() * 900000)));
+      // The email's button: a token hash for /auth/confirm, and where it returns to.
+      LINKS.set(email.toLowerCase(), { token_hash: crypto.randomBytes(16).toString("hex"), redirect_to: url.searchParams.get("redirect_to") });
+      return send(200, {});
+    }
+    if (url.pathname === "/auth/v1/verify" && req.method === "POST") {
+      const body = await readBody(req);
+      let email = String(body?.email ?? "").toLowerCase();
+      if (body?.token_hash) {
+        // The email's button, opened on any device: one use, shares the code's lifetime.
+        email = [...LINKS.entries()].find(([, l]) => l.token_hash === body.token_hash)?.[0] ?? "";
+        if (!email) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      } else if (!OTP.has(email) || OTP.get(email) !== String(body?.token)) {
+        return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      }
+      const user = userByEmail(email);
+      if (!user) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+      OTP.delete(email);
+      LINKS.delete(email);
+      user.email_confirmed_at ??= new Date().toISOString();
+      user.last_sign_in_at = new Date().toISOString();
+      return send(200, sessionFor(user));
+    }
+    // Stands in for Sai pasting the prepared message into the business's own thread.
+    if (url.pathname === "/__qa/ownership-code") {
+      const d = (store.vendor_listing_drafts ?? []).find((x) => x.id === url.searchParams.get("draft") || x.data?.businessName === url.searchParams.get("name"));
+      return send(200, { code: d?.ownership_code ?? null });
+    }
+    if (url.pathname === "/__qa/otp") {
+      const e = String(url.searchParams.get("email") ?? "").toLowerCase();
+      return send(200, { code: OTP.get(e) ?? null, ...(LINKS.get(e) ?? {}) });
+    }
+    // Mocked Google: /authorize signs in as the address set by /__qa/oauth-as
+    // and returns to our callback with a one-time code (PKCE exchange below).
+    if (url.pathname === "/__qa/oauth-as") { OAUTH_AS.email = url.searchParams.get("email"); return send(200, {}); }
+    // Where the QA app runs (the app names https://evntlyapp.com in OAuth
+    // redirects, as in production). Set by the test, or QA_APP_ORIGIN at start.
+    if (url.pathname === "/__qa/app-origin") {
+      const o = url.searchParams.get("url");
+      if (o && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(o)) OAUTH_AS.appOrigin = o;
+      return send(200, { appOrigin: OAUTH_AS.appOrigin ?? process.env.QA_APP_ORIGIN ?? null });
+    }
+    if (url.pathname === "/auth/v1/authorize") {
+      const email = OAUTH_AS.email ?? "qa-google@example.test";
+      let user = userByEmail(email);
+      if (!user) {
+        const id = crypto.randomUUID();
+        user = { id, aud: "authenticated", role: "authenticated", email, user_metadata: { full_name: "QA Google" }, app_metadata: { provider: "google" }, created_at: new Date().toISOString(), email_confirmed_at: new Date().toISOString() };
+        AUTH_USERS.set(id, user);
+        store.users.push({ id, email, role: "customer", saved_providers: [], created_at: new Date().toISOString() });
+      }
+      const code = crypto.randomBytes(12).toString("hex");
+      OAUTH_CODES.set(code, user.id);
+      // The app always names evntlyapp.com (SITE_URL); locally, send it to the QA app instead.
+      const back = new URL(url.searchParams.get("redirect_to"));
+      const appOrigin = OAUTH_AS.appOrigin ?? process.env.QA_APP_ORIGIN;
+      if (appOrigin && back.origin === "https://evntlyapp.com") {
+        const local = new URL(appOrigin);
+        back.protocol = local.protocol; back.host = local.host;
+      }
+      back.searchParams.set("code", code);
+      res.writeHead(302, { location: back.toString() });
+      return res.end();
+    }
+    if (url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "pkce") {
+      const body = await readBody(req);
+      const id = OAUTH_CODES.get(body?.auth_code);
+      if (!id) return send(400, { error_code: "flow_state_not_found", msg: "invalid flow state" });
+      OAUTH_CODES.delete(body.auth_code);
+      return send(200, sessionFor(AUTH_USERS.get(id)));
+    }
     if (url.pathname === "/auth/v1/logout") return send(204);
     if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [] });
     if (url.pathname.startsWith("/auth/")) return send(401, { message: "isolated: no auth" });
     if (url.pathname === "/__qa/token") return send(200, { access_token: testToken(), user: TEST_USER });
     if (url.pathname === "/__qa/state") return send(200, { saved: store.users[0].saved_providers, page_views: store.page_views.length, event_tasks: store.event_tasks, planner_events: store.planner_events ?? [], events: store.events.map((e) => ({ id: e.id, planner_dismissed: e.planner_dismissed })) });
+    if (url.pathname === "/rest/v1/service_providers" && (req.method === "POST" || req.method === "PATCH")) {
+      const u = bearerUser(req);
+      const own = (store.own_listings ??= []);
+      const body = await readBody(req);
+      if (req.method === "POST" && u) {
+        const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), owner_user_id: u.id, ...(Array.isArray(body) ? body[0] : body), status: "draft" };
+        own.push(row);
+        // The claim link trigger (20261201100000): the claimed draft points at the new listing.
+        const d = (store.vendor_listing_drafts ?? []).find((x) => x.claimed_by === u.id && !x.provider_id);
+        if (d) d.provider_id = row.id;
+        return send(201);
+      }
+      const hit = query(own.filter((l) => u && l.owner_user_id === u.id), url.searchParams);
+      hit.forEach((r) => Object.assign(r, body));
+      return send(204);
+    }
     if (url.pathname === "/rest/v1/service_providers") {
       const data = filterVendors(url.searchParams);
       const single = (req.headers.accept ?? "").includes("vnd.pgrst.object");
@@ -232,7 +362,38 @@ http
       return send(200, photos.map((f, i) => ({ id: `p${i}`, created_at: now, updated_at: now, provider_id: pid, media_type: "image", media_url: `${BASE}/${f}`, thumbnail_url: null, caption: null, event_type_tag: null, sort_order: i })));
     }
     if (url.pathname.startsWith("/rest/v1/rpc/")) {
-      const fn = RPC[url.pathname.slice("/rest/v1/rpc/".length)];
+      const name = url.pathname.slice("/rest/v1/rpc/".length);
+      // Vendor claim QA: each account's own listings, and the claim RPCs from
+      // migration 20261201100000 (same statuses, no concurrency).
+      if (name === "my_service_providers") {
+        const u = bearerUser(req);
+        const own = (store.own_listings ??= []).filter((l) => u && l.owner_user_id === u.id);
+        return send(200, query(own, url.searchParams));
+      }
+      if (name === "reserve_listing_draft") {
+        const a = (await readBody(req)) ?? {};
+        const d = (store.vendor_listing_drafts ?? []).find((x) => x.id === a.p_draft_id);
+        if (!d) return send(200, [{ status: "not_found" }]);
+        if (d.claimed_by && d.claimed_by !== a.p_user_id) return send(200, [{ status: "taken" }]);
+        if (d.claimed_by === a.p_user_id) return send(200, [{ status: d.provider_id ? "saved" : "resumed", ownership_method: d.ownership_method, ownership_code: d.ownership_code, provider_id: d.provider_id ?? null }]);
+        const sameEmail = d.email && d.email.toLowerCase() === String(a.p_user_email).toLowerCase();
+        const method = d.origin !== "assisted" ? null : !d.email ? "channel_code" : sameEmail ? (d.email_source === "published" ? "email_review" : "email_match") : null;
+        if (d.origin === "assisted" && !method) return send(200, [{ status: "forbidden" }]);
+        Object.assign(d, { claimed_by: a.p_user_id, claimed_at: new Date().toISOString(), ownership_method: method, ownership_code: method === "channel_code" ? a.p_code : null, ownership_verified_at: method === "email_match" ? new Date().toISOString() : null });
+        return send(200, [{ status: "claimed", ownership_method: method, ownership_code: d.ownership_code, provider_id: null }]);
+      }
+      if (name === "release_listing_draft") return send(200, null);
+      if (name === "verify_ownership_code") {
+        const a = (await readBody(req)) ?? {};
+        const d = (store.vendor_listing_drafts ?? []).find((x) => x.claimed_by === a.p_user_id && x.ownership_method === "channel_code" && !x.ownership_verified_at);
+        if (!d) return send(200, "none");
+        d.code_tries = (d.code_tries ?? 0) + 1;
+        if (d.code_tries > 5) return send(200, "locked");
+        if (d.ownership_code !== a.p_code) return send(200, "mismatch");
+        d.ownership_verified_at = new Date().toISOString();
+        return send(200, "verified");
+      }
+      const fn = RPC[name];
       const data = fn ? fn() : [];
       return send(200, Array.isArray(data) ? query(data, url.searchParams) : data);
     }

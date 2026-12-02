@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,15 +14,29 @@ import { FEE_CHANGE_PROMISE, FEE_SUMMARY } from "@/lib/vendor-terms";
 
 // The last step before a draft becomes the vendor's (still private) listing:
 // ABN, GST, and the Vendor Service Agreement, exactly as the old form asked.
-export function SaveListingForm({ assisted }: { assisted: boolean }) {
+// With deferAbn (CLAIM_SAVE_BEFORE_ABN) the ABN, GST and phone move to the
+// finish page: this is then the claim's "Confirm & save" screen, one tick.
+export function SaveListingForm({
+  assisted,
+  deferAbn = false,
+  agreementOnFile = false,
+}: {
+  assisted: boolean;
+  deferAbn?: boolean;
+  /** The current Vendor Service Agreement is already accepted (server-checked): don't ask twice. */
+  agreementOnFile?: boolean;
+}) {
   const [abn, setAbn] = useState("");
   const [gst, setGst] = useState(false);
   const [phone, setPhone] = useState("");
   const [agreed, setAgreed] = useState(false);
-  const [photoHelp, setPhotoHelp] = useState(assisted);
+  // Unticked by default: it says they SENT us photos and that they are their own
+  // work, so only the owner can tick it (it was pre-ticked before 1 Dec 2026).
+  const [photoHelp, setPhotoHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const abnOk = isValidAbn(abn);
+  const canSave = (deferAbn || abnOk) && (agreed || agreementOnFile);
 
   return (
     <form
@@ -30,11 +45,26 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
         e.preventDefault();
         setError(null);
         start(async () => {
-          const res = await saveDraftAsListing({ abn, gstRegistered: gst, acceptedVendorAgreement: agreed, phone, photoHelp });
-          if (res?.error) setError(res.error);
+          try {
+            const res = await saveDraftAsListing({ abn, gstRegistered: gst, acceptedVendorAgreement: agreed, phone, photoHelp });
+            if (res?.error) setError(res.error);
+          } catch (err) {
+            // Redirects (saved → finish page) are Next.js internals: let them through.
+            unstable_rethrow(err);
+            // Dropped connection or server error: keep the form, let them try again.
+            // Saving is safe to repeat: a retry resumes the same claim and never
+            // makes a second listing.
+            setError(
+              typeof navigator !== "undefined" && !navigator.onLine
+                ? "You're offline. Your answers are still here: tap Save again once you're connected."
+                : "We couldn't save just now. Your answers are still here: tap Save again."
+            );
+          }
         });
       }}
     >
+      {!deferAbn && (
+        <>
       <div className="space-y-1.5">
         <Label htmlFor="save-abn">ABN</Label>
         <Input
@@ -63,6 +93,9 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
         <Input id="save-phone" className="h-11 rounded-xl" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
       </div>
 
+        </>
+      )}
+
       <div className="surface-pressed rounded-2xl p-4 text-sm">
         <p className="mb-2 font-medium">As an Evntly vendor, you agree to:</p>
         <ul className="list-disc space-y-1 pl-5 text-foreground/75">
@@ -76,6 +109,15 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
           {FEE_SUMMARY} {FEE_CHANGE_PROMISE}
         </p>
       </div>
+      {agreementOnFile ? (
+        <p className="text-sm text-muted-foreground">
+          You&apos;ve already accepted the{" "}
+          <Link href="/vendor-agreement" target="_blank" className="font-medium text-foreground underline underline-offset-2">
+            Vendor Service Agreement
+          </Link>{" "}
+          and its fee schedule.
+        </p>
+      ) : (
       <label className="flex items-start gap-2 text-sm text-muted-foreground">
         <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" aria-label="I agree to the Vendor Service Agreement" />
         <span>
@@ -90,6 +132,7 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
           , and I&apos;m authorised to agree on behalf of this business.
         </span>
       </label>
+      )}
       {assisted && (
         <label className="flex items-start gap-2 text-sm text-muted-foreground">
           <Checkbox checked={photoHelp} onCheckedChange={(v) => setPhotoHelp(v === true)} className="mt-0.5" />
@@ -102,10 +145,12 @@ export function SaveListingForm({ assisted }: { assisted: boolean }) {
           {error}
         </p>
       )}
-      <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={!abnOk || !agreed || pending}>
+      <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={!canSave || pending}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <CheckCircle2 aria-hidden />} Save my listing
       </Button>
-      <p className="text-sm text-muted-foreground">Saved privately. Next: add 3 photos and submit it for review.</p>
+      <p className="text-sm text-muted-foreground">
+        {deferAbn ? "Saved privately. Next: your ABN and 3 photos, then submit it for review." : "Saved privately. Next: add 3 photos and submit it for review."}
+      </p>
     </form>
   );
 }

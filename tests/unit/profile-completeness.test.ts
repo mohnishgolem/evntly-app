@@ -21,9 +21,9 @@ describe("profileChecklist", () => {
   it("flags missing photos, packages and a too-short bio, with where to fix each", () => {
     const items = profileChecklist({ ...base, photoCount: 1, packageCount: 0, bio: "Hi" });
     const todo = items.filter((i) => !i.done);
-    expect(todo.map((i) => i.key)).toEqual(["photos", "packages", "bio"]);
+    expect(todo.map((i) => i.key)).toEqual(["photos_more", "packages", "bio"]);
     expect(todo.find((i) => i.key === "bio")?.href).toBe("/vendor-dashboard/edit/v1");
-    expect(completenessPercent(items)).toBe(50);
+    expect(completenessPercent(items)).toBe(57); // 4 of 7
   });
 
   it("treats null fields as missing", () => {

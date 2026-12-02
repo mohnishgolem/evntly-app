@@ -11,17 +11,8 @@ export const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 export const readMigration = (file: string) =>
   readFileSync(path.resolve(import.meta.dirname, "../../supabase", file), "utf8");
 
-export async function setupDb(migrations: string[]) {
-  const pg = new PGlite();
-  // Rows are untyped SQL results; the checks below read them loosely.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  type Row = Record<string, any>;
-  const db = {
-    exec: (sql: string) => pg.exec(sql),
-    query: (sql: string, params?: unknown[]) => pg.query<Row>(sql, params),
-  };
-
-  await db.exec(`
+/** The Supabase stand-ins, also used by the real-Postgres tests in tests/pg. */
+export const SUPABASE_STUB_SQL = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   create schema auth;
   grant usage on schema auth to anon, authenticated;
@@ -40,7 +31,19 @@ export async function setupDb(migrations: string[]) {
     and coalesce((select auth.jwt()) ->> 'aal', 'aal1') = 'aal2'; $$;
   grant usage on schema public to anon, authenticated;
   grant select, insert on public.service_providers to authenticated;
-  `);
+`;
+
+export async function setupDb(migrations: string[]) {
+  const pg = new PGlite();
+  // Rows are untyped SQL results; the checks below read them loosely.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Row = Record<string, any>;
+  const db = {
+    exec: (sql: string) => pg.exec(sql),
+    query: (sql: string, params?: unknown[]) => pg.query<Row>(sql, params),
+  };
+
+  await db.exec(SUPABASE_STUB_SQL);
   for (const m of migrations) await db.exec(m);
 
   const ADMIN = "00000000-0000-0000-0000-00000000000a";

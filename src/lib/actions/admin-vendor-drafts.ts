@@ -5,7 +5,9 @@ import { z } from "zod";
 import { getAdminSession } from "@/lib/data/user";
 import { SITE_URL } from "@/lib/config";
 import { parseDraft } from "@/lib/vendor-journey/draft";
-import { claimPath, draftExpiry, draftsDb, newDraftToken } from "@/lib/vendor-journey/server";
+import { CLAIM_FIRST_PILOT } from "@/lib/vendor-journey/paths";
+import { claimPath, inviteExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
+import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
 
 // Assisted listing drafts: our team prepares a PRIVATE draft for a business
 // owner who has said yes to us doing so (in person, by phone, by DM or by
@@ -13,9 +15,15 @@ import { claimPath, draftExpiry, draftsDb, newDraftToken } from "@/lib/vendor-jo
 //
 // Guardrails:
 //   * admins with MFA only;
-//   * the owner's permission must be recorded (who, how, when) and the
-//     email they want to use; only that verified email can turn it into a
-//     listing (pendingDraftFor);
+//   * the owner's permission must be recorded (who, how, when);
+//   * the owner's email is optional. With it, only that verified email can
+//     claim (ownership proven at claim time). Without it (owners we only know
+//     by Instagram or website), any verified account can claim, but the
+//     listing can't be approved until they type the code an admin pasted
+//     into the business's OWN thread (never into the claim link);
+//   * duplicates and do-not-contact are refused by the database
+//     (prepare_assisted_draft, unique indexes), not just here;
+//   * every action is written to vendor_listing_draft_events;
 //   * nothing is sent from here. The admin copies the link and sends it
 //     themselves, so every first contact stays personal and approved
 //     (also for a vendor's own stranded draft: see adminNewClaimLink);
@@ -31,7 +39,16 @@ async function requireAdmin() {
 }
 
 const createSchema = z.object({
-  email: z.email("Enter the email the owner wants to use.").max(254),
+  email: z.union([z.literal(""), z.email("That email doesn't look right. Leave it blank if you only have their Instagram or website.").max(254)]),
+  // Where the email came from. Only an email the owner GAVE us proves
+  // ownership on its own; one we found published needs an admin check.
+  emailSource: z.enum(["owner_provided", "published"]).optional(),
+  prospectId: z.union([z.literal(""), z.uuid()]).optional(),
+  // For business-email verification only (never used to contact them): the
+  // address on their OFFICIAL website and the page it's on. The database
+  // decides whether it can be trusted (business_email_trust).
+  businessEmail: z.union([z.literal(""), z.email("That business email doesn't look right.").max(254)]).optional(),
+  businessEmailEvidenceUrl: z.union([z.literal(""), z.url({ protocol: /^https?$/, error: "Paste the page link where the email is published." }).max(500)]).optional(),
   permissionNote: z
     .string()
     .trim()
@@ -39,6 +56,8 @@ const createSchema = z.object({
     .max(1000),
   permissionDate: z.iso.date("Pick the date they gave permission."),
   confirmPermission: z.literal(true, { error: "Confirm the owner said yes to us preparing a draft." }),
+  // Put this invitation in the claim-first pilot (CLAIM_FIRST=pilot).
+  pilot: z.boolean().optional(),
 });
 
 function linkFor(token: string) {
@@ -48,9 +67,14 @@ function linkFor(token: string) {
 export async function adminCreateAssistedDraft(input: {
   draft: unknown;
   email: string;
+  emailSource?: "owner_provided" | "published";
+  prospectId?: string;
+  businessEmail?: string;
+  businessEmailEvidenceUrl?: string;
   permissionNote: string;
   permissionDate: string;
   confirmPermission: boolean;
+  pilot?: boolean;
 }): Promise<AdminDraftState> {
   const session = await requireAdmin();
   if (!session) return { error: "Not authorized." };
@@ -62,21 +86,50 @@ export async function adminCreateAssistedDraft(input: {
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
 
+  const email = parsed.data.email.trim();
+  if (email && !parsed.data.emailSource) return { error: "Say where the email came from." };
+  const businessEmail = parsed.data.businessEmail?.trim() ?? "";
+  const evidence = parsed.data.businessEmailEvidenceUrl?.trim() ?? "";
+  if (!!businessEmail !== !!evidence) return { error: "Give the business email and the page it's published on together." };
+
+  // Duplicates (business name, Instagram handle, prospect, existing listing)
+  // and do-not-contact are refused by the database, atomically.
   const { token, hash } = newDraftToken();
-  const { error } = await db.from("vendor_listing_drafts").insert({
-    token_hash: hash,
-    origin: "assisted",
-    data: draft,
-    email: parsed.data.email.trim(),
-    created_by: session.user.id,
-    permission_note: parsed.data.permissionNote,
-    permission_at: new Date(parsed.data.permissionDate).toISOString(),
+  const { data: draftId, error } = await db.rpc("prepare_assisted_draft", {
+    p_token_hash: hash,
+    p_data: draft,
+    p_email: email || null,
+    p_email_source: email ? parsed.data.emailSource : null,
+    p_prospect_id: parsed.data.prospectId || null,
+    p_created_by: session.user.id,
+    p_permission_note: parsed.data.permissionNote,
+    p_permission_at: new Date(parsed.data.permissionDate).toISOString(),
     // Longer than a self-serve draft: owners are busy.
-    expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
+    p_expires_at: inviteExpiry(),
   });
   if (error) {
-    console.error("[admin-drafts] insert failed:", error.message);
+    if (error.code === "23505") {
+      return {
+        error: /listing/.test(error.message)
+          ? `"${draft.businessName}" already has an Evntly listing. Check Admin → Vendors.`
+          : `There's already an open prepared draft for "${draft.businessName}" (same name, Instagram or prospect). Send that link again, or revoke it first.`,
+      };
+    }
+    if (error.code === "P0001") return { error: error.message };
+    console.error("[admin-drafts] prepare failed:", error.message);
     return { error: "Couldn't save the draft." };
+  }
+  if (parsed.data.pilot && typeof draftId === "string") {
+    await db.from("vendor_listing_drafts").update({ campaign: CLAIM_FIRST_PILOT }).eq("id", draftId);
+  }
+  if (businessEmail && typeof draftId === "string") {
+    const { error: beError } = await db
+      .from("vendor_listing_drafts")
+      .update({ business_email: businessEmail, business_email_evidence_url: evidence })
+      .eq("id", draftId)
+      .is("claimed_at", null);
+    if (beError) console.error("[admin-drafts] business email not saved:", beError.message);
+    else await logDraftEvent(draftId, "edited", session.user.id, `business email recorded from ${evidence}`);
   }
   revalidatePath(PATH);
   return { success: true, link: linkFor(token) };
@@ -105,10 +158,12 @@ export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
   const now = new Date().toISOString();
   const { data, error } = await db
     .from("vendor_listing_drafts")
+    // Rotates the link of an OPEN draft. A revoked draft stays revoked (the
+    // database refuses to restore one): prepare a new one, which re-runs the
+    // duplicate and do-not-contact checks.
     .update({
       token_hash: hash,
-      revoked_at: null,
-      expires_at: draftExpiry(Date.now() + 30 * 86_400_000),
+      expires_at: inviteExpiry(),
       updated_at: now,
       claim_link_by: session.user.id,
       claim_link_at: now,
@@ -116,8 +171,10 @@ export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
     .eq("id", id)
     .in("origin", ["assisted", "self"])
     .is("claimed_at", null)
+    .is("revoked_at", null)
     .select("id, origin");
-  if (error || !data?.length) return { error: "Only unclaimed drafts can get a new link." };
+  if (error || !data?.length) return { error: "Only open, unclaimed drafts get a new link. For a revoked one, prepare a new draft." };
+  await logDraftEvent(id, "link_issued", session.user.id, "replaced previous link");
   // A self draft follows the link from now on, not an earlier account.
   if ((data[0] as { origin?: string }).origin === "self") {
     await db.from("vendor_listing_drafts").update({ pending_user_id: null, pending_at: null }).eq("id", id).eq("origin", "self").is("claimed_at", null);
@@ -127,7 +184,8 @@ export async function adminNewClaimLink(id: string): Promise<AdminDraftState> {
 }
 
 export async function adminUpdateAssistedDraft(id: string, draft: unknown): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
@@ -139,6 +197,7 @@ export async function adminUpdateAssistedDraft(id: string, draft: unknown): Prom
     .is("claimed_at", null)
     .select("id");
   if (error || !data?.length) return { error: "This draft has been claimed, so the owner manages it now." };
+  await logDraftEvent(id, "edited", session.user.id);
   revalidatePath(PATH);
   return { success: true };
 }
@@ -156,16 +215,175 @@ export async function adminMarkLinkSent(id: string): Promise<AdminDraftState> {
 
 /** Owner changed their mind, or the link went to the wrong person. */
 export async function adminRevokeDraft(id: string): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  await db
+  const { data } = await db
     .from("vendor_listing_drafts")
     .update({ revoked_at: new Date().toISOString() })
     .eq("id", id)
     .eq("origin", "assisted")
-    .is("claimed_at", null);
+    .is("claimed_at", null)
+    .select("id");
+  if (data?.length) await logDraftEvent(id, "link_revoked", session.user.id);
   revalidatePath(PATH);
   return { success: true };
+}
+
+const correctEmailSchema = z.object({
+  id: z.uuid(),
+  email: z.email("That email doesn't look right.").max(254),
+  note: z
+    .string()
+    .trim()
+    .min(10, "Say where the owner confirmed the new email (e.g. 'Messenger, 3 Dec: use jess@studio.com.au').")
+    .max(500),
+});
+
+/**
+ * The owner uses a different email from the one on their invitation (they
+ * asked from the claim page, or told us in the chat). Never changed in place
+ * (the draft guard forbids it, and the link may have been forwarded): the old
+ * link is cancelled and the same prepared draft is prepared again for the new
+ * address the OWNER confirmed in our chat, through prepare_assisted_draft, so
+ * the duplicate, do-not-contact and ownership rules all run again. The new
+ * link is shown once; the admin sends it in the original chat.
+ */
+export async function adminCorrectOwnerEmail(input: { id: string; email: string; note: string }): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  const parsed = correctEmailSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data: row } = await db.from("vendor_listing_drafts").select("*").eq("id", parsed.data.id).maybeSingle();
+  const old = row as {
+    id: string;
+    origin: string;
+    data: unknown;
+    email: string | null;
+    prospect_id?: string | null;
+    campaign?: string | null;
+    permission_note: string | null;
+    permission_at: string | null;
+    claimed_at: string | null;
+    revoked_at: string | null;
+  } | null;
+  if (!old || old.origin !== "assisted") return { error: "Draft not found." };
+  if (old.claimed_at) return { error: "This draft has been claimed, so the owner manages their account email now." };
+  if (old.revoked_at) return { error: "This draft is cancelled. Prepare a new one with the form." };
+  const email = parsed.data.email.trim().toLowerCase();
+  if ((old.email ?? "").toLowerCase() === email) return { error: "That's already the email on this draft." };
+
+  // 1. Cancel the old link (only while still open: a claim in between wins).
+  const { data: revoked } = await db
+    .from("vendor_listing_drafts")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", old.id)
+    .is("claimed_at", null)
+    .is("revoked_at", null)
+    .select("id");
+  if (!revoked?.length) return { error: "This draft changed just now (claimed or cancelled). Refresh and check it." };
+  await logDraftEvent(old.id, "link_revoked", session.user.id, "owner email corrected; replaced by a new draft");
+
+  // 2. The same draft, prepared again for the confirmed address.
+  const { token, hash } = newDraftToken();
+  const day = new Date().toISOString().slice(0, 10);
+  const { data: newId, error } = await db.rpc("prepare_assisted_draft", {
+    p_token_hash: hash,
+    p_data: parseDraft(old.data),
+    p_email: email,
+    p_email_source: "owner_provided",
+    p_prospect_id: old.prospect_id ?? null,
+    p_created_by: session.user.id,
+    p_permission_note: `${old.permission_note ?? ""} | Email corrected ${day}: ${parsed.data.note}`.slice(0, 1000),
+    p_permission_at: old.permission_at ?? new Date().toISOString(),
+    p_expires_at: inviteExpiry(),
+  });
+  if (error || typeof newId !== "string") {
+    console.error("[admin-drafts] correct email failed:", error?.message);
+    revalidatePath(PATH);
+    return {
+      error: `The old link is cancelled, but the new draft couldn't be prepared${error?.code === "P0001" ? `: ${error.message}` : ""}. Prepare it again with the form below.`,
+    };
+  }
+  if (old.campaign) await db.from("vendor_listing_drafts").update({ campaign: old.campaign }).eq("id", newId);
+  await logDraftEvent(newId, "edited", session.user.id, `owner email corrected (replaces draft ${old.id})`);
+  revalidatePath(PATH);
+  return { success: true, link: linkFor(token) };
+}
+
+const verifySchema = z.object({
+  id: z.uuid(),
+  channel: z
+    .string()
+    .trim()
+    .min(5, "Say how you confirmed it (e.g. 'hello@studio.com.au is on studio.com.au/contact' or 'confirmed in IG thread with @studio').")
+    .max(500),
+});
+
+type OwnershipAction = "code_sent" | "replace_code" | "verify" | "reject";
+
+/**
+ * Every admin ownership decision is ONE database call (admin_ownership_action):
+ * the change and its audit event commit together, and the database enforces
+ * who may decide what (see migration 20261201100000).
+ */
+async function ownershipAction(id: string, action: OwnershipAction, note: string, code?: string): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
+  const why = note.trim();
+  if (why.length < 5 || why.length > 500) return { error: "Add a short note (5–500 characters): where, or why." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data, error } = await db.rpc("admin_ownership_action", {
+    p_draft_id: id,
+    p_admin: session.user.id,
+    p_action: action,
+    p_note: why,
+    p_code: code ?? null,
+  });
+  if (error) {
+    console.error("[admin-drafts] ownership action failed:", error.message);
+    return { error: "That didn't save. Nothing changed; try again." };
+  }
+  if (data === "wrong_code") return { error: "The code changed since this page loaded. Reload and send the current one." };
+  if (data === "expired") return { error: "That code has expired. Press New code and send the new one." };
+  if (data !== "done") return { error: "This claim isn't waiting for that step (reload the page)." };
+  revalidatePath(PATH);
+  return { success: true };
+}
+
+/**
+ * email_review claims: the claimant signed in with an email we found
+ * published. The admin confirms it's on the business's OWN website (not just
+ * a directory) and says where. channel_code claims are verified by the
+ * claimant typing the code we sent to the business's own thread; an admin
+ * can verify one only after the claimant is locked out (5 wrong codes), and
+ * only after confirming with the owner in that same thread. A code that
+ * ARRIVES from someone in a DM is never proof.
+ */
+export async function adminVerifyOwnership(input: { id: string; channel: string }): Promise<AdminDraftState> {
+  const parsed = verifySchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  return ownershipAction(parsed.data.id, "verify", parsed.data.channel);
+}
+
+/** The admin pasted THIS code's message into the business's own thread (starts its 72 hours). */
+export async function adminMarkCodeSent(id: string, channel: string, code: string): Promise<AdminDraftState> {
+  if (channel.trim().length < 5) return { error: "Say where you sent it (e.g. 'IG thread with @studio_name')." };
+  return ownershipAction(id, "code_sent", channel, code);
+}
+
+/** A fresh code (the old one expired or went to the wrong thread). Resets tries; send the new one. */
+export async function adminReplaceOwnershipCode(id: string, reason: string): Promise<AdminDraftState> {
+  return ownershipAction(id, "replace_code", reason, newOwnershipCode());
+}
+
+/** Not the owner (or can't prove it). The listing stays private and can't be approved. */
+export async function adminRejectOwnership(id: string, note: string): Promise<AdminDraftState> {
+  return ownershipAction(id, "reject", note);
 }

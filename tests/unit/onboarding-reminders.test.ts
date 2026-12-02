@@ -93,9 +93,9 @@ describe("live-but-incomplete reminders", () => {
 
 describe("reminder wording", () => {
   it("names what's missing", () => {
-    expect(missingParts(0, 0)).toBe("3 photos of your work and one package (what's included and the price)");
-    expect(missingParts(2, 1)).toBe("1 more photo of your work");
-    expect(missingParts(1, 0)).toBe("2 more photos of your work and one package (what's included and the price)");
+    expect(missingParts(0, 0)).toBe("1 photo of your work and one package (what's included and the price)");
+    expect(missingParts(0, 1)).toBe("1 photo of your work");
+    expect(missingParts(1, 0)).toBe("one package (what's included and the price)");
   });
 
   it("links to the right page and never promises enquiries, bookings or earnings", () => {

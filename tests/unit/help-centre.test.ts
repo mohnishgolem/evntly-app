@@ -142,12 +142,17 @@ describe("onboarding rules", () => {
     expect(onboardingStatus(null)).toBeNull();
   });
 
+  it("waits until a new vendor has saved their listing", () => {
+    expect(shouldAutoStartOnboarding({ accountCreatedAt: newUser, metadata: {}, legalOutstanding: 0, vendorWithoutListing: true })).toBe(false);
+    expect(shouldAutoStartOnboarding({ accountCreatedAt: newUser, metadata: {}, legalOutstanding: 0, vendorWithoutListing: false })).toBe(true);
+  });
+
   it("waits for the Terms prompt", () => {
     expect(shouldAutoStartOnboarding({ accountCreatedAt: newUser, metadata: {}, legalOutstanding: 2 })).toBe(false);
   });
 
   it("stays out of auth, legal, signup, admin and invoice pages", () => {
-    for (const p of ["/login", "/signup", "/terms", "/legal", "/vendor-signup", "/founding-vendors", "/founding-vendors/claim", "/vendor-dashboard/finish", "/admin/risk", "/bookings/abc/invoice"])
+    for (const p of ["/login", "/signup", "/terms", "/legal", "/vendor-signup", "/founding-vendors", "/founding-vendors/claim", "/vendor-dashboard/finish", "/become-a-vendor/save", "/become-a-vendor/sign-in", "/admin/risk", "/bookings/abc/invoice"])
       expect(isQuietPath(p), p).toBe(true);
     for (const p of ["/", "/dashboard", "/vendor-dashboard", "/bookings/abc", "/help"]) expect(isQuietPath(p), p).toBe(false);
     // Coming back to post a saved review: the tour waits for the next page.

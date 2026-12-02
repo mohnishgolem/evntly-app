@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { isFoundingPath } from "@/lib/founding/sources";
+import { isVendorJourneyPath } from "@/lib/vendor-journey/paths";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { recordShareAccount } from "@/lib/share-funnel";
 import { recordVendorRegistration } from "@/lib/meta-capi";
 import { linkCookieDraftToAccount } from "@/lib/vendor-journey/server";
 import type { AuthNoticeKey } from "@/lib/auth-notices";
+import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
 
 // Supabase redirects here after a Google/Apple OAuth sign-in, or after a
 // password-recovery email link, with a one-time `code` to exchange for a
@@ -26,6 +28,13 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
+      if (flow === "signup" || flow === "email") await recordAuthCompleted("link");
+      else if (next !== "/reset-password") {
+        await recordAuthCompleted(async () => {
+          const { data } = await supabase.auth.getUser();
+          return data.user?.app_metadata?.provider === "apple" ? "apple" : "google";
+        });
+      }
       // OAuth sign-ins on accounts with an authenticator still need the code.
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
@@ -61,9 +70,10 @@ export async function GET(request: Request) {
             if (user.email_confirmed_at) await recordFunnelEvent("email_confirmed", { detail: "google" });
           }
         }
-        // Founding-vendor sign-ups go back to their claim page.
-        const founding = !!next && isFoundingPath(safeNextPath(next));
-        return NextResponse.redirect(`${origin}${safeNextPath(founding ? next : "/vendor-signup")}`);
+        // Founding-vendor sign-ups go back to their claim page, and the
+        // listing journey (a draft or prepared listing) back to the journey.
+        const back = !!next && (isFoundingPath(safeNextPath(next)) || isVendorJourneyPath(safeNextPath(next)));
+        return NextResponse.redirect(`${origin}${safeNextPath(back ? next : "/vendor-signup")}`);
       }
       // A brand-new customer account (Google/Apple) from a shared vendor
       // profile. OAuth emails arrive verified. Returning customers also come

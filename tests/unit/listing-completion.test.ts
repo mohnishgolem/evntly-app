@@ -63,21 +63,21 @@ beforeEach(() => {
 });
 
 describe("completion rules", () => {
-  it("needs 3 photos and 1 active package", () => {
-    expect(isListingComplete({ photos: 3, packages: 1 })).toBe(true);
-    expect(isListingComplete({ photos: 2, packages: 5 })).toBe(false);
+  it("needs 1 photo and 1 active package", () => {
+    expect(isListingComplete({ photos: 1, packages: 1 })).toBe(true);
+    expect(isListingComplete({ photos: 0, packages: 5 })).toBe(false);
     expect(isListingComplete({ photos: 10, packages: 0 })).toBe(false);
   });
 
   it("builds the checklist from real counts", () => {
-    const steps = completionSteps({ photos: 1, packages: 0, status: "draft" });
+    const steps = completionSteps({ photos: 0, packages: 0, status: "draft" });
     expect(steps.map((s) => [s.key, s.done])).toEqual([
       ["details", true],
       ["photos", false],
       ["packages", false],
       ["submit", false],
     ]);
-    expect(steps[1].detail).toBe("1 of 3 added");
+    expect(steps[1].detail).toBe("1 needed · 3 recommended");
     expect(completionSteps({ photos: 4, packages: 2, status: "pending_review" }).every((s) => s.done)).toBe(true);
   });
 });

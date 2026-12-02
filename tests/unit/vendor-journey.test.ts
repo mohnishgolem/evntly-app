@@ -159,11 +159,14 @@ describe("draft access", () => {
     expect(isUsable({ claimed_at: null, revoked_at: null, expires_at: new Date(Date.now() - 1000).toISOString() })).toBe(false);
   });
 
-  it("only lets a verified owner email save an assisted draft", () => {
+  it("assisted drafts: cookie access per ownership.ts, email lookup only for a verified address", () => {
+    // Who may continue is unit-tested in claim-ownership.test.ts.
     const src = read("src/lib/vendor-journey/server.ts");
-    expect(src).toMatch(/if \(own\.row\.origin === "self"\) return \{ \.\.\.own, via: "cookie" \};/);
-    expect(src).toMatch(/if \(own\.row\.origin === "assisted" && user\.emailVerified && own\.row\.email\?\.toLowerCase\(\) === email\) return \{ \.\.\.own, via: "cookie" \};/);
-    expect(src).toMatch(/if \(!user\.emailVerified \|\| !email\) return null;/);
+    // Cookie: self drafts as before; prepared drafts by the verified owner email, or (no email) any verified account + channel code.
+    expect(src).toMatch(/if \(own && canContinueFromCookie\(own\.row, \{ email: user\.email, emailVerified: user\.emailVerified \}\)\) return \{ \.\.\.own, via: "cookie" \};/);
+    expect(src).toMatch(/if \(!user\.emailVerified \|\| !email \|\| !db\) return null;/);
+    // A held claim is only ever returned to the account that holds it.
+    expect(src).toMatch(/\.eq\("claimed_by", user\.id\)/);
     // Account-linked drafts: verified accounts only, self drafts only (also a DB check).
     expect(src).toMatch(/if \(!user\.emailVerified \|\| !user\.id\) return null;/);
     expect(src).toMatch(/\.eq\("pending_user_id", user\.id\)\s*\.eq\("origin", "self"\)/);
@@ -181,6 +184,14 @@ describe("draft access", () => {
     // Both entry points use it.
     expect(read("src/lib/actions/vendor-signup.ts")).toMatch(/createVendorListing\(/);
     expect(read("src/lib/actions/vendor-journey.ts")).toMatch(/createVendorListing\(/);
+    // The ABN may only be deferred when missing (a wrong one is still refused),
+    // only from the claim flag, and the database gates submit and approval.
+    expect(create).toMatch(/agreement\.deferAbn === true && !abn/);
+    expect(read("src/lib/actions/vendor-journey.ts")).toMatch(/deferAbn: claimSaveBeforeAbn\(\)/);
+    expect(read("src/lib/actions/vendor-signup.ts")).not.toMatch(/deferAbn/);
+    const gate = read("supabase/migrations/20261203090000_listing_submit_requirements.sql");
+    expect(gate).toMatch(/Add your ABN first/);
+    expect(gate).toMatch(/trg_service_providers_paperwork_gate/);
   });
 
   it("never sends claim links automatically", () => {
@@ -207,7 +218,9 @@ describe("tracking", () => {
 
   it("keeps the migration's allowed events in step with the code", () => {
     const sql = read("supabase/migrations/20261130090000_vendor_listing_drafts.sql");
-    for (const e of FUNNEL_EVENTS) expect(sql).toContain(`'${e}'`);
+    // The newest migration that redefines funnel_events_event_check lists every event.
+    const events = read("supabase/migrations/20261208090000_claim_first.sql");
+    for (const e of FUNNEL_EVENTS) expect(events).toContain(`'${e}'`);
     for (const k of PAGE_VIEW_KINDS) expect(sql).toContain(`'${k}'`);
   });
 });

@@ -38,6 +38,10 @@ const QUIET_PATHS = [
   "/auth",
   "/vendor-signup",
   "/vendor-dashboard/finish",
+  // The listing journey: the tour covered the ABN form on the save page for
+  // every new vendor (mobile QA, 2 Dec). It shows once their listing is saved
+  // and they reach the dashboard.
+  "/become-a-vendor",
   "/terms",
   "/privacy-policy",
   "/vendor-agreement",
@@ -67,12 +71,16 @@ export function shouldAutoStartOnboarding({
   accountCreatedAt,
   metadata,
   legalOutstanding,
+  vendorWithoutListing = false,
 }: {
   accountCreatedAt: string | null | undefined;
   metadata: Record<string, unknown> | null | undefined;
   legalOutstanding: number;
+  /** A vendor account still claiming or building its listing: the tour waits until it's saved. */
+  vendorWithoutListing?: boolean;
 }) {
   if (onboardingStatus(metadata)) return false;
+  if (vendorWithoutListing) return false;
   // The Terms prompt goes first; the walkthrough waits for the next page.
   if (legalOutstanding > 0) return false;
   const created = accountCreatedAt ? Date.parse(accountCreatedAt) : NaN;

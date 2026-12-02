@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { packageRow, packageSchema } from "@/lib/package-schema";
+import { recordProfileEnhanced } from "@/lib/vendor-journey/claim-funnel";
 
 export type PricingActionState = { error?: string; success?: boolean } | null;
 
@@ -18,7 +19,7 @@ async function ownListing(listingId: unknown) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user || typeof listingId !== "string" || !listingId) return { supabase, listing: null };
-  const { data: listing } = await supabase.rpc("my_service_providers").select("id").eq("id", listingId).maybeSingle();
+  const { data: listing } = await supabase.rpc("my_service_providers").select("id, status").eq("id", listingId).maybeSingle();
   return { supabase, listing };
 }
 
@@ -87,6 +88,7 @@ export async function savePackage(listingId: string, input: PackageInput, packag
     ? await supabase.from("vendor_packages").update(row).eq("id", packageId).eq("provider_id", listingId)
     : await supabase.from("vendor_packages").insert({ ...row, provider_id: listingId });
   if (error) return { error: /up to 12/.test(error.message) ? "A listing can have up to 12 packages." : "Couldn't save this package." };
+  if (!packageId) await recordProfileEnhanced(listing.status, "package");
   revalidate(listingId);
   return { success: true };
 }

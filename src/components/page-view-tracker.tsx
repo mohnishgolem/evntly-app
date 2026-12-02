@@ -6,16 +6,18 @@ import { pageViewFor, sourceParamsFrom } from "@/lib/page-views";
 import { analyticsVisitorId, sendTrack } from "@/lib/track-client";
 
 // Counts visits to a few key pages for the admin funnel. The visitor id is a
-// random value kept in this browser (no cookies, nothing personal); nothing
-// is sent when Do Not Track or Global Privacy Control is on.
+// random value kept in this browser (local storage, mirrored to the
+// first-party evntly_vid cookie for server-side funnel steps; nothing
+// personal); nothing is sent when Do Not Track or Global Privacy Control is on.
 export function PageViewTracker() {
   const pathname = usePathname();
 
   useEffect(() => {
-    const view = pageViewFor(pathname);
-    if (!view) return;
+    // Every page keeps the visitor cookie in step (see analyticsVisitorId),
+    // so a sign-up that starts on any page is still linked to this browser.
     const id = analyticsVisitorId();
-    if (!id) return;
+    const view = pageViewFor(pathname);
+    if (!view || !id) return;
     // Founding pages also send their own link tags (utm_*, src, ref), so the
     // landing view is credited to the link that brought the visitor even
     // before <SourceCookie> has stored it.

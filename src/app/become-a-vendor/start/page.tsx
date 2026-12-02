@@ -5,6 +5,7 @@ import { campaignFromParams, referralFromParams, sourceFromParams } from "@/lib/
 import { getCurrentUser } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { draftForAccount, draftFromCookie } from "@/lib/vendor-journey/server";
+import { passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 
 export const metadata: Metadata = {
   title: "Build your listing",
@@ -30,7 +31,12 @@ export default async function BuildListingPage({ searchParams }: { searchParams:
     <>
       {/* Links straight to the builder (Instagram bio, DMs, /founding-vendors) keep their source. */}
       <SourceCookie source={sourceFromParams(params)} referral={referralFromParams(params)} campaign={campaignFromParams(params)} />
-      <ListingBuilder server={server} signedIn={!!session} startOnReview={params.review === "1"} />
+      <ListingBuilder
+        server={server}
+        signedIn={!!session}
+        startOnReview={params.review === "1"}
+        signInHref={passwordlessVendorSignIn() ? "/become-a-vendor/sign-in" : "/signup?role=vendor"}
+      />
     </>
   );
 }

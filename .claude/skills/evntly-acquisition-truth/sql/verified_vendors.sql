@@ -49,6 +49,8 @@ with vendors as (
       u.role = 'admin'
       or coalesce(sp.is_demo, false)
       or split_part(lower(u.email), '@', 2) = 'evntlyapp.com'
+      or split_part(lower(u.email), '@', 2) ~ '^example\.(com|net|org)$'
+      or split_part(lower(u.email), '@', 2) ~ '\.(test|invalid|example|localhost)$'
       or coalesce(ba.campaign, '') ilike 'qa%'
       or coalesce(sp.name, '') ~* '(^|[^a-z])(qa|test)([^a-z]|$)'
       or split_part(lower(u.email), '@', 1) ~ '\+(qa|test)'
