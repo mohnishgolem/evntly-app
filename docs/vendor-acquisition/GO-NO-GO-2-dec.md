@@ -44,7 +44,7 @@ Nothing here bypasses a gate:
 | Production schema fingerprint vs the migration rehearsal | **All 12 kinds identical**, so the rehearsal still holds |
 | Production migrations | None of the release's 8 applied (last: `vendor_draft_pending_owner`): expected before Day 0 |
 | Production smoke (read-only), `off` | **14/15**: only `/become-a-vendor/sign-in` (404), which ships with #111 |
-| Real iOS Safari (simulator) with a real emailed code | **Blocked on staging, not code:** staging's Supabase project hit `over_email_send_rate_limit` (the test runs sent several codes this afternoon). Production has had **no** email rate-limit errors in 30 days. Retrying after the hourly window resets. |
+| Real iOS Safari (simulator) with a real emailed code | **Pass (16:33–16:37):** real 6-digit code delivered to a real inbox and auto-submitted on the 6th digit → "Your business profile is saved!" → ABN → 1 photo from the real iOS photo picker → prepared quote details (one confirm, reply time 24 h) → Submit with **no package** → `pending_review`, `email_match` ownership verified, marketing consent `withdrawn` (box left unticked). Notes: the simulator drops characters when keys are sent in a burst (typed one at a time, all 11 ABN digits went in; not a page bug); each consent document has 2 rows (sign-up + claim, append-only), as designed. |
 | Staging auth script | Needs Sai's personal Supabase token. Staging-only email-button fix, **not a production gate**. |
 | Instagram / Messenger in-app browsers on a real phone | Needs Sai's phone. Emulated profiles pass 66/66. |
 
