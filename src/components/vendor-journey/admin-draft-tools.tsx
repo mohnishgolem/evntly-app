@@ -12,6 +12,7 @@ import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config";
 import {
   adminCorrectOwnerEmail,
+  adminLogLinkCopied,
   adminCreateAssistedDraft,
   adminMarkCodeSent,
   adminMarkLinkSent,
@@ -39,15 +40,21 @@ function OneTimeLink({ link }: { link: string }) {
           type="button"
           variant="raised"
           onClick={async () => {
-            await navigator.clipboard.writeText(link);
-            setCopied(true);
+            try {
+              await navigator.clipboard.writeText(link);
+              setCopied(true);
+            } catch {
+              // Clipboard refused (some browsers): the field is selectable instead.
+            }
+            // Logged as "copied", never as "sent": press Mark sent once it has gone out.
+            void adminLogLinkCopied(link);
           }}
         >
           <Copy aria-hidden /> {copied ? "Copied" : "Copy"}
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 30 days and can be claimed once.
+        Nothing has been sent. Send it to the owner yourself (DM, text or email), then press &quot;Mark sent&quot;. It works for 14 days and can be claimed once. Copying is logged, but only &quot;Mark sent&quot; counts as sent.
         A prepared draft with an owner email can only be saved by that verified email; without one, the listing can&apos;t be approved until the claimant
         types a code you send to the business&apos;s own thread. A vendor&apos;s own draft can be saved by whoever opens the link, so send it only to them.
       </p>

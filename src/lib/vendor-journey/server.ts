@@ -283,7 +283,13 @@ export type DraftEventAction =
   | "ownership_verified"
   | "ownership_rejected"
   | "removal_requested"
-  | "link_requested";
+  | "link_requested"
+  // Pilot measurement (20261210090000): page loads by people vs link
+  // previews, and the admin copying a link vs confirming it was sent.
+  | "link_viewed"
+  | "link_previewed"
+  | "link_copied"
+  | "link_sent";
 
 /** Audit log (vendor_listing_draft_events). Never blocks the action it records. */
 export async function logDraftEvent(draftId: string, action: DraftEventAction, actorUserId: string | null, note?: string) {

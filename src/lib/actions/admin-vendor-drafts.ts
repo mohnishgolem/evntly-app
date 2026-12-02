@@ -8,6 +8,7 @@ import { parseDraft } from "@/lib/vendor-journey/draft";
 import { CLAIM_FIRST_PILOT } from "@/lib/vendor-journey/paths";
 import { claimPath, inviteExpiry, draftsDb, logDraftEvent, newDraftToken } from "@/lib/vendor-journey/server";
 import { newOwnershipCode } from "@/lib/vendor-journey/ownership";
+import { hashInviteToken } from "@/lib/founding/tokens";
 
 // Assisted listing drafts: our team prepares a PRIVATE draft for a business
 // owner who has said yes to us doing so (in person, by phone, by DM or by
@@ -204,12 +205,46 @@ export async function adminUpdateAssistedDraft(id: string, draft: unknown): Prom
 
 /** The admin sent the link themselves (by DM, text or email). Tracking only. */
 export async function adminMarkLinkSent(id: string): Promise<AdminDraftState> {
-  if (!(await requireAdmin())) return { error: "Not authorized." };
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
   if (!idSchema.safeParse(id).success) return { error: "Draft not found." };
   const db = draftsDb();
   if (!db) return { error: "Not configured." };
-  await db.from("vendor_listing_drafts").update({ link_sent_at: new Date().toISOString() }).eq("id", id).in("origin", ["assisted", "self"]);
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .update({ link_sent_at: new Date().toISOString() })
+    .eq("id", id)
+    .in("origin", ["assisted", "self"])
+    .select("id");
+  // Only this confirmation counts as "sent"; copying the link is logged separately.
+  if (data?.length) await logDraftEvent(id, "link_sent", session.user.id);
   revalidatePath(PATH);
+  return { success: true };
+}
+
+/**
+ * The admin copied a claim link (from the one-time box). Logged as
+ * link_copied only: copying is not sending, and never sets link_sent_at.
+ * The link itself identifies the draft (by its hash); nothing else is stored.
+ */
+export async function adminLogLinkCopied(link: string): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  const token = link.split("/become-a-vendor/claim/")[1]?.split(/[?#]/)[0] ?? "";
+  if (!token) return { error: "Not a claim link." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+  const { data } = await db.from("vendor_listing_drafts").select("id").eq("token_hash", hashInviteToken(token)).maybeSingle();
+  const id = (data as { id?: string } | null)?.id;
+  if (!id) return { error: "Draft not found." };
+  const since = new Date(Date.now() - 60_000).toISOString();
+  const { count } = await db
+    .from("vendor_listing_draft_events")
+    .select("id", { count: "exact", head: true })
+    .eq("draft_id", id)
+    .eq("action", "link_copied")
+    .gte("created_at", since);
+  if (!count) await logDraftEvent(id, "link_copied", session.user.id);
   return { success: true };
 }
 

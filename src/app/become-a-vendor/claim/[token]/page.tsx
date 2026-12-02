@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { after } from "next/server";
+import { recordClaimVisit } from "@/lib/vendor-journey/link-views";
 import Link from "next/link";
 import { Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +31,10 @@ export const metadata: Metadata = {
 // the vendor agreement.
 export default async function ClaimDraftPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  // Pilot measurement: a person's page load vs a chat app's link preview
+  // (recorded after the response, never blocks the page).
+  const userAgent = (await headers()).get("user-agent");
+  after(() => recordClaimVisit(token, userAgent));
   const found = await draftByToken(token);
 
   if (found?.row.origin === "self") return <OwnDraft token={token} draft={found.draft} />;
