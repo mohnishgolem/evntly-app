@@ -41,7 +41,7 @@ export default async function SettingsPage() {
       <h1 className="mb-6 text-[28px] font-bold tracking-tight">Settings</h1>
 
       {/* Grouped list surface, iOS Settings-style, rather than a single boxed card. */}
-      <div className="overflow-hidden rounded-2xl bg-secondary">
+      <div className="overflow-hidden rounded-2xl surface-raised">
         <Row icon={Mail} label="Email" value={session.user.email ?? ""} />
         <Row
           icon={ShieldCheck}
@@ -53,7 +53,7 @@ export default async function SettingsPage() {
 
       <Link
         href="/dashboard/settings/notifications"
-        className="mt-6 flex items-center gap-3 rounded-2xl bg-secondary px-4 py-3 text-[15px] transition-colors hover:bg-accent"
+        className="mt-6 flex items-center gap-3 rounded-2xl surface-raised press-3d px-4 py-3 text-[15px] transition-colors hover:bg-muted/40"
       >
         <Bell className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <span className="flex-1">Notifications</span>
@@ -62,14 +62,14 @@ export default async function SettingsPage() {
 
       <Link
         href="/dashboard/settings/legal"
-        className="mt-3 flex items-center gap-3 rounded-2xl bg-secondary px-4 py-3 text-[15px] transition-colors hover:bg-accent"
+        className="mt-3 flex items-center gap-3 rounded-2xl surface-raised press-3d px-4 py-3 text-[15px] transition-colors hover:bg-muted/40"
       >
         <Lock className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <span className="flex-1">Privacy &amp; legal</span>
         <ChevronRight className="size-4 text-muted-foreground/60" />
       </Link>
 
-      <form action={logout} data-clear-app-cache className="mt-6 overflow-hidden rounded-2xl bg-secondary">
+      <form action={logout} data-clear-app-cache className="mt-6 overflow-hidden rounded-2xl surface-raised">
         <button
           type="submit"
           className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-medium text-destructive-text transition-colors hover:bg-accent"

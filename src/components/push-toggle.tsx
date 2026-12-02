@@ -114,7 +114,7 @@ export function PushToggle({ publicKey, compact = false }: { publicKey: string |
   };
 
   return (
-    <div className={compact ? "mb-4 rounded-2xl border border-border p-4" : "rounded-2xl bg-secondary p-4"}>
+    <div className={compact ? "mb-4 rounded-2xl border border-border p-4" : "rounded-2xl surface-raised p-4"}>
       <div className="flex items-start gap-3">
         {state === "on" ? (
           <Bell className="mt-0.5 size-5 shrink-0 text-primary-text" strokeWidth={1.75} />

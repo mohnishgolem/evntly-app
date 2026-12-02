@@ -24,7 +24,7 @@ export default function LegalIndexPage() {
           solicitor and may change.
         </p>
       )}
-      <ul className="mt-8 overflow-hidden rounded-2xl bg-secondary">
+      <ul className="mt-8 overflow-hidden rounded-2xl surface-raised">
         {LEGAL_DOCUMENTS.map((d, i) => (
           <li key={d.key} className={i < LEGAL_DOCUMENTS.length - 1 ? "border-b border-border/60" : ""}>
             <Link href={d.path} className="flex items-center gap-3 px-4 py-4 hover:bg-accent">

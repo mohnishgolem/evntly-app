@@ -35,11 +35,11 @@ export default async function BlockedPeoplePage() {
       </p>
 
       {!blocks || blocks.length === 0 ? (
-        <p className="rounded-2xl bg-secondary px-4 py-8 text-center text-sm text-muted-foreground">
+        <p className="rounded-2xl surface-raised px-4 py-8 text-center text-sm text-muted-foreground">
           You haven&apos;t blocked anyone.
         </p>
       ) : (
-        <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-secondary">
+        <div className="divide-y divide-border/60 overflow-hidden rounded-2xl surface-raised">
           {blocks.map((b) => (
             <div key={b.id} className="flex items-center justify-between gap-4 px-4 py-3">
               <div>

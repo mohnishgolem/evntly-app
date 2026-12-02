@@ -72,13 +72,13 @@ export default async function FinishListingPage() {
       </p>
 
       {listing.status === "pending_review" && (
-        <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">
+        <p className="mb-6 flex gap-2.5 rounded-2xl surface-raised p-4 text-sm">
           <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           Submitted. Our team is reviewing your listing and we&apos;ll email you when it&apos;s live.
         </p>
       )}
       {listing.status === "approved" && (
-        <p className="mb-6 flex gap-2.5 rounded-2xl bg-secondary p-4 text-sm">
+        <p className="mb-6 flex gap-2.5 rounded-2xl surface-raised p-4 text-sm">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
           {complete
             ? "Your listing is live and complete."
@@ -94,7 +94,7 @@ export default async function FinishListingPage() {
       {/* Done-with-you, offered before the uploader rather than only below the
           Submit button, where few vendors saw it. */}
       {!complete && setupRequest?.status !== "open" && setupRequest?.status !== "ready" && (
-        <p className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-secondary p-4 text-sm">
+        <p className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl surface-raised p-4 text-sm">
           <span>Short on time? Send us your photos and your usual package, and we&apos;ll add them for you.</span>
           <a href="#done-for-you" className="font-medium text-foreground underline underline-offset-2">
             Show me how
@@ -128,7 +128,7 @@ export default async function FinishListingPage() {
           <>
             <SubmitForReviewButton providerId={listing.id} ready={complete} />
             {setupRequest?.status === "open" ? (
-              <p className="rounded-2xl bg-secondary p-4 text-sm">
+              <p className="rounded-2xl surface-raised p-4 text-sm">
                 We have your &quot;set it up for me&quot; request and will email you when your listing is ready to
                 check.
               </p>

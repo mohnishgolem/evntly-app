@@ -154,7 +154,7 @@ export default function HomePage() {
                 <Button
                   size="lg"
                   variant="outline"
-                  className="border-white/25 bg-white/[0.06] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-white/10 hover:text-white dark:border-white/25 dark:bg-white/[0.06]"
+                  className="bg-none border-white/25 bg-white/[0.06] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-white/10 hover:text-white dark:border-white/25 dark:bg-white/[0.06]"
                   nativeButton={false}
                   render={<Link href="/how-it-works">How it works for vendors</Link>}
                 />
@@ -183,9 +183,9 @@ function JourneyChooser() {
     <section aria-label="Choose how you'll use Evntly" className="mt-4 grid grid-cols-2 gap-3 md:mt-8 md:gap-4">
       <Link
         href={START_PLANNING_PATH}
-        className="surface-raised lift group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
+        className="surface-raised lift press-3d group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl [background:var(--gradient-coral)] md:size-12">
+        <span className="tile-coral-3d flex size-10 shrink-0 items-center justify-center rounded-2xl md:size-12">
           <CalendarHeart className="size-5 text-white md:size-6" strokeWidth={1.9} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
@@ -200,9 +200,9 @@ function JourneyChooser() {
       <VendorCta
         href={listBusinessHref("home_hero")}
         where="home_hero"
-        className="surface-raised lift group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
+        className="surface-raised lift press-3d group flex flex-col gap-2 rounded-card p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex-row md:items-center md:gap-4 md:p-5"
       >
-        <span className="btn-raised flex size-10 shrink-0 items-center justify-center rounded-2xl md:size-12">
+        <span className="tile-3d flex size-10 shrink-0 items-center justify-center rounded-2xl md:size-12">
           <Store className="size-5 text-primary md:size-6" strokeWidth={1.9} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">

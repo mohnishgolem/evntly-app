@@ -19,6 +19,7 @@ import {
   Lock,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/data/user";
+import { IconTile } from "@/components/ui/icon-tile";
 import { sessionNavRole } from "@/lib/data/account-mode";
 import { canSwitchMode } from "@/lib/account-mode";
 import { ListBusinessCard, ModeSwitchPill } from "@/components/site/mode-switch-card";
@@ -36,7 +37,7 @@ function Row({
   href,
   last,
 }: {
-  icon: React.ElementType;
+  icon: import("lucide-react").LucideIcon;
   label: string;
   href: string;
   last?: boolean;
@@ -46,7 +47,7 @@ function Row({
       href={href}
       className={`flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent ${last ? "" : "border-b border-border/60"}`}
     >
-      <Icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <IconTile icon={Icon} />
       <span className="flex-1 text-[15px]">{label}</span>
       <ChevronRight className="size-4 text-muted-foreground/60" />
     </Link>
@@ -86,7 +87,7 @@ export default async function ProfilePage() {
     <div className={`mx-auto max-w-xl px-4 pt-8 sm:px-6 lg:px-8 ${switchTo && switchTo !== "list" ? "pb-28 md:pb-8" : "pb-8"}`}>
       <h1 className="mb-6 text-[28px] font-bold tracking-tight">Profile</h1>
 
-      <div className="mb-6 flex flex-col items-center rounded-2xl bg-secondary px-4 py-8 text-center">
+      <div className="mb-6 flex flex-col items-center rounded-2xl surface-raised px-4 py-8 text-center">
         <div className="mb-3 flex size-16 items-center justify-center rounded-full bg-primary text-xl font-semibold text-primary-foreground">
           {initial}
         </div>
@@ -97,14 +98,14 @@ export default async function ProfilePage() {
       <div className="mb-6 grid grid-cols-2 gap-3">
         <Link
           href="/dashboard/bookings"
-          className="rounded-2xl bg-secondary p-4 transition-colors hover:bg-accent"
+          className="rounded-2xl surface-raised press-3d p-4 transition-colors hover:bg-muted/40"
         >
-          <CalendarClock className="mb-2 size-5 text-primary-text" strokeWidth={1.75} />
+          <IconTile icon={CalendarClock} size="md" className="mb-3" />
           <p className="text-sm font-semibold">My Bookings</p>
           <p className="text-sm text-muted-foreground">{bookingsCount ?? 0} total</p>
         </Link>
-        <Link href="/saved" className="rounded-2xl bg-secondary p-4 transition-colors hover:bg-accent">
-          <Heart className="mb-2 size-5 text-primary-text" strokeWidth={1.75} />
+        <Link href="/saved" className="rounded-2xl surface-raised press-3d p-4 transition-colors hover:bg-muted/40">
+          <IconTile icon={Heart} size="md" className="mb-3" />
           <p className="text-sm font-semibold">Saved Vendors</p>
           <p className="text-sm text-muted-foreground">{savedCount} saved</p>
         </Link>
@@ -132,7 +133,7 @@ export default async function ProfilePage() {
         <PushToggle publicKey={pushPublicKey} />
       </div>
 
-      <div className="mb-6 overflow-hidden rounded-2xl bg-secondary">
+      <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
         <Row icon={Settings} label="Account settings" href="/dashboard/settings" />
         <Row icon={Bell} label="Notification preferences" href="/dashboard/settings/notifications" />
         <Row icon={Heart} label="Saved vendors" href="/saved" />
@@ -141,13 +142,13 @@ export default async function ProfilePage() {
         {vendorListing && <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />}
       </div>
 
-      <div className="mb-6 overflow-hidden rounded-2xl bg-secondary">
+      <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
         <Row icon={CircleHelp} label="Help & support" href="mailto:hello@evntlyapp.com" />
         <Row icon={Lock} label="Privacy policy" href="/privacy-policy" />
         <Row icon={FileText} label="Legal documents" href="/legal" last />
       </div>
 
-      <form action={logout} data-clear-app-cache className="overflow-hidden rounded-2xl bg-secondary">
+      <form action={logout} data-clear-app-cache className="overflow-hidden rounded-2xl surface-raised">
         <button
           type="submit"
           className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-medium text-destructive-text transition-colors hover:bg-accent"

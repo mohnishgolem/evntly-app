@@ -38,7 +38,7 @@ export default async function SecurityPage() {
         {isAdmin && " It's required to use the admin dashboard."}
       </p>
 
-      <div className="rounded-2xl bg-secondary p-5">
+      <div className="rounded-2xl surface-raised p-5">
         {factor ? (
           <div className="flex items-start gap-3">
             <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary-text" strokeWidth={1.75} />

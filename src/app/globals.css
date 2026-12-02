@@ -476,6 +476,20 @@
   --shadow-coral: 0 1px 1px rgba(150, 45, 28, 0.25), 0 4px 10px -2px rgba(232, 96, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -1px 0 rgba(120, 30, 15, 0.18);
   --shadow-pressed: inset 0 2px 4px rgba(28, 25, 23, 0.1), inset 0 1px 1px rgba(28, 25, 23, 0.08), 0 1px 0 rgba(255, 255, 255, 0.85);
 
+  /* 3D (Dec 2026): every raised control stands on a solid "ledge" (a hard
+     bottom edge in a darker shade of its own colour) and sinks onto it when
+     pressed. Cards get a thinner ledge; fields are pressed in. Light comes
+     from the top: highlight on the top edge, ledge underneath. */
+  --ledge-coral: 0 3px 0 #c24c38;
+  --ledge-raised: 0 3px 0 #dcd8d1;
+  --ledge-card: 0 3px 0 #e6e2dc;
+  --shadow-coral-3d: var(--ledge-coral), 0 6px 14px -4px rgba(232, 96, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  --shadow-coral-3d-pressed: 0 0 0 #c24c38, 0 2px 4px -1px rgba(232, 96, 74, 0.35), inset 0 2px 3px rgba(120, 30, 15, 0.25);
+  --shadow-raised-3d: var(--ledge-raised), 0 6px 14px -6px rgba(28, 25, 23, 0.18), var(--edge-highlight);
+  --shadow-raised-3d-pressed: 0 0 0 #dcd8d1, var(--shadow-pressed);
+  --shadow-field: inset 0 2px 3px rgba(28, 25, 23, 0.07), inset 0 1px 1px rgba(28, 25, 23, 0.05);
+  --gradient-tile-3d: linear-gradient(180deg, #ffffff 0%, #f4f1ec 100%);
+
   /* Interaction states */
   --press-scale: 0.97;
   --hover-lift: -2px;
@@ -497,6 +511,15 @@
   --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 32px -6px rgba(0, 0, 0, 0.6);
   --shadow-coral: 0 1px 1px rgba(0, 0, 0, 0.4), 0 4px 12px -2px rgba(232, 96, 74, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.2);
   --shadow-pressed: inset 0 2px 5px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(0, 0, 0, 0.4), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --ledge-coral: 0 3px 0 #8e3324;
+  --ledge-raised: 0 3px 0 #050507;
+  --ledge-card: 0 3px 0 #050507;
+  --shadow-coral-3d: var(--ledge-coral), 0 6px 16px -4px rgba(232, 96, 74, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-coral-3d-pressed: 0 0 0 #8e3324, 0 2px 4px -1px rgba(0, 0, 0, 0.4), inset 0 2px 3px rgba(0, 0, 0, 0.3);
+  --shadow-raised-3d: var(--ledge-raised), 0 6px 14px -6px rgba(0, 0, 0, 0.5), var(--edge-highlight);
+  --shadow-raised-3d-pressed: 0 0 0 #050507, var(--shadow-pressed);
+  --shadow-field: inset 0 2px 4px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(0, 0, 0, 0.35);
+  --gradient-tile-3d: linear-gradient(180deg, #2a2a31 0%, #1c1c22 100%);
 }
 @theme inline {
   --color-primary-text: var(--primary-text);
@@ -516,7 +539,7 @@
   background-image: var(--gradient-coral);
   background-color: var(--primary);
   color: var(--primary-foreground);
-  box-shadow: var(--shadow-coral);
+  box-shadow: var(--shadow-coral-3d);
   transition:
     transform var(--duration-quick) var(--ease-standard),
     box-shadow var(--duration-quick) var(--ease-standard),
@@ -525,9 +548,9 @@
     background-image: var(--gradient-coral-hover);
   }
   &:active {
-    transform: scale(var(--press-scale)) translateY(1px);
-    filter: brightness(0.96);
-    box-shadow: 0 1px 2px rgba(150, 45, 28, 0.3), inset 0 1px 3px rgba(120, 30, 15, 0.25);
+    transform: translateY(3px);
+    filter: brightness(0.97);
+    box-shadow: var(--shadow-coral-3d-pressed);
   }
 }
 
@@ -535,17 +558,17 @@
 @utility btn-raised {
   background-image: var(--gradient-raised);
   background-color: var(--surface);
-  box-shadow: var(--shadow-raised-sm), var(--edge-highlight);
-  border: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+  box-shadow: var(--shadow-raised-3d);
+  border: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
   transition:
     transform var(--duration-quick) var(--ease-standard),
     box-shadow var(--duration-quick) var(--ease-standard);
   &:hover {
-    box-shadow: var(--shadow-surface), var(--edge-highlight);
+    box-shadow: var(--ledge-raised), var(--shadow-surface), var(--edge-highlight);
   }
   &:active {
-    transform: scale(var(--press-scale));
-    box-shadow: var(--shadow-pressed);
+    transform: translateY(3px);
+    box-shadow: var(--shadow-raised-3d-pressed);
   }
 }
 
@@ -560,7 +583,40 @@
 /* White card raised off the canvas; lifts a little on hover (pointer only). */
 @utility surface-raised {
   background-color: var(--surface);
-  box-shadow: var(--shadow-surface), var(--edge-highlight);
+  box-shadow: var(--ledge-card), var(--shadow-surface), var(--edge-highlight);
+}
+
+/* A tappable 3D card/row: raised on its ledge, sinks onto it when pressed. */
+@utility press-3d {
+  transition:
+    transform var(--duration-quick) var(--ease-standard),
+    box-shadow var(--duration-quick) var(--ease-standard);
+  &:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 transparent, var(--shadow-pressed);
+  }
+}
+
+/* Text fields, search boxes: pressed into the surface. */
+@utility field-inset {
+  background-color: var(--surface-sunken);
+  box-shadow: var(--shadow-field);
+}
+
+/* Coral 3D icon tile (the one highlighted action in a group). */
+@utility tile-coral-3d {
+  background-image: var(--gradient-coral);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--ledge-coral), 0 4px 10px -3px rgba(232, 96, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Glossy 3D icon tile (shortcuts, list rows, empty states). */
+@utility tile-3d {
+  background-image: var(--gradient-tile-3d);
+  background-color: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+  box-shadow: var(--ledge-raised), 0 4px 10px -4px rgba(28, 25, 23, 0.16), var(--edge-highlight);
 }
 @utility lift {
   transition:
@@ -569,8 +625,12 @@
   @media (hover: hover) {
     &:hover {
       transform: translateY(var(--hover-lift));
-      box-shadow: var(--shadow-surface-hover), var(--edge-highlight);
+      box-shadow: var(--ledge-card), var(--shadow-surface-hover), var(--edge-highlight);
     }
+  }
+  &:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 transparent, var(--shadow-surface);
   }
 }
 
@@ -584,7 +644,8 @@
   .btn-coral,
   .btn-raised,
   .lift,
-  .press {
+  .press,
+  .press-3d {
     transition: none;
     transform: none !important;
   }
