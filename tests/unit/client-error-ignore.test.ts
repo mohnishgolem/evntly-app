@@ -34,6 +34,23 @@ describe("reportClientError ignore list", () => {
     expect(beacon).not.toHaveBeenCalled();
   });
 
+  it("drops a Safari extension's JSON-LD reader error (logged 3 Dec on /)", async () => {
+    const report = await load();
+    report(
+      errorWith(
+        "undefined is not an object (evaluating 'r[\"@context\"].toLowerCase')",
+        "@https://evntlyapp.com/:3:185\nglobal code@https://evntlyapp.com/:3:362",
+      ),
+    );
+    expect(beacon).not.toHaveBeenCalled();
+  });
+
+  it("still reports our own errors that mention @context", async () => {
+    const report = await load();
+    report(errorWith('JSON-LD missing "@context" for vendor page', "at buildJsonLd (app.js:1:1)"));
+    expect(beacon).toHaveBeenCalledTimes(1);
+  });
+
   it("still reports an app error that only mentions ethereum", async () => {
     const report = await load();
     report(errorWith("ethereum address rejected by payment guard", "at guard (app.js:1:1)"));
