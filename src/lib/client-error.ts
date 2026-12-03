@@ -30,6 +30,10 @@ const IGNORED = [
   // Brave on iOS injects a crypto-wallet script that sets window.ethereum
   // (logged 29 Nov on /vendor-signup and /auth/confirm). Evntly never uses it.
   /evaluating 'window\.ethereum\./,
+  // A desktop Safari extension's injected script reads our JSON-LD and calls
+  // toLowerCase on a missing "@context" (logged 3 Dec on /, stack "global
+  // code" at a line our one-line HTML doesn't have). Evntly never does this.
+  /evaluating '\w+\["@context"\]\.toLowerCase'/,
 ];
 
 /**
