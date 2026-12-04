@@ -36,6 +36,15 @@
 -- 7. admin_quote_link_funnel(p_days): created -> opened -> claimed ->
 --    accepted -> booking confirmed -> completed, per vendor and category.
 --    Admin + MFA only; internal_test_user_ids() excluded.
+-- 8. set_quote_request_expiry: one exception to "7 days from now". A row
+--    inserted by a privileged writer (claim_vendor_quote_link) with origin
+--    vendor_link keeps the expires_at it was given (the link's), capped at
+--    the event day. Every other insert and update is unchanged.
+-- 9. lock_vendor_link_quote: on origin vendor_link rows, the price and
+--    quote fields the customer saw can't change after the claim (admins
+--    excepted). The vendor withdraws and sends a new link instead.
+-- 10. admin_set_quote_link_pilot(listing, in_pilot, admin): the pilot tick
+--    and its admin_audit_log row in one transaction. Service role only.
 --
 -- Rollback: supabase/rollbacks/20261209090000_vendor_quote_links.down.sql
 
@@ -159,6 +168,7 @@ revoke all on public.vendor_quote_link_pilot from public, anon, authenticated;
 -- 3 ---------------------------------------------------------------------------
 -- Results: claimed | already_yours | not_found | taken | withdrawn | expired
 --          | event_passed | unavailable | own_listing | unverified | legal_required
+--          | open_request
 create or replace function public.claim_vendor_quote_link(p_token_hash text, p_customer uuid)
 returns table (result text, quote_request_id text)
 language plpgsql
@@ -215,19 +225,29 @@ begin
     end if;
   end loop;
 
+  -- Same rule as a normal request: one open request per vendor and date.
+  if exists (
+    select 1 from public.quote_requests q
+    where q.vendor_id = l.vendor_id and q.event_date = l.event_date and q.status in ('pending', 'quoted')
+      and (q.client_user_id = p_customer or lower(q.client_email) = lower(c.email))
+  ) then
+    return query select 'open_request'::text, null::text; return;
+  end if;
+
   -- fill_quote_request_vendor still sets the vendor details and refuses
   -- unavailable dates; sync_user_ids fills both user ids from the emails;
-  -- set_quote_request_expiry gives the customer the usual 7 days to accept.
+  -- set_quote_request_expiry keeps the link's own expires_at (the date the
+  -- page showed), see section 8.
   insert into public.quote_requests (
     vendor_id, client_email, client_name, event_date, event_type, location, estimated_guests, estimated_hours,
     budget_range, status, quoted_amount, vendor_note, coverage_hours, travel_fee_cents, inclusions, delivery_days,
-    deposit_cents, cancellation_terms, service_description, origin, share_source
+    deposit_cents, cancellation_terms, service_description, origin, share_source, expires_at
   ) values (
     l.vendor_id, c.email,
     coalesce(nullif(btrim(coalesce(c.raw_user_meta_data ->> 'full_name', '')), ''), l.customer_first_name),
     l.event_date, l.event_type, l.suburb, l.estimated_guests, l.estimated_hours,
     'Vendor quote', 'quoted', l.quoted_amount, l.vendor_note, l.coverage_hours, l.travel_fee_cents, l.inclusions, l.delivery_days,
-    l.deposit_cents, l.cancellation_terms, l.service_description, 'vendor_link', 'quote_link'
+    l.deposit_cents, l.cancellation_terms, l.service_description, 'vendor_link', 'quote_link', l.expires_at
   )
   returning id into qid;
 
@@ -372,3 +392,84 @@ as $$
 $$;
 revoke all on function public.admin_quote_link_funnel(integer) from public, anon;
 grant execute on function public.admin_quote_link_funnel(integer) to authenticated;
+
+-- 8 ---------------------------------------------------------------------------
+-- As in production (20261021090000_quote_event_date_in_future) plus the
+-- vendor-link exception, on INSERT only.
+create or replace function public.set_quote_request_expiry()
+returns trigger
+language plpgsql
+set search_path to ''
+as $function$
+begin
+  if tg_op = 'INSERT' then
+    if new.event_date is null
+       or new.event_date <= (now() at time zone 'Australia/Sydney')::date then
+      raise exception 'Pick an event date from tomorrow onwards'
+        using errcode = 'check_violation';
+    end if;
+    if new.origin = 'vendor_link' and public.is_privileged_writer()
+       and new.expires_at is not null and new.expires_at > now() then
+      -- claim_vendor_quote_link: the accept-by date the quote page showed.
+      new.expires_at := least(new.expires_at, new.event_date::timestamp at time zone 'Australia/Sydney');
+    else
+      new.expires_at := public.quote_expiry_for(now(), new.event_date);
+    end if;
+  elsif new.status = 'quoted' and old.status is distinct from 'quoted' then
+    new.expires_at := public.quote_expiry_for(now(), new.event_date);
+  else
+    new.expires_at := old.expires_at;
+  end if;
+  return new;
+end;
+$function$;
+
+-- 9 ---------------------------------------------------------------------------
+create or replace function public.lock_vendor_link_quote()
+returns trigger
+language plpgsql
+set search_path to ''
+as $function$
+begin
+  if old.origin is distinct from 'vendor_link' or public.is_admin() then return new; end if;
+  if row(new.quoted_amount, new.vendor_note, new.service_description, new.coverage_hours, new.travel_fee_cents,
+         new.inclusions, new.delivery_days, new.deposit_cents, new.cancellation_terms, new.event_type, new.estimated_hours)
+     is distinct from
+     row(old.quoted_amount, old.vendor_note, old.service_description, old.coverage_hours, old.travel_fee_cents,
+         old.inclusions, old.delivery_days, old.deposit_cents, old.cancellation_terms, old.event_type, old.estimated_hours) then
+    raise exception 'This quote was sent as a quote link and can''t be changed. Withdraw it and send a new one.';
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists lock_vendor_link_quote on public.quote_requests;
+create trigger lock_vendor_link_quote before update on public.quote_requests
+  for each row execute function public.lock_vendor_link_quote();
+
+-- 10 --------------------------------------------------------------------------
+-- The pilot tick and its audit row in one transaction (the app checks admin
+-- and MFA before calling it with the service role).
+create or replace function public.admin_set_quote_link_pilot(p_vendor_id text, p_in_pilot boolean, p_admin uuid)
+returns void
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if p_vendor_id is null or p_in_pilot is null or p_admin is null then
+    raise exception 'Missing pilot details';
+  end if;
+  if p_in_pilot then
+    insert into public.vendor_quote_link_pilot (vendor_id, added_by) values (p_vendor_id, p_admin)
+    on conflict (vendor_id) do update set added_by = excluded.added_by;
+  else
+    delete from public.vendor_quote_link_pilot where vendor_id = p_vendor_id;
+  end if;
+  insert into public.admin_audit_log (actor_user_id, action, target_table, target_id, new_value)
+  values (p_admin, case when p_in_pilot then 'quote_link_pilot_added' else 'quote_link_pilot_removed' end,
+          'vendor_quote_link_pilot', p_vendor_id, jsonb_build_object('in_pilot', p_in_pilot));
+end;
+$function$;
+revoke all on function public.admin_set_quote_link_pilot(text, boolean, uuid) from public, anon, authenticated;
+grant execute on function public.admin_set_quote_link_pilot(text, boolean, uuid) to service_role;

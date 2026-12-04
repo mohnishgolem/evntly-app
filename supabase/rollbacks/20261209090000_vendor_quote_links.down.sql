@@ -9,6 +9,34 @@
 select cron.unschedule('expire-vendor-quote-links') where exists (select 1 from cron.job where jobname = 'expire-vendor-quote-links');
 select cron.unschedule('purge-expired-vendor-quote-links') where exists (select 1 from cron.job where jobname = 'purge-expired-vendor-quote-links');
 
+drop function if exists public.admin_set_quote_link_pilot(text, boolean, uuid);
+drop trigger if exists lock_vendor_link_quote on public.quote_requests;
+drop function if exists public.lock_vendor_link_quote();
+
+-- set_quote_request_expiry as in 20261021090000_quote_event_date_in_future
+-- (link quotes already saved keep the expires_at they were given).
+create or replace function public.set_quote_request_expiry()
+returns trigger
+language plpgsql
+set search_path to ''
+as $function$
+begin
+  if tg_op = 'INSERT' then
+    if new.event_date is null
+       or new.event_date <= (now() at time zone 'Australia/Sydney')::date then
+      raise exception 'Pick an event date from tomorrow onwards'
+        using errcode = 'check_violation';
+    end if;
+    new.expires_at := public.quote_expiry_for(now(), new.event_date);
+  elsif new.status = 'quoted' and old.status is distinct from 'quoted' then
+    new.expires_at := public.quote_expiry_for(now(), new.event_date);
+  else
+    new.expires_at := old.expires_at;
+  end if;
+  return new;
+end;
+$function$;
+
 drop function if exists public.admin_quote_link_funnel(integer);
 drop function if exists public.purge_expired_vendor_quote_links();
 drop function if exists public.expire_vendor_quote_links();

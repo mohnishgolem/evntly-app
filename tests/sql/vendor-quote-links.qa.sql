@@ -40,7 +40,7 @@ create temp table ql_tok (name text primary key, hash text);
 insert into ql_tok values
   ('ok', encode(sha256('ql-ok'), 'hex')), ('accept', encode(sha256('ql-accept'), 'hex')), ('withdrawn', encode(sha256('ql-withdrawn'), 'hex')),
   ('expired', encode(sha256('ql-expired'), 'hex')), ('demo', encode(sha256('ql-demo'), 'hex')), ('suspended', encode(sha256('ql-suspended'), 'hex')),
-  ('past', encode(sha256('ql-past'), 'hex')), ('testvendor', encode(sha256('ql-testvendor'), 'hex'));
+  ('past', encode(sha256('ql-past'), 'hex')), ('testvendor', encode(sha256('ql-testvendor'), 'hex')), ('dup', encode(sha256('ql-dup'), 'hex'));
 
 insert into public.vendor_quote_links (vendor_id, vendor_user_id, token_hash, customer_first_name, event_type, event_date, suburb, estimated_guests,
   quoted_amount, travel_fee_cents, deposit_cents, inclusions, cancellation_terms, vendor_note)
@@ -174,7 +174,10 @@ begin
   assert q.quoted_amount = 1800 and q.deposit_cents = 50000 and q.travel_fee_cents = 10000 and q.inclusions = array['5 hours', 'Lighting'], 'figures';
   assert q.client_user_id = 'a0000000-0000-4000-8000-0000000000c1' and q.vendor_user_id = 'a0000000-0000-4000-8000-0000000000a1', 'user ids synced';
   assert q.vendor_name = 'Harbour Beats' and q.service_type = 'dj' and q.client_name = 'Jess Customer', 'vendor filled by trigger';
-  assert q.expires_at > now(), 'quote has the usual expiry';
+  -- S2: the accept-by date the page showed (the link's), not "7 days from now".
+  assert q.expires_at = (select expires_at from public.vendor_quote_links where token_hash = (select hash from ql_tok where name = 'ok')),
+    format('quote keeps the link expiry: %s', q.expires_at);
+  assert q.expires_at > now() + interval '29 days', 'longer than the usual 7 days';
   assert (select status = 'claimed' and claimed_by = 'a0000000-0000-4000-8000-0000000000c1' and quote_request_id = r.quote_request_id and claimant_flag is null
           from public.vendor_quote_links where token_hash = (select hash from ql_tok where name = 'ok')), 'link claimed';
 
@@ -186,6 +189,47 @@ begin
 
   begin update public.vendor_quote_links set status = 'withdrawn' where token_hash = (select hash from ql_tok where name = 'ok'); assert false, 'claimed withdrawn';
   exception when others then assert sqlerrm like '%already claimed%', sqlerrm; end;
+
+  -- N1: the price and quote fields are locked once claimed, even for the service role.
+  begin update public.quote_requests set quoted_amount = 900 where id = r.quote_request_id; assert false, 'link quote price changed';
+  exception when others then assert sqlerrm like '%sent as a quote link%', sqlerrm; end;
+  begin update public.quote_requests set inclusions = array['Nothing'] where id = (select quote_request_id from public.vendor_quote_links where token_hash = (select hash from ql_tok where name = 'ok'));
+        assert false, 'link quote inclusions changed';
+  exception when others then assert sqlerrm like '%sent as a quote link%', sqlerrm; end;
+end $$;
+
+-- N1 as the vendor's own session too.
+select set_config('ql.qid', (select quote_request_id from public.vendor_quote_links where token_hash = (select hash from ql_tok where name = 'ok')), true);
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-0000000000a1', true);
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal1"}', true);
+do $$
+begin
+  update public.quote_requests set quoted_amount = 900, vendor_note = 'cheaper now' where id = current_setting('ql.qid');
+  assert false, 'vendor re-priced a link quote';
+exception when others then assert sqlerrm like '%sent as a quote link%', sqlerrm;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claims', '', true);
+
+-- N3: one open request per vendor and date, as for a normal request. S2: a
+-- normal insert still gets the usual 7 days.
+do $$
+declare r record; q record;
+begin
+  insert into public.quote_requests (vendor_id, client_email, event_date, location, estimated_guests, budget_range, status)
+    values ('b0000000-0000-4000-8000-0000000000b1', 'ql-sam@example.test', (now() at time zone 'Australia/Sydney')::date + 60, 'Mosman', 80, '$1-2k', 'pending')
+    returning * into q;
+  assert q.expires_at <= now() + interval '7 days 1 minute', format('normal request keeps 7 days: %s', q.expires_at);
+  select * into r from public.claim_vendor_quote_link((select hash from ql_tok where name = 'dup'), 'a0000000-0000-4000-8000-0000000000c2');
+  assert r.result = 'open_request' and r.quote_request_id is null, 'open request: ' || r.result;
+  assert (select status from public.vendor_quote_links where token_hash = (select hash from ql_tok where name = 'dup')) = 'active', 'link still active';
+  -- A vendor_link insert by a privileged writer without a usable expiry falls back to 7 days.
+  insert into public.quote_requests (vendor_id, client_email, event_date, location, estimated_guests, budget_range, status, origin, expires_at)
+    values ('b0000000-0000-4000-8000-0000000000b1', 'ql-other@harbourbeats.example.test', (now() at time zone 'Australia/Sydney')::date + 61, 'Mosman', 80, 'Vendor quote', 'quoted', 'vendor_link', now() - interval '1 day')
+    returning * into q;
+  assert q.expires_at > now() and q.expires_at <= now() + interval '7 days 1 minute', format('stale expiry ignored: %s', q.expires_at);
 end $$;
 
 -- share_source stays write-once for the customer.
@@ -266,7 +310,7 @@ do $$
 declare f record;
 begin
   select * into f from public.admin_quote_link_funnel(30) where vendor_id = 'b0000000-0000-4000-8000-0000000000b1';
-  assert f.created = 5 and f.opened = 0, format('created/opened %s/%s', f.created, f.opened);
+  assert f.created = 6 and f.opened = 0, format('created/opened %s/%s', f.created, f.opened);
   assert f.claimed = 2 and f.accepted = 1 and f.confirmed = 0 and f.completed = 0 and f.flagged = 1,
     format('claimed %s accepted %s flagged %s', f.claimed, f.accepted, f.flagged);
   assert not exists (select 1 from public.admin_quote_link_funnel(30) where vendor_id in ('b0000000-0000-4000-8000-0000000000b2', 'b0000000-0000-4000-8000-0000000000b3')),
@@ -290,6 +334,29 @@ begin
   insert into public.page_views (kind, visitor_id, vendor_id, source) values ('vendor', 'ql-visitor-1', 'b0000000-0000-4000-8000-0000000000b1', 'quote_link');
   begin insert into public.page_views (kind, visitor_id, source) values ('vendor', 'ql-visitor-2', 'made_up'); assert false, 'bad source';
   exception when check_violation then null; end;
+end $$;
+
+-- 9. Pilot tick and its audit row in one call (S5) --------------------------
+do $$
+declare n int;
+begin
+  assert not has_function_privilege('authenticated', 'public.admin_set_quote_link_pilot(text, boolean, uuid)', 'execute'), 'pilot rpc authenticated';
+  assert not has_function_privilege('anon', 'public.admin_set_quote_link_pilot(text, boolean, uuid)', 'execute'), 'pilot rpc anon';
+  assert has_function_privilege('service_role', 'public.admin_set_quote_link_pilot(text, boolean, uuid)', 'execute'), 'pilot rpc service_role';
+  select count(*) into n from public.admin_audit_log where target_id = 'b0000000-0000-4000-8000-0000000000b1';
+  perform public.admin_set_quote_link_pilot('b0000000-0000-4000-8000-0000000000b1', true, current_setting('ql.admin')::uuid);
+  assert exists (select 1 from public.vendor_quote_link_pilot where vendor_id = 'b0000000-0000-4000-8000-0000000000b1'), 'in pilot';
+  assert exists (select 1 from public.admin_audit_log where target_id = 'b0000000-0000-4000-8000-0000000000b1' and action = 'quote_link_pilot_added'
+                 and actor_user_id = current_setting('ql.admin')::uuid and target_table = 'vendor_quote_link_pilot'), 'audit row for add';
+  perform public.admin_set_quote_link_pilot('b0000000-0000-4000-8000-0000000000b1', false, current_setting('ql.admin')::uuid);
+  assert not exists (select 1 from public.vendor_quote_link_pilot where vendor_id = 'b0000000-0000-4000-8000-0000000000b1'), 'out of pilot';
+  assert (select count(*) from public.admin_audit_log where target_id = 'b0000000-0000-4000-8000-0000000000b1') = n + 2, 'one audit row per change';
+  -- No pilot change without its audit row: a failing audit insert undoes the tick.
+  begin
+    perform public.admin_set_quote_link_pilot('b0000000-0000-4000-8000-0000000000b1', true, null);
+    assert false, 'null admin accepted';
+  exception when others then assert sqlerrm like '%Missing pilot details%', sqlerrm; end;
+  assert not exists (select 1 from public.vendor_quote_link_pilot where vendor_id = 'b0000000-0000-4000-8000-0000000000b1'), 'nothing half-written';
 end $$;
 
 select 'vendor_quote_links QA: all checks passed';
