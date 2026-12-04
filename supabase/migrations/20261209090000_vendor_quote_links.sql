@@ -44,7 +44,8 @@
 --    quote fields the customer saw can't change after the claim (admins
 --    excepted). The vendor withdraws and sends a new link instead.
 -- 10. admin_set_quote_link_pilot(listing, in_pilot, admin): the pilot tick
---    and its admin_audit_log row in one transaction. Service role only.
+--    and its admin_audit_log row in one transaction. Service role only;
+--    p_admin must be a users row with role 'admin'.
 --
 -- Rollback: supabase/rollbacks/20261209090000_vendor_quote_links.down.sql
 
@@ -229,6 +230,7 @@ begin
   if exists (
     select 1 from public.quote_requests q
     where q.vendor_id = l.vendor_id and q.event_date = l.event_date and q.status in ('pending', 'quoted')
+      and (q.expires_at is null or q.expires_at > now()) -- past its date = expired, even before the sweep
       and (q.client_user_id = p_customer or lower(q.client_email) = lower(c.email))
   ) then
     return query select 'open_request'::text, null::text; return;
@@ -459,6 +461,9 @@ as $function$
 begin
   if p_vendor_id is null or p_in_pilot is null or p_admin is null then
     raise exception 'Missing pilot details';
+  end if;
+  if not exists (select 1 from public.users u where u.id = p_admin::text and u.role = 'admin') then
+    raise exception 'Not an admin';
   end if;
   if p_in_pilot then
     insert into public.vendor_quote_link_pilot (vendor_id, added_by) values (p_vendor_id, p_admin)

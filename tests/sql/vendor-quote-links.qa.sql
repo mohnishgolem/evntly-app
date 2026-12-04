@@ -225,6 +225,12 @@ begin
   select * into r from public.claim_vendor_quote_link((select hash from ql_tok where name = 'dup'), 'a0000000-0000-4000-8000-0000000000c2');
   assert r.result = 'open_request' and r.quote_request_id is null, 'open request: ' || r.result;
   assert (select status from public.vendor_quote_links where token_hash = (select hash from ql_tok where name = 'dup')) = 'active', 'link still active';
+  -- N10: once that request is past its date (not yet swept), it no longer blocks.
+  alter table public.quote_requests disable trigger trg_quote_requests_set_expiry;
+  update public.quote_requests set expires_at = now() - interval '1 minute' where id = q.id;
+  alter table public.quote_requests enable trigger trg_quote_requests_set_expiry;
+  select * into r from public.claim_vendor_quote_link((select hash from ql_tok where name = 'dup'), 'a0000000-0000-4000-8000-0000000000c2');
+  assert r.result = 'claimed', 'time-expired request ignored: ' || r.result;
   -- A vendor_link insert by a privileged writer without a usable expiry falls back to 7 days.
   insert into public.quote_requests (vendor_id, client_email, event_date, location, estimated_guests, budget_range, status, origin, expires_at)
     values ('b0000000-0000-4000-8000-0000000000b1', 'ql-other@harbourbeats.example.test', (now() at time zone 'Australia/Sydney')::date + 61, 'Mosman', 80, 'Vendor quote', 'quoted', 'vendor_link', now() - interval '1 day')
@@ -311,7 +317,7 @@ declare f record;
 begin
   select * into f from public.admin_quote_link_funnel(30) where vendor_id = 'b0000000-0000-4000-8000-0000000000b1';
   assert f.created = 6 and f.opened = 0, format('created/opened %s/%s', f.created, f.opened);
-  assert f.claimed = 2 and f.accepted = 1 and f.confirmed = 0 and f.completed = 0 and f.flagged = 1,
+  assert f.claimed = 3 and f.accepted = 1 and f.confirmed = 0 and f.completed = 0 and f.flagged = 1,
     format('claimed %s accepted %s flagged %s', f.claimed, f.accepted, f.flagged);
   assert not exists (select 1 from public.admin_quote_link_funnel(30) where vendor_id in ('b0000000-0000-4000-8000-0000000000b2', 'b0000000-0000-4000-8000-0000000000b3')),
     'sample and test vendors excluded';
@@ -351,6 +357,11 @@ begin
   perform public.admin_set_quote_link_pilot('b0000000-0000-4000-8000-0000000000b1', false, current_setting('ql.admin')::uuid);
   assert not exists (select 1 from public.vendor_quote_link_pilot where vendor_id = 'b0000000-0000-4000-8000-0000000000b1'), 'out of pilot';
   assert (select count(*) from public.admin_audit_log where target_id = 'b0000000-0000-4000-8000-0000000000b1') = n + 2, 'one audit row per change';
+  -- N11: the admin id must belong to an admin.
+  begin
+    perform public.admin_set_quote_link_pilot('b0000000-0000-4000-8000-0000000000b1', true, 'a0000000-0000-4000-8000-0000000000c1');
+    assert false, 'customer id accepted as admin';
+  exception when others then assert sqlerrm like '%Not an admin%', sqlerrm; end;
   -- No pilot change without its audit row: a failing audit insert undoes the tick.
   begin
     perform public.admin_set_quote_link_pilot('b0000000-0000-4000-8000-0000000000b1', true, null);

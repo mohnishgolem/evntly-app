@@ -83,6 +83,9 @@ export async function requestQuote(
     .eq("vendor_id", vendorId)
     .eq("event_date", draft.eventDate)
     .in("status", OPEN_QUOTE_STATUSES)
+    // Past its accept-by date it's expired, even before the expiry job runs
+    // (set_quote_request_expiry gives every request an expires_at).
+    .gt("expires_at", new Date().toISOString())
     .limit(1)
     .maybeSingle();
   if (open) return { error: "You've already sent this vendor a request for that date. Check Bookings for their reply." };
