@@ -2,13 +2,19 @@
 
 import Script from "next/script";
 import { useEffect, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
+import { urlHasQuoteLinkToken } from "@/lib/quote-links";
 import { AD_CONSENT_EVENT, hasMarketingConsent, META_PIXEL_ID, metaPixelConfigured, metaPixelTrack, takeRegistrationEventId } from "@/lib/meta-pixel";
 
 // Loads the Meta Pixel only when every lock in lib/meta-pixel.ts is open,
-// including this visitor's "Allow" on the ad-measurement banner.
+// including this visitor's "Allow" on the ad-measurement banner. Never on a
+// page whose address holds a quote link token (/q/<token>, or a sign-in page
+// returning to one): the pixel reports the page URL to Meta.
 export function MetaPixel({ nonce }: { nonce?: string }) {
   const consented = useSyncExternalStore(subscribe, hasMarketingConsent, () => false);
-  if (!metaPixelConfigured() || !consented) return null;
+  usePathname(); // re-check the address on every navigation
+  const secretUrl = useSyncExternalStore(subscribe, pageHasQuoteToken, () => true);
+  if (!metaPixelConfigured() || !consented || secretUrl) return null;
   return (
     <>
       <Script id="meta-pixel" strategy="afterInteractive" nonce={nonce}>
@@ -39,6 +45,10 @@ function RegistrationPixel() {
     return () => window.clearInterval(timer);
   }, []);
   return null;
+}
+
+function pageHasQuoteToken() {
+  return urlHasQuoteLinkToken(window.location.pathname + window.location.search);
 }
 
 function subscribe(onChange: () => void) {
