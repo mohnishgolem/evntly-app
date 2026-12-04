@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email";
+import { redactQuoteLinkTokens } from "@/lib/quote-links";
 
 // Self-hosted error monitoring. Server errors arrive from onRequestError
 // (src/instrumentation.ts), browser errors from /api/client-errors. Each is
@@ -26,9 +27,10 @@ const ALERT_DAILY_CAP = 20;
 /** Drop query strings (reset codes, tokens) and secret path segments. */
 export function scrubPath(path: string | null | undefined) {
   if (!path) return null;
-  return path
-    .split(/[?#]/)[0]
+  return redactQuoteLinkTokens(path.split(/[?#]/)[0])
     .replace(/\/calendar-feed\/[^/]+/, "/calendar-feed/[token]")
+    // Any /q/<segment>, even a mistyped token: quote links are secrets.
+    .replace(/(^|\/)q\/[^/]+/, "$1q/*")
     .slice(0, 300);
 }
 
@@ -58,8 +60,8 @@ export async function recordError(report: ErrorReport) {
 
     const row = {
       source: report.source,
-      message: report.message.slice(0, 1000) || "(no message)",
-      stack: report.stack?.slice(0, 4000) ?? null,
+      message: redactQuoteLinkTokens(report.message).slice(0, 1000) || "(no message)",
+      stack: report.stack ? redactQuoteLinkTokens(report.stack).slice(0, 4000) : null,
       digest: report.digest?.slice(0, 100) ?? null,
       path: scrubPath(report.path),
       route: report.route?.slice(0, 300) ?? null,

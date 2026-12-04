@@ -25,8 +25,9 @@ const events: string[] = [];
 const fbqCalls: unknown[][] = [];
 vi.stubGlobal("document", fakeDocument);
 vi.stubGlobal("navigator", nav);
-vi.stubGlobal("location", { protocol: "https:", hostname: "evntlyapp.com" });
-vi.stubGlobal("window", { dispatchEvent: (e: Event) => events.push(e.type), fbq: (...a: unknown[]) => fbqCalls.push(a) });
+const loc = { protocol: "https:", hostname: "evntlyapp.com", pathname: "/" };
+vi.stubGlobal("location", loc);
+vi.stubGlobal("window", { location: loc, dispatchEvent: (e: Event) => events.push(e.type), fbq: (...a: unknown[]) => fbqCalls.push(a) });
 
 const m = await import("@/lib/meta-pixel");
 
@@ -36,6 +37,7 @@ beforeEach(() => {
   delete nav.globalPrivacyControl;
   events.length = 0;
   fbqCalls.length = 0;
+  loc.pathname = "/";
 });
 
 describe("ad measurement consent", () => {
@@ -81,6 +83,20 @@ describe("ad measurement consent", () => {
     m.metaPixelTrack("CompleteRegistration", "reg_" + "a".repeat(32));
     // "Allow" re-grants a pixel that was revoked earlier on this page, then the event goes out once.
     expect(fbqCalls).toEqual([["consent", "grant"], ["track", "CompleteRegistration", {}, { eventID: "reg_" + "a".repeat(32) }]]);
+  });
+});
+
+describe("quote link pages", () => {
+  it("never fires an event on /q/ even when the pixel is loaded and allowed", () => {
+    m.setAdConsent("granted");
+    fbqCalls.length = 0;
+    loc.pathname = "/q/" + "k".repeat(43);
+    m.metaPixelTrack("Lead");
+    m.metaPixelTrack("CompleteRegistration", "reg_" + "a".repeat(32));
+    expect(fbqCalls).toEqual([]);
+    loc.pathname = "/vendor/abc";
+    m.metaPixelTrack("Lead");
+    expect(fbqCalls).toEqual([["track", "Lead"]]);
   });
 });
 

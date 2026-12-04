@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Suspense } from "react";
 import { headers } from "next/headers";
-import { Analytics } from "@vercel/analytics/next";
+import { SiteAnalytics } from "@/components/site-analytics";
 import { ErrorReporter } from "@/components/error-reporter";
 import { PageViewTracker } from "@/components/page-view-tracker";
 import { MetaPixel } from "@/components/meta-pixel";
@@ -148,7 +148,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense>
           <MobileTabBar />
         </Suspense>
-        <Analytics />
+        <SiteAnalytics />
         <ErrorReporter />
         <PageViewTracker />
         <MetaPixel nonce={nonce} />

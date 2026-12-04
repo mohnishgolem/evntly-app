@@ -12,6 +12,8 @@
 // confirmed; browser + server with one shared event id). No email, phone,
 // name or account id is sent; advanced matching stays off.
 
+import { isQuoteLinkPath } from "@/lib/quote-links";
+
 export const META_PIXEL_PRIVACY_REVIEWED = true;
 
 export const META_PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID ?? "";
@@ -97,6 +99,8 @@ export type MetaPixelEvent = "Lead" | "CompleteRegistration";
 /** Fires a standard event if the pixel is loaded; otherwise does nothing. */
 export function metaPixelTrack(event: MetaPixelEvent, eventId?: string) {
   if (!metaPixelConfigured() || !hasMarketingConsent()) return;
+  // Never from a quote link page (/q/<token>): Meta would get the secret URL.
+  if (isQuoteLinkPath(window.location?.pathname)) return;
   try {
     const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
     if (eventId) fbq?.("track", event, {}, { eventID: eventId });
