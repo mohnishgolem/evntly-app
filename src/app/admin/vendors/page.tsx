@@ -4,6 +4,8 @@ import { getAllVendorsForAdmin } from "@/lib/data/admin";
 import { AdminVendorActions } from "@/components/admin-vendor-actions";
 import { FoundingBadge } from "@/components/founding-badge";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
+import { quoteLinksMode } from "@/lib/quote-links";
+import { quoteLinkPilotIds } from "@/lib/data/quote-links";
 
 export const metadata: Metadata = {
   title: "Vendors",
@@ -15,6 +17,8 @@ export default async function AdminVendorsPage() {
   if (needsEnrol) return <AdminMfaRequired />;
 
   const others = (await getAllVendorsForAdmin()).filter((v) => v.status !== "pending_review");
+  // QUOTE_LINKS=pilot: tick which live listings can send quote links.
+  const pilot = quoteLinksMode() === "pilot" ? await quoteLinkPilotIds() : null;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
@@ -40,6 +44,7 @@ export default async function AdminVendorsPage() {
                 vendorId={v.id}
                 currentStatus={v.status as "approved" | "rejected" | "suspended"}
                 founding={!!v.founding_vendor}
+                quoteLinkPilot={pilot && v.status === "approved" && !v.is_demo ? pilot.has(v.id) : undefined}
               />
             </div>
           </div>

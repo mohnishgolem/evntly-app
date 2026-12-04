@@ -3,13 +3,14 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { setFoundingVendor, setVendorStatus, type VendorStatus } from "@/lib/actions/admin";
+import { setFoundingVendor, setQuoteLinkPilot, setVendorStatus, type VendorStatus } from "@/lib/actions/admin";
 
 export function AdminVendorActions({
   vendorId,
   currentStatus,
   founding = false,
   canApprove = true,
+  quoteLinkPilot,
 }: {
   vendorId: string;
   // Omitted for the pending-review queue (Approve/Reject). Passed for
@@ -19,6 +20,8 @@ export function AdminVendorActions({
   founding?: boolean;
   /** False while the listing lacks 3 photos and 1 package (the database refuses it anyway). */
   canApprove?: boolean;
+  /** Set only while QUOTE_LINKS=pilot: whether this listing can send quote links. */
+  quoteLinkPilot?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -42,7 +45,16 @@ export function AdminVendorActions({
     });
   }
 
-  const errorLine = error && <p className="w-full text-xs text-destructive">{error}</p>;
+  function togglePilot() {
+    startTransition(async () => {
+      setError(null);
+      const res = await setQuoteLinkPilot(vendorId, !quoteLinkPilot);
+      if (res?.error) setError(res.error);
+      else router.refresh();
+    });
+  }
+
+  const errorLine = error &&<p className="w-full text-xs text-destructive">{error}</p>;
 
   if (currentStatus) {
     const reactivate = currentStatus === "suspended" || currentStatus === "rejected";
@@ -71,6 +83,17 @@ export function AdminVendorActions({
         >
           {founding ? "Remove founding" : "Mark founding"}
         </Button>
+        {quoteLinkPilot !== undefined && (
+          <Button
+            size="lg"
+            variant={quoteLinkPilot ? "secondary" : "ghost"}
+            disabled={pending}
+            aria-pressed={quoteLinkPilot}
+            onClick={togglePilot}
+          >
+            {quoteLinkPilot ? "Remove from quote link pilot" : "Add to quote link pilot"}
+          </Button>
+        )}
         {errorLine}
       </div>
     );

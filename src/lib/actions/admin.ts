@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminSession } from "@/lib/data/user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/email";
+import { quoteLinksDb } from "@/lib/data/quote-links";
 
 export type ActionState = { error?: string; success?: boolean } | null;
 
@@ -114,6 +115,37 @@ export async function setFoundingVendor(
   revalidatePath("/");
   revalidatePath("/explore");
   revalidatePath(`/vendor/${vendorId}`);
+  return { success: true };
+}
+
+// QUOTE_LINKS=pilot: which listings can send quote links. The pilot list is
+// service-role only (vendor_quote_link_pilot), so this writes with the admin
+// client after the MFA check, and records who changed it.
+export async function setQuoteLinkPilot(vendorId: string, inPilot: boolean): Promise<ActionState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (typeof vendorId !== "string" || !vendorId || typeof inPilot !== "boolean") return { error: "Invalid value." };
+  const db = quoteLinksDb();
+  if (!db) return { error: "Not configured." };
+
+  if (inPilot) {
+    const { data: v } = await db.from("service_providers").select("status, is_demo").eq("id", vendorId).maybeSingle();
+    const listing = v as { status: string | null; is_demo: boolean | null } | null;
+    if (!listing) return { error: "Listing not found." };
+    if (listing.is_demo || listing.status !== "approved") return { error: "Only live, non-sample listings can join the quote link pilot." };
+  }
+  const { error } = inPilot
+    ? await db.from("vendor_quote_link_pilot").upsert({ vendor_id: vendorId, added_by: session.user.id }, { onConflict: "vendor_id" })
+    : await db.from("vendor_quote_link_pilot").delete().eq("vendor_id", vendorId);
+  if (error) return { error: error.message };
+  await db.from("admin_audit_log").insert({
+    actor_user_id: session.user.id,
+    action: inPilot ? "quote_link_pilot_added" : "quote_link_pilot_removed",
+    target_table: "vendor_quote_link_pilot",
+    target_id: vendorId,
+    new_value: { in_pilot: inPilot },
+  });
+  revalidatePath("/admin/vendors");
   return { success: true };
 }
 
