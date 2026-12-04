@@ -27,3 +27,9 @@ iPhone Safari user agent because `/api/track` ignores headless browsers.
    claim link, ABN + agreement save, funnel events, existing pages. Set
    `QA_BASE` / `QA_MOCK` (and `MOCK_PORT` for the mock) to run a second
    stack beside another one.
+6. `node tests/e2e/quote-link.mjs [screenshot dir]` — vendor quote links:
+   the vendor creates a link on Quotes, a signed-out customer opens it,
+   signs up (mocked Google) and accepts, the vendor sees Accepted; preview
+   bots and HEAD don't count as views; a second claim fails; a withdrawn
+   link says so. Needs `QUOTE_LINKS=pilot` on the app and a fresh mock
+   started with `QA_APP_ORIGIN` (see the file header).

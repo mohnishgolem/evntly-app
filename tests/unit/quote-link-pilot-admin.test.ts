@@ -37,9 +37,9 @@ describe("setQuoteLinkPilot", () => {
 
   it("refuses sample and unapproved listings; removing always works", async () => {
     admin = fakeSupabase({ results: { service_providers: { data: { status: "approved", is_demo: true } } } });
-    expect((await setQuoteLinkPilot("v1", true)).error).toMatch(/live, non-sample/);
+    expect((await setQuoteLinkPilot("v1", true))?.error).toMatch(/live, non-sample/);
     admin = fakeSupabase({ results: { service_providers: { data: { status: "pending_review", is_demo: false } } } });
-    expect((await setQuoteLinkPilot("v1", true)).error).toMatch(/live, non-sample/);
+    expect((await setQuoteLinkPilot("v1", true))?.error).toMatch(/live, non-sample/);
     expect(await setQuoteLinkPilot("v1", false)).toEqual({ success: true });
     expect(admin.writes[0]).toMatchObject({ table: "vendor_quote_link_pilot", op: "delete" });
   });

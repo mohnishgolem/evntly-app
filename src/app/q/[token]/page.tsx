@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { categoryLabel } from "@/lib/config";
 import { maskContactInfo } from "@/lib/contact-reveal";
 import { formatAud, formatAudDollars } from "@/lib/payments/money";
-import { QUOTE_LINK_SOURCE, quoteLinkPath, quoteLinksMode } from "@/lib/quote-links";
+import { QUOTE_LINK_SOURCE, quoteLinkDisplayStatus, quoteLinkPath, quoteLinksMode } from "@/lib/quote-links";
 import { quoteLinkByToken, type QuoteLinkRow, type QuoteLinkVendor } from "@/lib/data/quote-links";
 
 export const metadata: Metadata = {
@@ -47,7 +47,7 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
   const profileHref = vendor ? `/vendor/${encodeURIComponent(vendor.id)}?src=${QUOTE_LINK_SOURCE}` : "/explore";
   const listingLive = vendor?.status === "approved" && !vendor.is_demo;
   const isVendor = user?.id === link.vendor_user_id;
-  const expired = link.status === "expired" || (link.status === "active" && new Date(link.expires_at).getTime() <= Date.now());
+  const expired = quoteLinkDisplayStatus(link) === "expired";
 
   if (link.status === "claimed") {
     if (user && user.id === link.claimed_by) {

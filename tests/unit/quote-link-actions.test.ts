@@ -9,7 +9,7 @@ let session: ReturnType<typeof fakeSupabase>;
 let admin: ReturnType<typeof fakeSupabase>;
 let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
 const notify = vi.fn();
-const acceptQuote = vi.fn(async (_id: string) => ({ success: true }) as { success?: boolean; error?: string });
+const acceptQuote = vi.fn<(id: string) => Promise<{ success?: boolean; error?: string }>>(async () => ({ success: true }));
 const rateLimit = vi.fn(async () => true);
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
