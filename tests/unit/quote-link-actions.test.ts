@@ -10,14 +10,14 @@ let admin: ReturnType<typeof fakeSupabase>;
 let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
 const notify = vi.fn();
 const acceptQuote = vi.fn<(id: string) => Promise<{ success?: boolean; error?: string }>>(async () => ({ success: true }));
-const rateLimit = vi.fn(async () => true);
+const rateLimit = vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true);
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin.client, quoteParticipantEmail: vi.fn(async () => "vendor@example.test") }));
 vi.mock("@/lib/email", () => ({ notify: (n: unknown) => notify(n), formatEventDate: (d: string) => d, formatAmount: (n: number) => `$${n}` }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": userAgent, "x-forwarded-for": "203.0.113.9" }) }));
-vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => rateLimit(), clientIpFrom: () => "203.0.113.9", RATE_LIMIT_ERROR: "Too many attempts." }));
+vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: (...args: unknown[]) => rateLimit(...args), clientIpFrom: () => "203.0.113.9", RATE_LIMIT_ERROR: "Too many attempts." }));
 vi.mock("@/lib/actions/quotes", () => ({ acceptQuote: (id: string) => acceptQuote(id) }));
 
 const { createQuoteLink, withdrawQuoteLink, claimQuoteLink, recordQuoteLinkView } = await import("@/lib/actions/quote-links");
@@ -109,6 +109,37 @@ describe("createQuoteLink", () => {
     expect((await createQuoteLink(LISTING, input))?.error).toBe("Too many attempts.");
     expect(linkInserts()).toHaveLength(0);
   });
+
+  it("caps links per vendor account (not per listing), and fails closed if the count fails", async () => {
+    vi.stubEnv("QUOTE_LINKS", "on");
+    session = vendorSession();
+    // 20 already sent by this account (across listings): the count filters on vendor_user_id.
+    admin = fakeSupabase({ results: { vendor_quote_links: { data: null, count: 0 } as never, "vendor_quote_links?vendor_user_id": { data: null, count: 20 } as never } });
+    expect((await createQuoteLink(LISTING, input))?.error).toMatch(/up to 20 quote links a day/);
+    expect(rateLimit).toHaveBeenCalledWith("quoteLinkVendor", VENDOR.id);
+
+    admin = fakeSupabase({ results: { vendor_quote_links: { data: null, count: null, error: { message: "timeout" } } as never } });
+    expect((await createQuoteLink(LISTING, input))?.error).toMatch(/try again/);
+    admin = fakeSupabase({ results: { vendor_quote_links: { data: null, count: null } as never } });
+    expect((await createQuoteLink(LISTING, input))?.error).toMatch(/try again/);
+    expect(linkInserts()).toHaveLength(0);
+  });
+
+  it("refuses phone numbers, emails, @handles and links in the name, event type and suburb", async () => {
+    vi.stubEnv("QUOTE_LINKS", "on");
+    session = vendorSession();
+    admin = fakeSupabase({ results: { vendor_quote_links: { data: null, count: 0 } as never } });
+    const bad = [
+      { ...input, customerFirstName: "Jess 0412 345 678" },
+      { ...input, customerFirstName: "@jess.parties" },
+      { ...input, event: { ...input.event, eventType: "Wedding, email me at jess@example.test" } },
+      { ...input, event: { ...input.event, eventType: "Party see www.example.test" } },
+      { ...input, event: { ...input.event, location: "Mosman https://example.test/me" } },
+      { ...input, event: { ...input.event, location: "Mosman call 0298765432" } },
+    ];
+    for (const b of bad) expect((await createQuoteLink(LISTING, b))?.error).toMatch(/Leave out phone numbers, emails, @handles and links/);
+    expect(linkInserts()).toHaveLength(0);
+  });
 });
 
 describe("withdrawQuoteLink", () => {
@@ -123,6 +154,14 @@ describe("withdrawQuoteLink", () => {
 
     admin = fakeSupabase({ results: { vendor_quote_links: { data: { id: LINK, vendor_id: LISTING, status: "claimed" } } } });
     expect((await withdrawQuoteLink(LINK)).error).toMatch(/Only an active link/);
+  });
+
+  it("is refused while QUOTE_LINKS is off", async () => {
+    vi.stubEnv("QUOTE_LINKS", "off");
+    admin = fakeSupabase({ results: { vendor_quote_links: { data: { id: LINK, vendor_id: LISTING, status: "active" } }, "vendor_quote_links:update": { data: [{ id: LINK }] } } });
+    session = fakeSupabase({ user: VENDOR, results: { "rpc:my_service_providers": { data: { id: LISTING } } } });
+    expect((await withdrawQuoteLink(LINK)).error).toMatch(/aren't available/);
+    expect(admin.writes).toHaveLength(0);
   });
 });
 
@@ -177,6 +216,45 @@ describe("claimQuoteLink", () => {
     }
     expect(acceptQuote).not.toHaveBeenCalled();
     expect((await claimQuoteLink("not-a-token", { accept: true }))?.error).toMatch(/doesn't work/);
+  });
+
+  it("one open request per vendor and date: points the customer to Quotes", async () => {
+    session = fakeSupabase({ user: CUSTOMER });
+    claimAs("open_request", null);
+    const res = await claimQuoteLink(TOKEN, { accept: false });
+    expect(res?.error).toMatch(/already have an open request with this vendor for that date.*Quotes/);
+    expect(res?.openRequest).toBe(true);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("the vendor's email uses only a clean first name, at most 40 characters", async () => {
+    claimAs("claimed");
+    session = fakeSupabase({ user: { ...CUSTOMER, user_metadata: { full_name: `  Je${String.fromCharCode(0)}ss${String.fromCharCode(0x202e)}\r\nBcc: x Customer` } } });
+    await claimQuoteLink(TOKEN, { accept: false });
+    expect(notify.mock.calls[0][0]).toMatchObject({ subject: "Je saved your quote", heading: "Je saved your quote" });
+    notify.mockClear();
+    claimAs("claimed");
+    session = fakeSupabase({ user: { ...CUSTOMER, user_metadata: { full_name: "J".repeat(80) + " Customer" } } });
+    await claimQuoteLink(TOKEN, { accept: false });
+    expect(notify.mock.calls[0][0]).toMatchObject({ subject: `${"J".repeat(40)} saved your quote` });
+    notify.mockClear();
+    claimAs("claimed");
+    session = fakeSupabase({ user: { ...CUSTOMER, user_metadata: { full_name: String.fromCharCode(7, 0x200b) } } });
+    await claimQuoteLink(TOKEN, { accept: false });
+    expect(notify.mock.calls[0][0]).toMatchObject({ subject: "Your customer saved your quote" });
+  });
+
+  it("the vendor's email states the real accept-by date", async () => {
+    session = fakeSupabase({ user: CUSTOMER });
+    admin = fakeSupabase({
+      results: {
+        "rpc:claim_vendor_quote_link": { data: [{ result: "claimed", quote_request_id: "q-1" }] },
+        quote_requests: { data: { event_type: "Wedding", event_date: "2027-02-01", quoted_amount: 1800, expires_at: "2027-01-03T13:00:00Z" } },
+      },
+    });
+    await claimQuoteLink(TOKEN, { accept: false });
+    // 2027-01-03T13:00Z is 4 January in Sydney (ICU builds differ on the comma).
+    expect(JSON.stringify(notify.mock.calls[0][0])).toMatch(/accept it until Mon,? 4 January 2027\./);
   });
 });
 

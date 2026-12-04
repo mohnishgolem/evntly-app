@@ -134,17 +134,12 @@ export async function setQuoteLinkPilot(vendorId: string, inPilot: boolean): Pro
     if (!listing) return { error: "Listing not found." };
     if (listing.is_demo || listing.status !== "approved") return { error: "Only live, non-sample listings can join the quote link pilot." };
   }
-  const { error } = inPilot
-    ? await db.from("vendor_quote_link_pilot").upsert({ vendor_id: vendorId, added_by: session.user.id }, { onConflict: "vendor_id" })
-    : await db.from("vendor_quote_link_pilot").delete().eq("vendor_id", vendorId);
-  if (error) return { error: error.message };
-  await db.from("admin_audit_log").insert({
-    actor_user_id: session.user.id,
-    action: inPilot ? "quote_link_pilot_added" : "quote_link_pilot_removed",
-    target_table: "vendor_quote_link_pilot",
-    target_id: vendorId,
-    new_value: { in_pilot: inPilot },
-  });
+  // The pilot change and its admin_audit_log row commit together, or neither does.
+  const { error } = await db.rpc("admin_set_quote_link_pilot", { p_vendor_id: vendorId, p_in_pilot: inPilot, p_admin: session.user.id });
+  if (error) {
+    console.error("[admin] quote link pilot change failed:", error.message);
+    return { error: "Couldn't change the pilot (nothing was changed or logged). Please try again." };
+  }
   revalidatePath("/admin/vendors");
   return { success: true };
 }

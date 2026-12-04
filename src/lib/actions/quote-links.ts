@@ -11,6 +11,7 @@ import { hashQuoteLinkToken, newQuoteLinkToken } from "@/lib/quote-link-token";
 import {
   ELIGIBILITY_MESSAGE,
   canSendQuoteLinks,
+  customerFirstName,
   isPreviewRequest,
   isQuoteLinkToken,
   quoteLinkUrl,
@@ -57,10 +58,20 @@ export async function createQuoteLink(vendorId: string, input: QuoteLinkInput): 
 
   const db = quoteLinksDb();
   if (!db) return { error: "Quote links aren't available right now." };
-  if (!(await checkRateLimit("quoteLinkVendor", vendorId))) return { error: RATE_LIMIT_ERROR };
+  // 20 a day per vendor account (not per listing, so extra listings don't
+  // raise it). The database count is the backstop and fails closed.
+  if (!(await checkRateLimit("quoteLinkVendor", user.id))) return { error: RATE_LIMIT_ERROR };
   const since = new Date(Date.now() - 86_400_000).toISOString();
-  const { count } = await db.from("vendor_quote_links").select("id", { count: "exact", head: true }).eq("vendor_id", vendorId).gte("created_at", since);
-  if ((count ?? 0) >= LINKS_PER_DAY) return { error: `You can send up to ${LINKS_PER_DAY} quote links a day. Try again tomorrow.` };
+  const { count, error: countError } = await db
+    .from("vendor_quote_links")
+    .select("id", { count: "exact", head: true })
+    .eq("vendor_user_id", user.id)
+    .gte("created_at", since);
+  if (countError || count == null) {
+    if (countError) console.error("[quote-links] daily count failed:", countError.message);
+    return { error: "Couldn't create the link just now. Please try again in a minute." };
+  }
+  if (count >= LINKS_PER_DAY) return { error: `You can send up to ${LINKS_PER_DAY} quote links a day. Try again tomorrow.` };
 
   const { event, reply, note, customerFirstName } = parsed.data;
   const cents = (n: number | null) => (n == null ? null : Math.round(n * 100));
@@ -101,6 +112,7 @@ export async function createQuoteLink(vendorId: string, input: QuoteLinkInput): 
 
 /** Vendor: withdraw an active link (owner only). */
 export async function withdrawQuoteLink(linkId: string): Promise<{ error?: string; success?: boolean }> {
+  if (quoteLinksMode() === "off") return { error: ELIGIBILITY_MESSAGE.off };
   const { supabase, user } = await signedInUser();
   if (!user) return { error: "Please log in again." };
   if (typeof linkId !== "string" || !/^[0-9a-f-]{36}$/.test(linkId)) return { error: "Link not found." };
@@ -120,7 +132,7 @@ export async function withdrawQuoteLink(linkId: string): Promise<{ error?: strin
   return { success: true };
 }
 
-export type ClaimQuoteLinkState = { error?: string; done?: "saved" | "accepted"; signIn?: boolean } | null;
+export type ClaimQuoteLinkState = { error?: string; done?: "saved" | "accepted"; signIn?: boolean; openRequest?: boolean } | null;
 
 const CLAIM_ERRORS: Record<string, string> = {
   not_found: "This quote link doesn't work. Ask the vendor to send it again.",
@@ -132,6 +144,8 @@ const CLAIM_ERRORS: Record<string, string> = {
   own_listing: "This is your own quote, so you can't save or accept it. Send the link to your customer.",
   unverified: "Confirm your email first, then open the link again.",
   legal_required: "Please accept Evntly's updated terms first (you'll see them when you refresh), then try again.",
+  open_request:
+    "You already have an open request with this vendor for that date. You'll find it in Quotes; cancel it there first if you'd rather save this one.",
 };
 
 /**
@@ -156,11 +170,12 @@ export async function claimQuoteLink(token: string, opts: { accept: boolean }): 
   }
   const result = (Array.isArray(data) ? data[0] : data) as { result: string; quote_request_id: string | null } | null;
   if (!result || (result.result !== "claimed" && result.result !== "already_yours") || !result.quote_request_id) {
-    return { error: CLAIM_ERRORS[result?.result ?? "not_found"] ?? CLAIM_ERRORS.not_found };
+    const code = result?.result ?? "not_found";
+    return { error: CLAIM_ERRORS[code] ?? CLAIM_ERRORS.not_found, ...(code === "open_request" ? { openRequest: true } : {}) };
   }
   const quoteId = result.quote_request_id;
 
-  if (result.result === "claimed" && !opts.accept) await notifySaved(quoteId, customerName(user.user_metadata));
+  if (result.result === "claimed" && !opts.accept) await notifySaved(quoteId, customerFirstName(user.user_metadata));
   revalidatePath("/dashboard/quotes");
   if (!opts.accept) return { done: "saved" };
 
@@ -171,16 +186,14 @@ export async function claimQuoteLink(token: string, opts: { accept: boolean }): 
   return { done: "accepted" };
 }
 
-function customerName(meta: Record<string, unknown> | undefined) {
-  const full = typeof meta?.full_name === "string" ? meta.full_name.trim() : "";
-  return full.split(/\s+/)[0] || "Your customer";
-}
-
 async function notifySaved(quoteId: string, name: string) {
   const db = quoteLinksDb();
-  const { data } = db ? await db.from("quote_requests").select("event_type, event_date, quoted_amount").eq("id", quoteId).maybeSingle() : { data: null };
-  const q = data as { event_type: string | null; event_date: string; quoted_amount: number | null } | null;
+  const { data } = db ? await db.from("quote_requests").select("event_type, event_date, quoted_amount, expires_at").eq("id", quoteId).maybeSingle() : { data: null };
+  const q = data as { event_type: string | null; event_date: string; quoted_amount: number | null; expires_at: string | null } | null;
   if (!q) return;
+  const until = q.expires_at
+    ? new Date(q.expires_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", weekday: "short", day: "numeric", month: "long", year: "numeric" })
+    : null;
   notify({
     category: "quotes",
     to: (await quoteParticipantEmail(quoteId, "vendor_email")) ?? "",
@@ -188,7 +201,7 @@ async function notifySaved(quoteId: string, name: string) {
     heading: `${name} saved your quote`,
     lines: [
       `${name} opened the ${formatAmount(q.quoted_amount)} quote you sent for the ${q.event_type?.toLowerCase() ?? "event"} on ${formatEventDate(q.event_date)} and saved it to their Evntly account.`,
-      "They can accept it until it expires. You'll get an email if they do.",
+      `They can accept it until ${until ?? "it expires"}. You'll get an email if they do.`,
     ],
     cta: { label: "See your quotes", path: DASHBOARD },
   });
