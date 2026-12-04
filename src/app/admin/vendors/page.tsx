@@ -31,14 +31,16 @@ export default async function AdminVendorsPage() {
             key={v.id}
             className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
           >
-            <div className="min-w-0">
+            {/* Keeps at least 12rem: with the quote-link pilot button the
+                actions grew wide enough to squeeze this to one letter. */}
+            <div className="min-w-0 sm:min-w-48 sm:flex-1">
               <p className="flex items-center gap-2 text-sm font-medium">
                 {v.name}
                 {v.founding_vendor && <FoundingBadge className="px-2 py-0.5" />}
               </p>
               <p className="break-all text-xs text-muted-foreground">{v.owner_email}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
               <span className="text-sm capitalize text-muted-foreground">{v.status}</span>
               <AdminVendorActions
                 vendorId={v.id}
