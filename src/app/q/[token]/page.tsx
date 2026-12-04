@@ -9,7 +9,8 @@ import { categoryLabel } from "@/lib/config";
 import { maskContactInfo } from "@/lib/contact-reveal";
 import { formatAud, formatAudDollars } from "@/lib/payments/money";
 import { QUOTE_LINK_SOURCE, quoteLinkDisplayStatus, quoteLinkPath, quoteLinksMode } from "@/lib/quote-links";
-import { quoteLinkByToken, type QuoteLinkRow, type QuoteLinkVendor } from "@/lib/data/quote-links";
+import { claimedQuoteState, quoteLinkByToken, type QuoteLinkRow, type QuoteLinkVendor } from "@/lib/data/quote-links";
+import { claimedQuoteView } from "@/lib/quote-link-claimed";
 
 // Per request, never cached: the page depends on the link's live status and
 // the visitor's session (Cache-Control: no-store is set in next.config.ts).
@@ -54,11 +55,14 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
 
   if (link.status === "claimed") {
     if (user && user.id === link.claimed_by) {
+      // Where the saved quote is now (accepting re-renders this page on the
+      // server, so never offer to accept an accepted quote again).
+      const view = claimedQuoteView(await claimedQuoteState(link.quote_request_id), vendorName, { formatDate: sydneyDate });
       return (
-        <Message title="This quote is in your account" profileHref={profileHref} vendorName={vendorName}>
-          You&apos;ll find it in Quotes, where you can accept it until it expires.
-          <Button className="mt-6" size="lg" nativeButton={false} render={<a href="/dashboard/quotes" />}>
-            Open Quotes
+        <Message title={view.title} profileHref={profileHref} vendorName={vendorName}>
+          {view.body}
+          <Button className="mt-6" size="lg" nativeButton={false} render={<a href={view.cta.href} />}>
+            {view.cta.label}
           </Button>
         </Message>
       );

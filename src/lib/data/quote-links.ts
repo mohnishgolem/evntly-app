@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashQuoteLinkToken } from "@/lib/quote-link-token";
 import { isQuoteLinkToken, quoteLinkDisplayStatus, type QuoteLinkDisplayStatus } from "@/lib/quote-links";
+import type { ClaimedQuoteState } from "@/lib/quote-link-claimed";
 
 // Reads for quote links (migration 20261209090000). vendor_quote_links and
 // vendor_quote_link_pilot are service-role only, so every read goes through
@@ -71,6 +72,18 @@ export async function quoteLinkByToken(token: unknown): Promise<{ link: QuoteLin
     .eq("id", link.vendor_id)
     .maybeSingle();
   return { link, vendor: (vendor as QuoteLinkVendor | null) ?? null };
+}
+
+/**
+ * The quote request a claimed link created (status, booking, expiry). Callers
+ * must first check the signed-in user is the link's claimed_by.
+ */
+export async function claimedQuoteState(quoteRequestId: string | null): Promise<ClaimedQuoteState> {
+  if (!quoteRequestId) return null;
+  const db = quoteLinksDb();
+  if (!db) return null;
+  const { data } = await db.from("quote_requests").select("status, booking_id, expires_at").eq("id", quoteRequestId).maybeSingle();
+  return (data as ClaimedQuoteState) ?? null;
 }
 
 export async function isQuoteLinkPilot(vendorId: string): Promise<boolean> {
