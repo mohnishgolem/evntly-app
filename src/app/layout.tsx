@@ -26,7 +26,7 @@ const THEME_BOOTSTRAP = `(function(){try{var s=localStorage.getItem("evntly-them
 // Body/UI text uses the system font stack (see globals.css --font-sans) for
 // an authentically Apple-inspired feel: SF Pro on Apple devices, with no
 // download needed.
-export const logoFont = localFont({
+const logoFont = localFont({
   src: "./fonts/MagnoliaScript.otf",
   variable: "--font-logo",
   weight: "400",
