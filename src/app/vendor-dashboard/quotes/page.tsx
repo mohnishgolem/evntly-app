@@ -6,6 +6,7 @@ import { getVendorQuotes } from "@/lib/data/vendor-quotes";
 import { VendorQuoteCards } from "@/components/vendor-quote-cards";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { effectiveQuoteStatus } from "@/lib/quote-expiry";
+import { QuoteLinkSection } from "@/components/quote-link/quote-link-section";
 
 export const metadata: Metadata = {
   title: "Quotes",
@@ -29,6 +30,8 @@ export default async function VendorQuotesPage() {
       </p>
 
       <DashboardNav tabs="vendorLeadsTabs" label="Lead types" />
+
+      <QuoteLinkSection />
 
       {enquiries.length > 0 && (
         <Link

@@ -1,12 +1,12 @@
 "use server";
 
-import { EVENT_DATE_ERROR, isBookableEventDate } from "@/lib/event-dates";
+import { EVENT_DATE_ERROR } from "@/lib/event-dates";
+import { quoteDraftSchema, quoteReplySchema, type QuoteReply } from "@/lib/quote-schemas";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { notify, formatEventDate, formatAmount } from "@/lib/email";
 import { categoryLabel } from "@/lib/config";
 import { quoteParticipantEmail } from "@/lib/supabase/admin";
-import { z } from "zod";
 import { checkRateLimit, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { SAMPLE_LISTING_CONTACT_ERROR } from "@/lib/sample-listings";
 import type { Database } from "@/lib/supabase/database.types";
@@ -44,17 +44,8 @@ export type QuoteRequestDraft = {
 };
 
 // Server actions are public HTTP endpoints — validate everything the browser
-// sends, whatever the form enforced.
-const quoteDraftSchema = z.object({
-  eventDate: z.iso.date().refine((d) => isBookableEventDate(d), EVENT_DATE_ERROR),
-  eventType: z.string().trim().min(1).max(80),
-  location: z.string().trim().min(1).max(200),
-  estimatedGuests: z.number().min(1).max(100000).transform(Math.round),
-  estimatedHours: z.number().min(0).max(240).optional(),
-  budgetRange: z.string().trim().min(1).max(80),
-  details: z.string().max(5000).optional(),
-});
-
+// sends, whatever the form enforced (lib/quote-schemas.ts, shared with quote
+// links).
 export async function requestQuote(
   vendorId: string,
   draft: QuoteRequestDraft,
@@ -92,6 +83,9 @@ export async function requestQuote(
     .eq("vendor_id", vendorId)
     .eq("event_date", draft.eventDate)
     .in("status", OPEN_QUOTE_STATUSES)
+    // Past its accept-by date it's expired, even before the expiry job runs
+    // (set_quote_request_expiry gives every request an expires_at).
+    .gt("expires_at", new Date().toISOString())
     .limit(1)
     .maybeSingle();
   if (open) return { error: "You've already sent this vendor a request for that date. Check Bookings for their reply." };
@@ -178,24 +172,9 @@ export async function requestQuote(
   return { success: true, quoteId: quote.id };
 }
 
-// Vendor responds to a pending quote request with a priced, itemised quote,
-// or declines it. Amounts arrive in dollars; travel and deposit are stored in
-// cents and can't exceed the total (also a DB check).
-const quoteReplySchema = z
-  .object({
-    amount: z.number().positive("Enter a valid quote amount.").max(1_000_000),
-    coverageHours: z.number().min(0.5).max(72).nullable(),
-    travelFee: z.number().min(0).max(1_000_000).nullable(),
-    inclusions: z.array(z.string().trim().min(1).max(120)).max(20),
-    deliveryDays: z.number().int().min(0).max(365).nullable(),
-    deposit: z.number().min(0).max(1_000_000).nullable(),
-    cancellationTerms: z.string().trim().max(2000),
-    description: z.string().trim().max(2000),
-  })
-  .refine((d) => d.travelFee == null || d.travelFee <= d.amount, "Travel is part of the total, so it can't be more than it.")
-  .refine((d) => d.deposit == null || d.deposit <= d.amount, "The deposit can't be more than the total.");
-
-export type QuoteReply = z.input<typeof quoteReplySchema>;
+// Vendor responds to a pending quote request with a priced, itemised quote
+// (quoteReplySchema), or declines it.
+export type { QuoteReply };
 
 export async function respondToQuote(
   quoteId: string,

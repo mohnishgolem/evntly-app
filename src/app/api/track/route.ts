@@ -6,6 +6,7 @@ import { isBotUserAgent, PAGE_VIEW_KINDS, parseSourceParams, type PageViewKind }
 import { campaignFromParams, foundingCookieWrites, sourceFromParams } from "@/lib/founding/sources";
 import { isShareSource, SHARE_PREPARED_ACTIONS, type SharePreparedAction } from "@/lib/share-profile";
 import { recordSharePrepared } from "@/lib/share-funnel";
+import { QUOTE_LINK_SOURCE } from "@/lib/quote-links";
 import { CLIENT_FUNNEL_EVENTS, foundingSourceFromCookie, funnelDetail, isFunnelEvent, recordFunnelEvent } from "@/lib/funnel-events";
 import { CLIENT_PLANNER_EVENTS, GUEST_PLANNER_EVENTS, isPlannerEvent, plannerDetail, recordPlannerEvent } from "@/lib/planner/analytics";
 
@@ -125,10 +126,11 @@ export async function POST(request: NextRequest) {
     const params = parseSourceParams(body.params);
     source = (params && sourceFromParams(params)) || (await foundingSourceFromCookie());
   } else if (kind === "vendor") {
-    // A vendor's Share profile link or QR code (?src=share_*); other vendor
-    // page views keep no source.
+    // A vendor's Share profile link or QR code (?src=share_*), or the
+    // profile link on a quote they sent (?src=quote_link); other vendor page
+    // views keep no source.
     const src = parseSourceParams(body.params)?.src;
-    if (isShareSource(src)) source = src;
+    if (isShareSource(src) || src === QUOTE_LINK_SOURCE) source = src;
   }
   // Only sent when there is one, so other page views keep working if this
   // code is ever live before the page_views.source migration.

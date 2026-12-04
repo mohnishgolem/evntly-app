@@ -72,6 +72,19 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
       .order("created_at", { ascending: false })
       .limit(LIMIT),
   ]);
+  // Bookings on this page that started as a vendor's own quote link: flagged
+  // for review (a vendor could book themselves with a second account). Only
+  // the ids shown here are looked up, newest first.
+  const bookingIds = (bookings ?? []).map((b) => b.id);
+  const { data: linkQuotes } = bookingIds.length
+    ? await supabase
+        .from("quote_requests")
+        .select("booking_id")
+        .eq("origin", "vendor_link")
+        .in("booking_id", bookingIds)
+        .order("created_at", { ascending: false })
+    : { data: [] as { booking_id: string | null }[] };
+  const fromQuoteLink = new Set((linkQuotes ?? []).map((q) => q.booking_id));
 
   const recentRequests = (requests ?? []).filter((r) => r.created_at >= since);
   const recentBookings = (bookings ?? []).filter((b) => (b.created_at ?? "") >= since);
@@ -159,6 +172,7 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
                   <p className="truncate text-sm text-muted-foreground">
                     {b.event_date}
                     {b.total_price != null ? ` · ${formatAudDollars(b.total_price)}` : ""} · booked {day(b.created_at)}
+                    {fromQuoteLink.has(b.id) && <span className="font-medium text-warning"> · Vendor quote link</span>}
                   </p>
                 </div>
                 <span className={cn("shrink-0 text-sm font-medium", STATUS_CLASS[b.status ?? ""])}>

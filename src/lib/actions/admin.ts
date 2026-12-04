@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminSession } from "@/lib/data/user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/email";
+import { quoteLinksDb } from "@/lib/data/quote-links";
 
 export type ActionState = { error?: string; success?: boolean } | null;
 
@@ -114,6 +115,32 @@ export async function setFoundingVendor(
   revalidatePath("/");
   revalidatePath("/explore");
   revalidatePath(`/vendor/${vendorId}`);
+  return { success: true };
+}
+
+// QUOTE_LINKS=pilot: which listings can send quote links. The pilot list is
+// service-role only (vendor_quote_link_pilot), so this writes with the admin
+// client after the MFA check, and records who changed it.
+export async function setQuoteLinkPilot(vendorId: string, inPilot: boolean): Promise<ActionState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (typeof vendorId !== "string" || !vendorId || typeof inPilot !== "boolean") return { error: "Invalid value." };
+  const db = quoteLinksDb();
+  if (!db) return { error: "Not configured." };
+
+  if (inPilot) {
+    const { data: v } = await db.from("service_providers").select("status, is_demo").eq("id", vendorId).maybeSingle();
+    const listing = v as { status: string | null; is_demo: boolean | null } | null;
+    if (!listing) return { error: "Listing not found." };
+    if (listing.is_demo || listing.status !== "approved") return { error: "Only live, non-sample listings can join the quote link pilot." };
+  }
+  // The pilot change and its admin_audit_log row commit together, or neither does.
+  const { error } = await db.rpc("admin_set_quote_link_pilot", { p_vendor_id: vendorId, p_in_pilot: inPilot, p_admin: session.user.id });
+  if (error) {
+    console.error("[admin] quote link pilot change failed:", error.message);
+    return { error: "Couldn't change the pilot (nothing was changed or logged). Please try again." };
+  }
+  revalidatePath("/admin/vendors");
   return { success: true };
 }
 

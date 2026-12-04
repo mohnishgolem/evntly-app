@@ -143,6 +143,8 @@ const store = {
 const OWNER_DEFAULTS = {
   events: { organiser_user_id: TEST_USER.id, planner_dismissed: [], category_budgets: {}, latitude: null, longitude: null },
   event_tasks: { owner_user_id: TEST_USER.id, dismissed: false, position: 0, kind: "task" },
+  // What the vendor_quote_links_guard trigger sets on insert (expiry simplified to 30 days).
+  vendor_quote_links: { status: "active", view_count: 0, first_viewed_at: null, claimed_at: null, claimed_by: null, quote_request_id: null, expires_at: new Date(Date.now() + 30 * 864e5).toISOString() },
 };
 const RPC = {
   my_unread_message_count: () => 2,
@@ -331,7 +333,28 @@ http
     if (url.pathname === "/auth/v1/logout") return send(204);
     if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(200, { keys: [] });
     if (url.pathname.startsWith("/auth/")) return send(401, { message: "isolated: no auth" });
-    if (url.pathname === "/__qa/token") return send(200, { access_token: testToken(), user: TEST_USER });
+    if (url.pathname === "/__qa/token") {
+      // ?email= signs in as another account the mock knows (quote link QA).
+      const u = url.searchParams.get("email") ? userByEmail(url.searchParams.get("email")) : TEST_USER;
+      return u ? send(200, { access_token: testToken(u), user: u }) : send(404, { error: "unknown user" });
+    }
+    // Quote link QA: a vendor account with a live (approved, non-sample)
+    // listing in the quote link pilot. Synthetic values only.
+    if (url.pathname === "/__qa/quote-link-vendor") {
+      const email = url.searchParams.get("email") ?? `qa-ql-vendor-${Date.now().toString(36)}@example.test`;
+      let user = userByEmail(email);
+      if (!user) {
+        const id = crypto.randomUUID();
+        user = { id, aud: "authenticated", role: "authenticated", email, user_metadata: { full_name: "QA Quote Vendor", role: "vendor" }, app_metadata: { provider: "email" }, created_at: new Date().toISOString(), email_confirmed_at: new Date().toISOString() };
+        AUTH_USERS.set(id, user);
+        store.users.push({ id, email, role: "vendor", saved_providers: [], created_at: new Date().toISOString(), onboarding_completed_at: new Date().toISOString() });
+      }
+      const listing = { ...vendors[1], id: crypto.randomUUID(), name: "Harbour Beats (QA)", owner_user_id: user.id, status: "approved", is_demo: false, created_at: new Date().toISOString() };
+      (store.own_listings ??= []).push(listing);
+      (store.vendor_quote_link_pilot ??= []).push({ vendor_id: listing.id, added_at: new Date().toISOString() });
+      return send(200, { email, vendorId: listing.id, userId: user.id });
+    }
+    if (url.pathname === "/__qa/quote-links") return send(200, { links: store.vendor_quote_links ?? [], quotes: store.quote_requests.filter((q) => q.origin === "vendor_link") });
     if (url.pathname === "/__qa/state") return send(200, { saved: store.users[0].saved_providers, page_views: store.page_views.length, event_tasks: store.event_tasks, planner_events: store.planner_events ?? [], events: store.events.map((e) => ({ id: e.id, planner_dismissed: e.planner_dismissed })) });
     if (url.pathname === "/rest/v1/service_providers" && (req.method === "POST" || req.method === "PATCH")) {
       const u = bearerUser(req);
@@ -350,7 +373,9 @@ http
       return send(204);
     }
     if (url.pathname === "/rest/v1/service_providers") {
-      const data = filterVendors(url.searchParams);
+      // Live QA listings (quote links) are found by id like the fixtures.
+      const ownLive = query((store.own_listings ?? []).filter((l) => l.status === "approved"), url.searchParams);
+      const data = url.searchParams.get("id")?.startsWith("eq.") && ownLive.length ? ownLive : filterVendors(url.searchParams);
       const single = (req.headers.accept ?? "").includes("vnd.pgrst.object");
       if (single) return data[0] ? send(200, data[0]) : send(406, { code: "PGRST116", message: "no rows" });
       return send(200, data, { "content-range": `0-${Math.max(data.length - 1, 0)}/${data.length}` });
@@ -383,6 +408,46 @@ http
         return send(200, [{ status: "claimed", ownership_method: method, ownership_code: d.ownership_code, provider_id: null }]);
       }
       if (name === "release_listing_draft") return send(200, null);
+      // Quote links (migration 20261209090000), same results as the SQL.
+      if (name === "record_vendor_quote_link_view") {
+        const a = (await readBody(req)) ?? {};
+        const l = (store.vendor_quote_links ?? []).find((x) => x.token_hash === a.p_token_hash);
+        if (l) { l.view_count = (l.view_count ?? 0) + 1; l.first_viewed_at ??= new Date().toISOString(); }
+        return send(200, null);
+      }
+      if (name === "claim_vendor_quote_link") {
+        const a = (await readBody(req)) ?? {};
+        const reply = (result, quote_request_id = null) => send(200, [{ result, quote_request_id }]);
+        const l = (store.vendor_quote_links ?? []).find((x) => x.token_hash === a.p_token_hash);
+        if (!l) return reply("not_found");
+        if (l.status === "claimed") return l.claimed_by === a.p_customer ? reply("already_yours", l.quote_request_id) : reply("taken");
+        if (l.status === "withdrawn") return reply("withdrawn");
+        if (l.status === "expired" || new Date(l.expires_at) <= new Date()) return reply("expired");
+        if (a.p_customer === l.vendor_user_id) return reply("own_listing");
+        const customer = AUTH_USERS.get(a.p_customer);
+        if (!customer?.email_confirmed_at) return reply("unverified");
+        const listing = (store.own_listings ?? []).find((x) => x.id === l.vendor_id);
+        const q = {
+          ...QUOTE_DEFAULTS, id: `ql-${store.quote_requests.length + 1}`, client_user_id: customer.id, vendor_user_id: l.vendor_user_id, vendor_id: l.vendor_id,
+          vendor_name: listing?.name ?? "Vendor", service_type: listing?.service_type ?? null, event_id: null, event_date: l.event_date, event_type: l.event_type,
+          location: l.suburb, estimated_guests: String(l.estimated_guests), status: "quoted", quoted_amount: l.quoted_amount, origin: "vendor_link", share_source: "quote_link",
+          created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 7 * 864e5).toISOString(),
+        };
+        store.quote_requests.push(q);
+        Object.assign(l, { status: "claimed", claimed_at: new Date().toISOString(), claimed_by: customer.id, quote_request_id: q.id });
+        return reply("claimed", q.id);
+      }
+      if (name === "accept_quote") {
+        const a = (await readBody(req)) ?? {};
+        const u = bearerUser(req);
+        const q = store.quote_requests.find((x) => x.id === a.p_quote_id && u && x.client_user_id === u.id);
+        if (!q) return send(400, { code: "P0001", message: "Quote request not found." });
+        if (q.status !== "quoted") return send(400, { code: "P0001", message: "This quote isn't ready to accept yet." });
+        const booking = { ...BOOKING_DEFAULTS, id: crypto.randomUUID(), client_user_id: u.id, provider_id: q.vendor_id, provider_name: q.vendor_name, service_type: q.service_type, status: "pending", event_date: q.event_date, total_price: q.quoted_amount, event_id: null };
+        store.bookings.push(booking);
+        Object.assign(q, { status: "accepted", booking_id: booking.id });
+        return send(200, booking.id);
+      }
       if (name === "verify_ownership_code") {
         const a = (await readBody(req)) ?? {};
         const d = (store.vendor_listing_drafts ?? []).find((x) => x.claimed_by === a.p_user_id && x.ownership_method === "channel_code" && !x.ownership_verified_at);
@@ -404,7 +469,7 @@ http
       const wantRows = (req.headers.prefer ?? "").includes("return=representation");
       if (req.method === "POST") {
         const body = await readBody(req);
-        const added = (Array.isArray(body) ? body : [body]).filter(Boolean).map((r) => ({ id: r.id ?? (table === "events" ? `22222222-2222-4222-8222-${String(900000000000 + rows.length).padStart(12, "0")}` : `${table}-${rows.length + 1}`), created_at: new Date().toISOString(), ...OWNER_DEFAULTS[table], ...r }));
+        const added = (Array.isArray(body) ? body : [body]).filter(Boolean).map((r) => ({ id: r.id ?? (table === "vendor_quote_links" ? crypto.randomUUID() : table === "events" ? `22222222-2222-4222-8222-${String(900000000000 + rows.length).padStart(12, "0")}` : `${table}-${rows.length + 1}`), created_at: new Date().toISOString(), ...OWNER_DEFAULTS[table], ...r }));
         rows.push(...added);
         return wantRows ? send(201, single ? added[0] : added) : send(201);
       }

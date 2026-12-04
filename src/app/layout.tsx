@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Suspense } from "react";
 import { headers } from "next/headers";
-import { Analytics } from "@vercel/analytics/next";
+import { SiteAnalytics } from "@/components/site-analytics";
 import { ErrorReporter } from "@/components/error-reporter";
 import { PageViewTracker } from "@/components/page-view-tracker";
 import { MetaPixel } from "@/components/meta-pixel";
@@ -26,7 +26,7 @@ const THEME_BOOTSTRAP = `(function(){try{var s=localStorage.getItem("evntly-them
 // Body/UI text uses the system font stack (see globals.css --font-sans) for
 // an authentically Apple-inspired feel: SF Pro on Apple devices, with no
 // download needed.
-export const logoFont = localFont({
+const logoFont = localFont({
   src: "./fonts/MagnoliaScript.otf",
   variable: "--font-logo",
   weight: "400",
@@ -148,7 +148,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense>
           <MobileTabBar />
         </Suspense>
-        <Analytics />
+        <SiteAnalytics />
         <ErrorReporter />
         <PageViewTracker />
         <MetaPixel nonce={nonce} />

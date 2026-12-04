@@ -59,6 +59,17 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Quote links (/q/<token>) are secrets: never sent on as a Referer (this
+      // later rule wins over the one above), never indexed, never stored by a
+      // browser or shared cache (the page depends on the link's live status).
+      {
+        source: "/q/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Cache-Control", value: "private, no-store, max-age=0" },
+        ],
+      },
       // Browsers must always check for a new service worker, or a fix to it
       // could sit unused behind an HTTP cache.
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },

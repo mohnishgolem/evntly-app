@@ -40,6 +40,10 @@ export const RATE_LIMITS = {
   mfaVerifyUser: { max: 10, windowSeconds: 15 * 60 },
   messageUser: { max: 30, windowSeconds: 60 },
   quoteUser: { max: 20, windowSeconds: 60 * 60 },
+  // Quote links a vendor sends their own enquirers: 20 a day per listing
+  // (the action also counts the day's links in the database, since this
+  // limiter fails open).
+  quoteLinkVendor: { max: 20, windowSeconds: 24 * 60 * 60 },
   reportUser: { max: 10, windowSeconds: 60 * 60 },
   reviewUser: { max: 10, windowSeconds: 60 * 60 },
   // Guests saving a review draft before signing up (server-side drafts).

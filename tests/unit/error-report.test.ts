@@ -11,6 +11,23 @@ describe("error report helpers", () => {
     expect(scrubPath(null)).toBeNull();
   });
 
+  it("records quote link pages as /q/*, never the token", () => {
+    const token = "Zx9_" + "k".repeat(39);
+    expect(scrubPath(`/q/${token}`)).toBe("/q/*");
+    expect(scrubPath(`/q/${token}?x=1`)).toBe("/q/*");
+    // A mistyped or truncated token is still a secret-shaped segment.
+    expect(scrubPath("/q/abc123")).toBe("/q/*");
+    // Sign-in pages returning to a quote lose the query string anyway.
+    expect(scrubPath(`/signup?next=%2Fq%2F${token}`)).toBe("/signup");
+    expect(scrubPath("/quotes/abc")).toBe("/quotes/abc");
+  });
+
+  it("fingerprints a quote page error without the token", () => {
+    const a = errorFingerprint({ source: "client", path: "/q/" + "a".repeat(43), message: "boom" });
+    const b = errorFingerprint({ source: "client", path: "/q/" + "b".repeat(43), message: "boom" });
+    expect(a).toBe(b);
+  });
+
   it("groups the same error across different ids and numbers", () => {
     const a = errorFingerprint({
       source: "server",
