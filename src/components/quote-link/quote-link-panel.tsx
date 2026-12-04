@@ -224,7 +224,10 @@ function QuoteLinkForm({ listings, onClose }: { listings: { id: string; name: st
 
       <div className="space-y-3 rounded-xl bg-secondary p-3 sm:p-4">
         <QuoteReplyFields idPrefix="ql" form={form} set={set} />
-        <Textarea rows={2} placeholder="Message to the customer (optional)" value={form.note} onChange={set("note")} />
+        <div className="space-y-1.5">
+          <Label htmlFor="ql-note">Message to the customer (optional)</Label>
+          <Textarea id="ql-note" rows={2} placeholder="e.g. Thanks for getting in touch" value={form.note} onChange={set("note")} />
+        </div>
       </div>
       <p className="text-xs text-muted-foreground">
         Don&apos;t add their email or phone: Evntly only needs what&apos;s in the quote. The link works for 30 days, or until the event.

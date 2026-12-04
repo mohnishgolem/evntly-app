@@ -60,7 +60,7 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
 
   const supabase = await createClient();
   const since = daysAgoIso(30);
-  const [{ data: requests, error: requestsError }, { data: bookings, error: bookingsError }, { data: linkQuotes }] = await Promise.all([
+  const [{ data: requests, error: requestsError }, { data: bookings, error: bookingsError }] = await Promise.all([
     supabase
       .from("quote_requests")
       .select("id, vendor_id, vendor_name, client_name, event_type, event_date, status, expires_at, quoted_amount, created_at, origin")
@@ -71,10 +71,19 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
       .select("id, provider_name, client_name, service_type, event_date, status, total_price, created_at")
       .order("created_at", { ascending: false })
       .limit(LIMIT),
-    // Bookings that started as a vendor's own quote link: flagged for review
-    // (a vendor could book themselves with a second account).
-    supabase.from("quote_requests").select("booking_id").eq("origin", "vendor_link").not("booking_id", "is", null).limit(500),
   ]);
+  // Bookings on this page that started as a vendor's own quote link: flagged
+  // for review (a vendor could book themselves with a second account). Only
+  // the ids shown here are looked up, newest first.
+  const bookingIds = (bookings ?? []).map((b) => b.id);
+  const { data: linkQuotes } = bookingIds.length
+    ? await supabase
+        .from("quote_requests")
+        .select("booking_id")
+        .eq("origin", "vendor_link")
+        .in("booking_id", bookingIds)
+        .order("created_at", { ascending: false })
+    : { data: [] as { booking_id: string | null }[] };
   const fromQuoteLink = new Set((linkQuotes ?? []).map((q) => q.booking_id));
 
   const recentRequests = (requests ?? []).filter((r) => r.created_at >= since);

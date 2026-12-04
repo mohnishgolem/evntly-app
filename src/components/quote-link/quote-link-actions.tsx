@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +9,18 @@ import { claimQuoteLink, recordQuoteLinkView, type ClaimQuoteLinkState } from "@
  * Accept or save a quote from /q/<token>, for a signed-in customer. Both are
  * POSTs (server actions); opening the page never changes anything.
  */
-export function QuoteLinkActions({ token, vendorName, signUpHref }: { token: string; vendorName: string; signUpHref: string }) {
+export function QuoteLinkActions({
+  token,
+  vendorName,
+  signUpHref,
+  acceptBy,
+}: {
+  token: string;
+  vendorName: string;
+  signUpHref: string;
+  /** The link's accept-by date, already formatted (a saved quote keeps it). */
+  acceptBy: string;
+}) {
   const [accepted, accept, accepting] = useActionState<ClaimQuoteLinkState>(() => claimQuoteLink(token, { accept: true }), null);
   const [saved, save, saving] = useActionState<ClaimQuoteLinkState>(() => claimQuoteLink(token, { accept: false }), null);
   const state = accepted ?? saved;
@@ -31,9 +41,9 @@ export function QuoteLinkActions({ token, vendorName, signUpHref }: { token: str
         <p className="mt-1 text-sm text-muted-foreground">
           {state.done === "accepted"
             ? `We've sent ${vendorName} your booking request. They'll confirm it, and you can message them on Evntly in the meantime.`
-            : "You'll find it in Quotes, next to any others, until it expires."}
+            : `You'll find it in Quotes, next to any others. You can accept it until ${acceptBy}.`}
         </p>
-        <Button className="mt-3" size="lg" nativeButton={false} render={<Link href={state.done === "accepted" ? "/dashboard/bookings" : "/dashboard/quotes"} />}>
+        <Button className="mt-3" size="lg" nativeButton={false} render={<a href={state.done === "accepted" ? "/dashboard/bookings" : "/dashboard/quotes"} />}>
           {state.done === "accepted" ? "See your booking" : "See your quotes"}
         </Button>
       </div>
@@ -55,6 +65,14 @@ export function QuoteLinkActions({ token, vendorName, signUpHref }: { token: str
       {state?.error && (
         <p role="alert" className="text-sm text-destructive-text">
           {state.error}
+          {state.openRequest && (
+            <>
+              {" "}
+              <a href="/dashboard/quotes" className="font-medium underline underline-offset-2">
+                Open Quotes
+              </a>
+            </>
+          )}
         </p>
       )}
     </div>

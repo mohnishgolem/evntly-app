@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, Lock, MapPin, Users } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,6 +10,10 @@ import { maskContactInfo } from "@/lib/contact-reveal";
 import { formatAud, formatAudDollars } from "@/lib/payments/money";
 import { QUOTE_LINK_SOURCE, quoteLinkDisplayStatus, quoteLinkPath, quoteLinksMode } from "@/lib/quote-links";
 import { quoteLinkByToken, type QuoteLinkRow, type QuoteLinkVendor } from "@/lib/data/quote-links";
+
+// Per request, never cached: the page depends on the link's live status and
+// the visitor's session (Cache-Control: no-store is set in next.config.ts).
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Your quote",
@@ -54,7 +57,7 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
       return (
         <Message title="This quote is in your account" profileHref={profileHref} vendorName={vendorName}>
           You&apos;ll find it in Quotes, where you can accept it until it expires.
-          <Button className="mt-6" size="lg" nativeButton={false} render={<Link href="/dashboard/quotes" />}>
+          <Button className="mt-6" size="lg" nativeButton={false} render={<a href="/dashboard/quotes" />}>
             Open Quotes
           </Button>
         </Message>
@@ -104,7 +107,7 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
           )}
           <VendorHeader vendor={vendor!} profileHref={profileHref} />
           <h1 className="mt-6 text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">
-            {link.customer_first_name ? `Quote for ${link.customer_first_name}` : "Your quote"}
+            {link.customer_first_name ? `Quote for ${maskContactInfo(link.customer_first_name)}` : "Your quote"}
           </h1>
           <EventLine link={link} />
           <QuoteDetails link={link} />
@@ -115,10 +118,10 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
             <p className="text-sm text-muted-foreground">Total</p>
             <p className="text-3xl font-bold tabular-nums">{formatAudDollars(link.quoted_amount)}</p>
             {link.deposit_cents != null && <p className="mt-1 text-sm text-muted-foreground">Deposit {formatAud(link.deposit_cents)}</p>}
-            <p className="mt-3 text-sm text-muted-foreground">Valid until {sydneyDate(link.expires_at)}.</p>
+            <p className="mt-3 text-sm text-muted-foreground">Accept by {sydneyDate(link.expires_at)}. Saving it keeps this date.</p>
             <div className="mt-5">
               {isVendor ? null : user ? (
-                <QuoteLinkActions token={token} vendorName={vendorName} signUpHref={signUpHref} />
+                <QuoteLinkActions token={token} vendorName={vendorName} signUpHref={signUpHref} acceptBy={sydneyDate(link.expires_at)} />
               ) : (
                 // Plain links (a full page load): the sign-in pages return here.
                 <div className="space-y-3">
@@ -141,9 +144,9 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
             <p className="mt-4 flex gap-2 text-xs text-muted-foreground">
               <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               Accepting sends {vendorName} a booking request on Evntly. They confirm it, and Evntly&apos;s{" "}
-              <Link href="/cancellation-refund-dispute-policy" target="_blank" className="underline underline-offset-2">
+              <a href="/cancellation-refund-dispute-policy" target="_blank" rel="noopener" className="underline underline-offset-2">
                 cancellation policy
-              </Link>{" "}
+              </a>{" "}
               applies alongside the terms above.
             </p>
           </div>
@@ -174,9 +177,9 @@ function VendorHeader({ vendor, profileHref }: { vendor: QuoteLinkVendor; profil
         <p className="text-sm text-muted-foreground">
           {[vendor.service_type ? categoryLabel(vendor.service_type) : null, vendor.city].filter(Boolean).join(" · ")}
           {" · "}
-          <Link href={profileHref} className="underline underline-offset-2">
+          <a href={profileHref} className="underline underline-offset-2">
             See their profile
-          </Link>
+          </a>
         </p>
       </div>
     </div>
@@ -187,10 +190,10 @@ function EventLine({ link }: { link: QuoteLinkRow }) {
   return (
     <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
       <li className="flex items-center gap-1.5">
-        <CalendarDays className="size-4" aria-hidden /> {link.event_type} · {eventDate(link.event_date)}
+        <CalendarDays className="size-4" aria-hidden /> {maskContactInfo(link.event_type)} · {eventDate(link.event_date)}
       </li>
       <li className="flex items-center gap-1.5">
-        <MapPin className="size-4" aria-hidden /> {link.suburb}
+        <MapPin className="size-4" aria-hidden /> {maskContactInfo(link.suburb)}
       </li>
       <li className="flex items-center gap-1.5">
         <Users className="size-4" aria-hidden /> About {link.estimated_guests} guests
@@ -267,9 +270,9 @@ function Message({
       <div className="mt-3 text-muted-foreground">{children}</div>
       {profileHref && vendorName && (
         <p className="mt-6">
-          <Link href={profileHref} className="font-medium text-foreground underline underline-offset-2">
+          <a href={profileHref} className="font-medium text-foreground underline underline-offset-2">
             See {vendorName}&apos;s profile
-          </Link>
+          </a>
         </p>
       )}
     </div>

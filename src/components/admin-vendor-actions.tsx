@@ -54,7 +54,7 @@ export function AdminVendorActions({
     });
   }
 
-  const errorLine = error &&<p className="w-full text-xs text-destructive">{error}</p>;
+  const errorLine = error && <p className="w-full text-xs text-destructive">{error}</p>;
 
   if (currentStatus) {
     const reactivate = currentStatus === "suspended" || currentStatus === "rejected";
