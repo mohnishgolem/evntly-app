@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { campaignLink } from "@/lib/founding/sources";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
 import { AddWorkerForm, WorkerToggle } from "@/components/admin-workers";
+import { TargetProgress } from "@/components/worker/target-progress";
 
 export const metadata: Metadata = { title: "Workers", robots: { index: false, follow: false } };
 
@@ -44,13 +45,18 @@ export default async function AdminWorkersPage() {
               <ul className="divide-y divide-border surface-raised rounded-card">
                 {workers.map((w) => (
                   <li key={w.user_id} className="flex flex-col gap-3 px-4 py-4 text-sm sm:flex-row sm:items-center">
-                    <span className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1">
                       <span className="block font-medium">
                         {w.display_name} {!w.active && <span className="text-xs font-normal text-muted-foreground">(off)</span>}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">{w.email}</span>
                       <span className="block break-all text-xs text-muted-foreground">{campaignLink("direct_outreach", w.campaign)}</span>
-                    </span>
+                      {w.target ? (
+                        <div className="mt-2 max-w-sm">
+                          <TargetProgress submitted={w.submitted} target={w.target} label="Target" />
+                        </div>
+                      ) : null}
+                    </div>
                     <span className="flex shrink-0 gap-4 tabular-nums">
                       <span>
                         <span className="block text-xs text-muted-foreground">Joined</span>

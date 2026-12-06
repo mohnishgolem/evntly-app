@@ -3252,7 +3252,7 @@ export type Database = {
         Returns: { approved: number; joined: number; referral_code: string | null; submitted: number }[]
       }
       admin_add_outreach_worker: {
-        Args: { p_email: string; p_display_name: string }
+        Args: { p_email: string; p_display_name: string; p_target?: number | null }
         Returns: { user_id: string; campaign: string }[]
       }
       admin_set_outreach_worker_active: {
@@ -3271,11 +3271,12 @@ export type Database = {
           joined: number
           submitted: number
           approved: number
+          target: number | null
         }[]
       }
       my_outreach_worker: {
         Args: never
-        Returns: { display_name: string; campaign: string }[]
+        Returns: { display_name: string; campaign: string; target: number | null }[]
       }
       my_outreach_signups: {
         Args: never

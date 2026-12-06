@@ -14,7 +14,7 @@ export function AddWorkerForm() {
         They sign up for a normal Evntly account first. Then add them here by that email. They&apos;ll only see their own link and the
         vendors who came through it, at evntlyapp.com/worker.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="worker-name">Name</Label>
           <Input id="worker-name" name="name" required maxLength={60} placeholder="Jane Pangilinan" />
@@ -22,6 +22,10 @@ export function AddWorkerForm() {
         <div className="space-y-1.5">
           <Label htmlFor="worker-email">Their account email</Label>
           <Input id="worker-email" name="email" type="email" required maxLength={254} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="worker-target">Target (submitted listings)</Label>
+          <Input id="worker-target" name="target" type="number" inputMode="numeric" min={1} max={10000} defaultValue={200} />
         </div>
       </div>
       <div className="flex items-center gap-3">
