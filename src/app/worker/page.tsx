@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { campaignLink } from "@/lib/founding/sources";
 import { categoryLabel } from "@/lib/config";
 import { WorkerCopyLink } from "@/components/worker/copy-link";
+import { TargetProgress } from "@/components/worker/target-progress";
 
 export const metadata: Metadata = { title: "My sign-ups", robots: { index: false, follow: false } };
 
@@ -62,6 +63,11 @@ export default async function WorkerPage() {
         <h2 id="stats-heading" className="sr-only">
           Your numbers
         </h2>
+        {worker.target ? (
+          <div className="mb-4 surface-raised rounded-card p-4">
+            <TargetProgress submitted={submitted} target={worker.target} label="Your target: vendors who submit a listing" />
+          </div>
+        ) : null}
         <dl className="grid grid-cols-3 gap-3">
           {stats.map((s) => (
             <div key={s.label} className="surface-raised rounded-card p-4 text-center">
