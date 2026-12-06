@@ -31,7 +31,7 @@ import {
   UserRound,
   Users,
   type LucideIcon,
- Wand2, FilePen, TrendingUp } from "lucide-react";
+ Wand2, FilePen, TrendingUp, UserCheck } from "lucide-react";
 import { BUNDLES_PUBLIC } from "@/lib/config";
 
 // Single source of truth for every navigation surface: the dark drawer,
@@ -252,6 +252,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/setup-requests", label: "Setup Requests", icon: Wand2 },
   { href: "/admin/vendor-acquisition", label: "Vendor Acquisition", icon: Radar },
   { href: "/admin/vendor-drafts", label: "Vendor Drafts", icon: FilePen },
+  { href: "/admin/workers", label: "Workers", icon: UserCheck },
   { href: "/admin/growth", label: "Growth", icon: TrendingUp },
   { href: "/admin/vendors", label: "Vendors", icon: Store },
   { href: "/admin/customers", label: "Customers", icon: Users },

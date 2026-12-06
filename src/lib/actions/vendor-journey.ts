@@ -11,6 +11,7 @@ import { categoryLabel } from "@/lib/config";
 import { foundingCampaignFromCookie, foundingSourceFromCookie, recordFunnelEvent } from "@/lib/funnel-events";
 import { campaignFromParams, isFoundingSource, resolveFoundingTags, sourceFromParams } from "@/lib/founding/sources";
 import { parseSourceParams } from "@/lib/page-views";
+import { recordApplicationCampaign } from "@/lib/founding/record-campaign";
 import { FINISH_PATH, quoteProfileEnabled } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
@@ -294,7 +295,11 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
   // Founding place first (same RPC as the claim page). Never blocks saving.
   try {
     const source = cookieSource ?? draftSource ?? (row.origin === "assisted" ? "direct_outreach" : "direct");
-    await supabase.rpc("claim_founding_vendor_place", { p_source: source });
+    const { data: founding } = await supabase.rpc("claim_founding_vendor_place", { p_source: source });
+    // Which link brought them, as on the claim page (outreach workers are
+    // credited by it): the cookie, else the tag the draft remembered.
+    const claimed = founding?.[0];
+    if (claimed?.created) await recordApplicationCampaign(claimed.application_id, (await foundingCampaignFromCookie()) ?? row.campaign);
   } catch (e) {
     console.error("[vendor-journey] founding claim failed:", e instanceof Error ? e.message : e);
   }

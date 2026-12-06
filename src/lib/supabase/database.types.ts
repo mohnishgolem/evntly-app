@@ -3251,6 +3251,42 @@ export type Database = {
         Args: never
         Returns: { approved: number; joined: number; referral_code: string | null; submitted: number }[]
       }
+      admin_add_outreach_worker: {
+        Args: { p_email: string; p_display_name: string }
+        Returns: { user_id: string; campaign: string }[]
+      }
+      admin_set_outreach_worker_active: {
+        Args: { p_user_id: string; p_active: boolean }
+        Returns: undefined
+      }
+      admin_outreach_workers: {
+        Args: never
+        Returns: {
+          user_id: string
+          display_name: string
+          email: string | null
+          campaign: string
+          active: boolean
+          created_at: string
+          joined: number
+          submitted: number
+          approved: number
+        }[]
+      }
+      my_outreach_worker: {
+        Args: never
+        Returns: { display_name: string; campaign: string }[]
+      }
+      my_outreach_signups: {
+        Args: never
+        Returns: {
+          business_name: string | null
+          category: string | null
+          status: string
+          joined_at: string
+          submitted_at: string | null
+        }[]
+      }
       admin_decide_founding_application: {
         Args: { p_application_id: string; p_decision: string; p_note?: string }
         Returns: string
