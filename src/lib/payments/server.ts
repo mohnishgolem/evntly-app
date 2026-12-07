@@ -2,7 +2,7 @@ import "server-only";
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStripe } from "@/lib/payments/stripe";
-import { CURRENCY, DEFAULT_COMMISSION_BPS, formatAud, vendorPayoutCents } from "@/lib/payments/money";
+import { CURRENCY, DEFAULT_COMMISSION_BPS, formatAud, planRefund, vendorPayoutAfterRefunds } from "@/lib/payments/money";
 import { notify } from "@/lib/email";
 import { recordError } from "@/lib/error-report";
 import type { Database } from "@/lib/supabase/database.types";
@@ -29,14 +29,38 @@ export async function logPaymentEvent(
   milestoneId: string | null,
   role: "vendor" | "customer" | "admin" | "system",
   event: string,
-  detail: Record<string, unknown> = {}
+  detail: Record<string, unknown> = {},
+  actorUserId: string | null = null
 ) {
   await admin.from("payment_events").insert({
     plan_id: planId,
     milestone_id: milestoneId,
+    actor_user_id: actorUserId,
     actor_role: role,
     event,
     detail: detail as Database["public"]["Tables"]["payment_events"]["Insert"]["detail"],
+  });
+}
+
+/**
+ * Audit trail for an admin's money action: who did what to which record,
+ * before and after. Written with the service role; only admins can read it.
+ */
+export async function auditPaymentAction(
+  admin: Admin,
+  actorUserId: string,
+  action: string,
+  target: { table: string; id: string },
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null
+) {
+  await admin.from("admin_audit_log").insert({
+    actor_user_id: actorUserId,
+    action: `payments.${action}`,
+    target_table: target.table,
+    target_id: target.id,
+    old_value: before as Database["public"]["Tables"]["admin_audit_log"]["Insert"]["old_value"],
+    new_value: after as Database["public"]["Tables"]["admin_audit_log"]["Insert"]["new_value"],
   });
 }
 
@@ -187,7 +211,8 @@ export async function releaseMilestone(milestoneId: string): Promise<{ released:
     .select("account_id")
     .eq("user_id", plan!.vendor_user_id)
     .single();
-  const payout = vendorPayoutCents(m.amount_cents, plan!.commission_bps);
+  // A payment partly refunded before release pays the vendor their share of what's left.
+  const payout = vendorPayoutAfterRefunds(m.amount_cents, plan!.commission_bps, m.refunded_cents ?? 0);
 
   let transfer: Stripe.Transfer;
   try {
@@ -649,21 +674,33 @@ export async function handleCheckoutFailed(session: Stripe.Checkout.Session, fai
 /** A charge was refunded (by an admin action or in the Stripe dashboard). */
 export async function handleChargeRefunded(charge: Stripe.Charge) {
   const admin = requireAdmin();
-  const { data: m } = await admin.from("payment_milestones").select("id, plan_id").eq("charge_id", charge.id).maybeSingle();
+  const { data: m } = await admin
+    .from("payment_milestones")
+    .select("id, plan_id, refunded_cents")
+    .eq("charge_id", charge.id)
+    .maybeSingle();
   if (!m) return;
   const full = charge.amount_refunded >= charge.amount;
-  // Only the first path to record the refund (this webhook or the admin
-  // Refund button) logs it and emails both parties.
+  // Only the first path to record a refund (this webhook or the admin
+  // Refund button) logs it and emails both parties: whichever moves
+  // refunded_cents up from the value it read.
+  if (charge.amount_refunded <= (m.refunded_cents ?? 0)) return;
   const { data: changed } = await admin
     .from("payment_milestones")
-    .update(full ? { funding_status: "refunded", work_status: "cancelled" } : { funding_status: "partially_refunded" })
+    .update(
+      full
+        ? { funding_status: "refunded", work_status: "cancelled", refunded_cents: charge.amount_refunded }
+        : { funding_status: "partially_refunded", refunded_cents: charge.amount_refunded }
+    )
     .eq("id", m.id)
-    .in("funding_status", full ? ["funded", "partially_refunded"] : ["funded"])
+    .eq("refunded_cents", m.refunded_cents ?? 0)
     .select("*")
     .maybeSingle();
   if (!changed) return;
+  const thisRefund = charge.amount_refunded - (m.refunded_cents ?? 0);
   await logPaymentEvent(admin, m.plan_id, m.id, "system", full ? "refunded" : "partially_refunded", {
     amount_refunded: charge.amount_refunded,
+    refund_cents: thisRefund,
   });
   if (changed.payout_status === "paid") {
     // Refunded in the Stripe dashboard after the vendor was paid: Evntly
@@ -674,11 +711,11 @@ export async function handleChargeRefunded(charge: Stripe.Charge) {
     });
   }
   const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
-  if (plan) await notifyRefund(admin, plan, changed, charge.amount_refunded, full);
+  if (plan) await notifyRefund(admin, plan, changed, thisRefund, full, 0);
 }
 
 /** Tells the customer about their refund and the vendor what it means for their payout. */
-async function notifyRefund(admin: Admin, plan: Plan, m: Milestone, refundedCents: number, full: boolean) {
+async function notifyRefund(admin: Admin, plan: Plan, m: Milestone, refundedCents: number, full: boolean, takenBackCents: number) {
   await notifyParty(admin, plan, "customer", {
     subject: `Refund issued: ${m.name}`,
     heading: full ? "Your payment has been refunded" : "Part of your payment has been refunded",
@@ -686,15 +723,19 @@ async function notifyRefund(admin: Admin, plan: Plan, m: Milestone, refundedCent
       `${formatAud(refundedCents)} for "${m.name}" has been refunded to your card. It usually arrives in 5–10 business days.`,
     ],
   });
-  const taken = m.payout_status === "reversed";
+  const taken = takenBackCents > 0;
   await notifyParty(admin, plan, "vendor", {
     subject: taken ? `Payout reversed: ${m.name}` : `Payment refunded: ${m.name}`,
     heading: taken ? "A payout was taken back for a refund" : "A payment was refunded to the customer",
     lines: [
       `Evntly refunded ${formatAud(refundedCents)} of the customer's payment for "${m.name}".`,
       taken
-        ? `The ${formatAud(m.payout_cents ?? vendorPayoutCents(m.amount_cents, plan.commission_bps))} released to you for it has been taken back from your Stripe balance.`
-        : "It hadn't been released to you, so your Stripe balance isn't affected.",
+        ? `${formatAud(takenBackCents)} of what was released to you for it has been taken back from your Stripe balance (your share of the refund; Evntly gives back its commission on the rest).`
+        : m.payout_status === "paid"
+          ? "Your Stripe balance isn't affected."
+          : full
+            ? "It hadn't been released to you, so your Stripe balance isn't affected."
+            : `It hadn't been released to you yet. When it is, you'll receive ${formatAud(vendorPayoutAfterRefunds(m.amount_cents, plan.commission_bps, m.refunded_cents ?? 0))}, your share of what's left.`,
       "Reply to this email or contact Evntly support if you have questions.",
     ],
   });
@@ -743,7 +784,7 @@ export async function handleTransfer(transfer: Stripe.Transfer) {
   const admin = requireAdmin();
   const { data: m } = await admin
     .from("payment_milestones")
-    .select("id, plan_id, payout_status, transfer_id")
+    .select("id, plan_id, payout_status, transfer_id, reversed_cents")
     .eq("id", milestoneId)
     .maybeSingle();
   if (!m) return;
@@ -770,9 +811,9 @@ export async function handleTransfer(transfer: Stripe.Transfer) {
         ],
       });
     }
-  } else if (transfer.amount_reversed > 0) {
-    // Part of a payout was taken back in the Stripe dashboard. Evntly only
-    // reverses whole payouts, so flag it for a person to reconcile.
+  } else if (transfer.amount_reversed > (m.reversed_cents ?? 0)) {
+    // More of the payout was taken back than Evntly's refunds account for
+    // (someone used the Stripe dashboard): flag it for a person to reconcile.
     await logPaymentEvent(admin, m.plan_id, m.id, "system", "payout_partially_reversed", {
       transfer_id: transfer.id,
       amount_reversed: transfer.amount_reversed,
@@ -935,39 +976,140 @@ export async function getWebhookHealth(): Promise<WebhookHealth> {
   return h;
 }
 
+// ── Reconciliation with Stripe ──────────────────────────────────────────
+
+export type PaymentMismatch = {
+  milestoneId: string;
+  bookingId: string | null;
+  name: string;
+  issue: string;
+  evntly: string;
+  stripe: string;
+};
+
+const PAID_STATES = ["funded", "partially_refunded", "refunded"];
+
+/**
+ * Compares each recent payment's Evntly record with Stripe: was it paid,
+ * how much was refunded, is it disputed, and does the vendor transfer match
+ * what Evntly thinks it sent and took back. Read-only; nothing is changed.
+ * Run by an admin from the payments page.
+ */
+export async function reconcileWithStripe(limit = 100): Promise<{ checked: number; mismatches: PaymentMismatch[] }> {
+  const admin = requireAdmin();
+  const stripe = getStripe();
+  if (!stripe) throw new Error("Stripe isn't connected.");
+  const since = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: rows } = await admin
+    .from("payment_milestones")
+    .select("*")
+    .not("payment_intent_id", "is", null)
+    .gte("updated_at", since)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  const milestones = rows ?? [];
+  const planIds = [...new Set(milestones.map((m) => m.plan_id))];
+  const { data: plans } = planIds.length
+    ? await admin.from("payment_plans").select("id, booking_id").in("id", planIds)
+    : { data: [] as { id: string; booking_id: string }[] };
+  const bookingOf = new Map((plans ?? []).map((p) => [p.id, p.booking_id]));
+
+  const mismatches: PaymentMismatch[] = [];
+  const check = async (m: Milestone) => {
+    const add = (issue: string, evntly: string, stripeSays: string) =>
+      mismatches.push({ milestoneId: m.id, bookingId: bookingOf.get(m.plan_id) ?? null, name: m.name, issue, evntly, stripe: stripeSays });
+    try {
+      const pi = await stripe.paymentIntents.retrieve(m.payment_intent_id!, { expand: ["latest_charge"] });
+      const charge = typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+      const paidInStripe = pi.status === "succeeded";
+      const paidHere = PAID_STATES.includes(m.funding_status);
+      if (paidInStripe && !paidHere) add("Paid in Stripe but not recorded as paid", m.funding_status, pi.status);
+      if (!paidInStripe && paidHere) add("Recorded as paid but Stripe disagrees", m.funding_status, pi.status);
+      if (charge) {
+        if (charge.amount_refunded !== (m.refunded_cents ?? 0)) {
+          add("Refunded amounts differ", formatAud(m.refunded_cents ?? 0), formatAud(charge.amount_refunded));
+        }
+        if (charge.disputed && m.work_status !== "disputed") add("Disputed with the bank but not marked disputed", m.work_status, "disputed");
+      }
+      if (m.payout_status === "paid" && !m.transfer_id) add("Marked paid out with no transfer", "paid", "no transfer recorded");
+      if (m.transfer_id) {
+        const t = await stripe.transfers.retrieve(m.transfer_id);
+        if (m.payout_cents != null && t.amount !== m.payout_cents) add("Payout amount differs", formatAud(m.payout_cents), formatAud(t.amount));
+        if (t.amount_reversed !== (m.reversed_cents ?? 0)) {
+          add("Amount taken back from the vendor differs", formatAud(m.reversed_cents ?? 0), formatAud(t.amount_reversed));
+        }
+      }
+    } catch (err) {
+      add("Couldn't check with Stripe", m.funding_status, err instanceof Error ? err.message.slice(0, 200) : "error");
+    }
+  };
+  // A few at a time, to stay well inside Stripe's rate limits.
+  for (let i = 0; i < milestones.length; i += 5) await Promise.all(milestones.slice(i, i + 5).map(check));
+  return { checked: milestones.length, mismatches };
+}
+
 // ── Admin money movements ────────────────────────────────────────────────
 
 /**
- * Refunds a milestone to the customer, pulling the vendor's share back first
- * if it was paid. Each step reports honestly: if the reversal fails nothing
- * is refunded; if the reversal works but the refund fails, the admin is told
- * exactly that and a retry won't reverse twice. Each attempt gets its own
- * idempotency key (Stripe replays a key's first error for 24 hours), which is
- * safe because Stripe won't refund or reverse more than was paid.
+ * Refunds all or part of a payment to the customer. If the vendor has
+ * already been paid, their share of the refund is taken back from their
+ * payout first; Evntly gives back its commission on the refunded part.
+ *
+ * Each step reports honestly: if taking the payout back fails, nothing is
+ * refunded; if it works but the refund fails, the admin is told exactly
+ * that and a retry won't take it back twice. Each attempt gets its own
+ * idempotency key (Stripe replays a key's first error for 24 hours), which
+ * is safe because Stripe won't refund or reverse more than was paid.
  */
-export async function refundMilestone(milestoneId: string, reason: string): Promise<{ error?: string }> {
+export async function refundMilestone(
+  milestoneId: string,
+  reason: string,
+  opts: { amountCents?: number; actorUserId?: string | null } = {}
+): Promise<{ error?: string; refundedCents?: number }> {
   const admin = requireAdmin();
   const stripe = getStripe();
   if (!stripe) return { error: "Stripe isn't connected." };
   const { data: m } = await admin.from("payment_milestones").select("*").eq("id", milestoneId).maybeSingle();
-  if (!m?.payment_intent_id || m.funding_status !== "funded") return { error: "Only funded payments can be refunded." };
+  if (!m?.payment_intent_id || !["funded", "partially_refunded"].includes(m.funding_status)) {
+    return { error: "Only paid payments can be refunded." };
+  }
   if (m.payout_status === "processing") return { error: "A payout is in progress — try again in a minute." };
+  const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
+  if (!plan) return { error: "Payment plan not found." };
+
+  const alreadyRefunded = m.refunded_cents ?? 0;
+  const left = m.amount_cents - alreadyRefunded;
+  const refundCents = opts.amountCents ?? left;
+  if (!Number.isInteger(refundCents) || refundCents <= 0 || refundCents > left) {
+    return { error: `You can refund up to ${formatAud(left)} of this payment.` };
+  }
+  const actor = opts.actorUserId ?? null;
+  const paidOut = (m.payout_status === "paid" || m.payout_status === "reversed") && !!m.transfer_id;
+  const split = planRefund({
+    amountCents: m.amount_cents,
+    commissionBps: plan.commission_bps,
+    refundedCents: alreadyRefunded,
+    refundCents,
+    transferredCents: paidOut ? m.payout_cents : null,
+    reversedCents: m.reversed_cents ?? 0,
+  });
   const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500);
 
-  let payoutStatus = m.payout_status;
-  if (m.payout_status === "paid" && m.transfer_id) {
+  let reversedCents = m.reversed_cents ?? 0;
+  if (paidOut && split.reverseCents > 0) {
     try {
       await stripe.transfers.createReversal(
-        m.transfer_id,
-        { metadata: { milestone_id: m.id } },
+        m.transfer_id!,
+        { amount: split.reverseCents, metadata: { milestone_id: m.id } },
         { idempotencyKey: `reverse-${m.id}-${crypto.randomUUID()}` }
       );
+      reversedCents += split.reverseCents;
     } catch (err) {
-      // An earlier attempt may have reversed it before our write failed.
-      const transfer = await stripe.transfers.retrieve(m.transfer_id).catch(() => null);
-      if (!transfer || transfer.amount_reversed < transfer.amount) {
+      // An earlier attempt may have taken it back before our write failed.
+      const transfer = await stripe.transfers.retrieve(m.transfer_id!).catch(() => null);
+      if (!transfer || transfer.amount_reversed < reversedCents + split.reverseCents) {
         const message = errorText(err);
-        await logPaymentEvent(admin, m.plan_id, m.id, "admin", "reversal_failed", { error: message });
+        await logPaymentEvent(admin, m.plan_id, m.id, "admin", "reversal_failed", { error: message, reverse_cents: split.reverseCents }, actor);
         await recordError({ source: "server", message: `Payout reversal failed for milestone ${m.id}: ${message}` });
         return {
           error:
@@ -975,25 +1117,29 @@ export async function refundMilestone(milestoneId: string, reason: string): Prom
             "This usually means the vendor's Stripe balance is too low. Contact the vendor, or refund from Evntly's own balance in the Stripe dashboard.",
         };
       }
+      reversedCents = transfer.amount_reversed;
     }
-    await admin.from("payment_milestones").update({ payout_status: "reversed" }).eq("id", m.id);
-    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "payout_reversed", { transfer_id: m.transfer_id });
-    payoutStatus = "reversed";
+    const fullyBack = reversedCents >= (m.payout_cents ?? 0);
+    await admin
+      .from("payment_milestones")
+      .update({ reversed_cents: reversedCents, ...(fullyBack ? { payout_status: "reversed" } : {}) })
+      .eq("id", m.id);
+    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "payout_reversed", { transfer_id: m.transfer_id, reversed_cents: split.reverseCents }, actor);
   }
 
   let refund: Stripe.Refund;
   try {
     refund = await stripe.refunds.create(
-      { payment_intent: m.payment_intent_id, reason: "requested_by_customer", metadata: { milestone_id: m.id } },
+      { payment_intent: m.payment_intent_id, amount: refundCents, reason: "requested_by_customer", metadata: { milestone_id: m.id } },
       { idempotencyKey: `refund-${m.id}-${crypto.randomUUID()}` }
     );
   } catch (err) {
     const message = errorText(err);
-    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refund_failed", { error: message });
+    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refund_failed", { error: message, refund_cents: refundCents }, actor);
     await recordError({ source: "server", message: `Refund failed for milestone ${m.id}: ${message}` });
     return {
       error:
-        payoutStatus === "reversed"
+        reversedCents > (m.reversed_cents ?? 0)
           ? `The vendor's payout was taken back, but the refund to the customer failed: ${message} Press Refund again to retry; the payout won't be taken back twice.`
           : `The refund failed: ${message}`,
     };
@@ -1003,25 +1149,44 @@ export async function refundMilestone(milestoneId: string, reason: string): Prom
   // failed: bookkeeping problems are logged, and the charge.refunded webhook
   // reconciles the row if this write didn't land.
   try {
+    const after = alreadyRefunded + refundCents;
     const { data: changed } = await admin
       .from("payment_milestones")
-      .update({ funding_status: "refunded", refund_id: refund.id, work_status: "cancelled" })
+      .update(
+        split.full
+          ? { funding_status: "refunded", refunded_cents: after, refund_id: refund.id, work_status: "cancelled" }
+          : { funding_status: "partially_refunded", refunded_cents: after, refund_id: refund.id }
+      )
       .eq("id", m.id)
-      .in("funding_status", ["funded", "partially_refunded"])
+      .eq("refunded_cents", alreadyRefunded)
       .select("*")
       .maybeSingle();
-    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refunded", { reason: reason.slice(0, 500), refund_id: refund.id });
+    await logPaymentEvent(
+      admin,
+      m.plan_id,
+      m.id,
+      "admin",
+      split.full ? "refunded" : "partially_refunded",
+      {
+        reason: reason.slice(0, 500),
+        refund_id: refund.id,
+        refund_cents: refundCents,
+        vendor_share_cents: split.vendorCents,
+        commission_returned_cents: split.commissionCents,
+        reversed_cents: reversedCents - (m.reversed_cents ?? 0),
+      },
+      actor
+    );
     if (changed) {
       // The webhook didn't get there first, so the emails are ours to send.
-      const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
-      await notifyRefund(admin, plan!, changed, refund.amount, true);
+      await notifyRefund(admin, plan, changed, refundCents, split.full, reversedCents - (m.reversed_cents ?? 0));
     } else {
       await admin.from("payment_milestones").update({ refund_id: refund.id }).eq("id", m.id);
     }
   } catch (err) {
     await recordError({ source: "server", message: `Post-refund bookkeeping failed for ${m.id}: ${String(err)}` });
   }
-  return {};
+  return { refundedCents: refundCents };
 }
 
 // ── Notifications ───────────────────────────────────────────────────────

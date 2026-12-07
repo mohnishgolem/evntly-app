@@ -16,6 +16,55 @@ export function vendorPayoutCents(amountCents: number, commissionBps: number) {
 }
 
 /**
+ * How much of the vendor's payout a refund of `refundedCents` (running
+ * total) comes out of. Refunds split in proportion: the vendor gives back
+ * their share and Evntly gives back its commission on the refunded part.
+ * Worked on running totals so several partial refunds add up exactly to a
+ * full one.
+ */
+export function vendorRefundShare(amountCents: number, commissionBps: number, refundedCents: number) {
+  if (!Number.isInteger(refundedCents) || refundedCents < 0 || refundedCents > amountCents) throw new Error("Invalid refund");
+  const payout = vendorPayoutCents(amountCents, commissionBps);
+  return refundedCents >= amountCents ? payout : Math.round((payout * refundedCents) / amountCents);
+}
+
+/** What the vendor is owed for a payment once `refundedCents` of it has gone back to the customer. */
+export function vendorPayoutAfterRefunds(amountCents: number, commissionBps: number, refundedCents: number) {
+  return vendorPayoutCents(amountCents, commissionBps) - vendorRefundShare(amountCents, commissionBps, refundedCents);
+}
+
+/**
+ * Splits one refund between the vendor and Evntly, and works out how much of
+ * an already-sent payout to take back. `transferredCents` is what was
+ * actually sent (less than the full share if part was refunded before
+ * release); `reversedCents` is what has already been taken back.
+ */
+export function planRefund(input: {
+  amountCents: number;
+  commissionBps: number;
+  refundedCents: number;
+  refundCents: number;
+  transferredCents: number | null;
+  reversedCents: number;
+}) {
+  const { amountCents, commissionBps, refundedCents, refundCents, transferredCents, reversedCents } = input;
+  if (!Number.isInteger(refundCents) || refundCents <= 0) throw new Error("Invalid refund");
+  if (refundedCents + refundCents > amountCents) throw new Error("Refund is more than what's left");
+  const after = refundedCents + refundCents;
+  const vendorCents = vendorRefundShare(amountCents, commissionBps, after) - vendorRefundShare(amountCents, commissionBps, refundedCents);
+  let reverseCents = 0;
+  if (transferredCents != null) {
+    // What the vendor should have borne in total, less what they bore by
+    // being paid less at release, less what's already been taken back.
+    const fullPayout = vendorPayoutCents(amountCents, commissionBps);
+    const boreAtRelease = fullPayout - transferredCents;
+    const target = vendorRefundShare(amountCents, commissionBps, after) - boreAtRelease - reversedCents;
+    reverseCents = Math.min(Math.max(target, 0), transferredCents - reversedCents);
+  }
+  return { vendorCents, commissionCents: refundCents - vendorCents, reverseCents, full: after === amountCents };
+}
+
+/**
  * What the vendor receives across a plan's payments. Each payment is paid
  * out (and its commission rounded) on its own, so this can differ by a cent
  * or two from vendorPayoutCents of the plan's total.

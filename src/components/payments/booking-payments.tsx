@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { PlanEditor } from "@/components/payments/plan-editor";
+import { MilestoneAdminActions } from "@/components/payments/admin-payment-actions";
 import { PaySheet, type PaySummary } from "@/components/payments/pay-sheet";
 import {
   confirmMilestonePayment,
@@ -17,7 +18,7 @@ import {
   updateMilestoneWork,
 } from "@/lib/actions/payments";
 import { formatAud, vendorPayoutCents } from "@/lib/payments/money";
-import { eventLabel, fundingLabel, milestoneStage, type StageTone } from "@/lib/payments/status";
+import { adminCanRefund, eventLabel, fundingLabel, milestoneStage, type StageTone } from "@/lib/payments/status";
 import { vendorAvailability } from "@/lib/payments/payout-timing";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -35,6 +36,8 @@ export type PaymentMilestone = {
   payout_status: string;
   /** When the payout was released to the vendor's Stripe account. */
   paid_out_at?: string | null;
+  /** Refunded to the customer so far. */
+  refunded_cents?: number;
   /** A Checkout session exists that may have been paid but isn't recorded yet. */
   payment_in_flight?: boolean;
   vendor_note: string | null;
@@ -490,6 +493,21 @@ function MilestoneCard({
         <p role="alert" className="mt-2 text-sm text-destructive-text">
           {error}
         </p>
+      )}
+      {role === "admin" && (m.work_status === "disputed" || m.payout_status === "failed" || adminCanRefund(m)) && (
+        <div className="mt-3 border-t border-border pt-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            Admin
+            {(m.refunded_cents ?? 0) > 0 && ` · ${formatAud(m.refunded_cents!)} refunded so far`}
+          </p>
+          <MilestoneAdminActions
+            milestoneId={m.id}
+            disputed={m.work_status === "disputed"}
+            payoutFailed={m.payout_status === "failed"}
+            refundable={adminCanRefund(m)}
+            refundableCents={m.amount_cents - (m.refunded_cents ?? 0)}
+          />
+        </div>
       )}
     </li>
   );

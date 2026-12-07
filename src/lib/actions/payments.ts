@@ -10,8 +10,11 @@ import { checkRateLimit, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { SITE_URL } from "@/lib/config";
 import { getStripe } from "@/lib/payments/stripe";
 import {
+  auditPaymentAction,
   confirmCheckoutSession,
   createMilestoneCheckout,
+  reconcileWithStripe,
+  type PaymentMismatch,
   ensureConnectedAccount,
   getPaymentsStatus,
   logPaymentEvent,
@@ -359,10 +362,38 @@ async function requirePaymentsAdmin() {
   return session && admin && mfa === "ok" ? session : null;
 }
 
-export async function adminRetryPayout(milestoneId: string): Promise<PaymentActionState> {
-  if (!(await requirePaymentsAdmin())) return { error: "Not authorized." };
-  const res = await releaseMilestone(milestoneId);
+/** Audit row for an admin money action, with the milestone's money fields before and after. */
+async function auditMilestone(actorUserId: string, action: string, milestoneId: string, before: Record<string, unknown> | null, extra: Record<string, unknown> = {}) {
+  const admin = createAdminClient();
+  if (!admin) return;
+  const { data: after } = await admin.from("payment_milestones").select(MONEY_FIELDS).eq("id", milestoneId).maybeSingle();
+  await auditPaymentAction(admin, actorUserId, action, { table: "payment_milestones", id: milestoneId }, before, { ...(after ?? {}), ...extra });
+}
+const MONEY_FIELDS = "funding_status, payout_status, work_status, refunded_cents, reversed_cents, payout_cents, transfer_id, refund_id";
+async function moneyFields(milestoneId: string) {
+  const admin = createAdminClient();
+  const { data } = admin ? await admin.from("payment_milestones").select(MONEY_FIELDS).eq("id", milestoneId).maybeSingle() : { data: null };
+  return data as Record<string, unknown> | null;
+}
+
+function revalidateAdminPayment(bookingId?: string) {
   revalidatePath("/admin/payments");
+  if (bookingId) revalidatePath(`/bookings/${bookingId}`);
+}
+
+async function bookingIdFor(milestoneId: string) {
+  const ctx = await milestoneContext(milestoneId);
+  return ctx?.plan.booking_id;
+}
+
+export async function adminRetryPayout(milestoneId: string): Promise<PaymentActionState> {
+  const session = await requirePaymentsAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!z.string().uuid().safeParse(milestoneId).success) return { error: "Payment not found." };
+  const before = await moneyFields(milestoneId);
+  const res = await releaseMilestone(milestoneId);
+  await auditMilestone(session.user.id, "retry_payout", milestoneId, before, { released: res.released, error: res.error ?? null });
+  revalidateAdminPayment(await bookingIdFor(milestoneId));
   return res.released ? { success: true } : { error: res.error ?? "Not releasable right now (check funding, approval and the vendor's Stripe account)." };
 }
 
@@ -394,11 +425,24 @@ export async function adminRemoveSavedCards(requestId: string): Promise<PaymentA
   return { success: true };
 }
 
-export async function adminRefundMilestone(milestoneId: string, reason: string): Promise<PaymentActionState> {
-  if (!(await requirePaymentsAdmin())) return { error: "Not authorized." };
+/** Refunds all of what's left of a payment, or `amountCents` of it. */
+export async function adminRefundMilestone(milestoneId: string, reason: string, amountCents?: number): Promise<PaymentActionState> {
+  const session = await requirePaymentsAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!z.string().uuid().safeParse(milestoneId).success) return { error: "Payment not found." };
   if (reason.trim().length < 5) return { error: "Add a reason for the audit log." };
-  const res = await refundMilestone(milestoneId, reason);
-  revalidatePath("/admin/payments");
+  if (amountCents !== undefined && !z.number().int().positive().max(10_000_000).safeParse(amountCents).success) {
+    return { error: "Enter the amount to refund." };
+  }
+  const before = await moneyFields(milestoneId);
+  const res = await refundMilestone(milestoneId, reason, { amountCents, actorUserId: session.user.id });
+  await auditMilestone(session.user.id, amountCents === undefined ? "refund" : "partial_refund", milestoneId, before, {
+    reason: reason.slice(0, 500),
+    requested_cents: amountCents ?? null,
+    refunded_cents_now: res.refundedCents ?? 0,
+    error: res.error ?? null,
+  });
+  revalidateAdminPayment(await bookingIdFor(milestoneId));
   return res.error ? { error: res.error } : { success: true };
 }
 
@@ -409,22 +453,33 @@ export async function adminReleaseDisputed(milestoneId: string, reason: string):
   if (reason.trim().length < 5) return { error: "Add a reason for the audit log." };
   const ctx = await milestoneContext(milestoneId);
   if (!ctx || ctx.m.work_status !== "disputed") return { error: "This milestone isn't disputed." };
+  const before = await moneyFields(milestoneId);
   await ctx.admin
     .from("payment_milestones")
     .update({ work_status: "approved", approved_at: new Date().toISOString() })
     .eq("id", milestoneId);
-  await logPaymentEvent(ctx.admin, ctx.plan.id, milestoneId, "admin", "dispute_resolved_release", {
-    reason: reason.slice(0, 500),
-    admin_user_id: session.user.id,
-  });
+  await logPaymentEvent(
+    ctx.admin,
+    ctx.plan.id,
+    milestoneId,
+    "admin",
+    "dispute_resolved_release",
+    { reason: reason.slice(0, 500), admin_user_id: session.user.id },
+    session.user.id
+  );
   const res = await releaseMilestone(milestoneId);
-  revalidatePath("/admin/payments");
+  await auditMilestone(session.user.id, "resolve_dispute_release", milestoneId, { ...before, work_status: ctx.m.work_status }, {
+    reason: reason.slice(0, 500),
+    released: res.released,
+  });
+  revalidateAdminPayment(ctx.plan.booking_id);
   return res.released ? { success: true } : { error: res.error ?? "Approved, but not releasable yet (unfunded or vendor not set up)." };
 }
 
 /** Turns online payments on/off. On also switches the payment-talk filter to blocking. */
 export async function adminSetPaymentsEnabled(enabled: boolean): Promise<PaymentActionState> {
-  if (!(await requirePaymentsAdmin())) return { error: "Not authorized." };
+  const session = await requirePaymentsAdmin();
+  if (!session) return { error: "Not authorized." };
   const admin = createAdminClient();
   if (!admin) return { error: "Server key missing." };
   if (enabled) {
@@ -437,6 +492,26 @@ export async function adminSetPaymentsEnabled(enabled: boolean): Promise<Payment
     { key: "payments_enabled", value: enabled ? "true" : "false" },
     { key: "payment_guard_mode", value: enabled ? "block" : "log" },
   ]);
+  await auditPaymentAction(
+    admin,
+    session.user.id,
+    enabled ? "switch_on" : "switch_off",
+    { table: "app_settings", id: "payments_enabled" },
+    null,
+    { payments_enabled: enabled, payment_guard_mode: enabled ? "block" : "log" }
+  );
   revalidatePath("/admin/payments");
   return { success: true };
+}
+
+/** Read-only comparison of recent payments with Stripe, for the admin payments page. */
+export async function adminReconcileWithStripe(): Promise<{ error?: string; checked?: number; mismatches?: PaymentMismatch[] }> {
+  const session = await requirePaymentsAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!(await checkRateLimit("paymentUser", session.user.id))) return { error: RATE_LIMIT_ERROR };
+  try {
+    return await reconcileWithStripe();
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't reach Stripe." };
+  }
 }

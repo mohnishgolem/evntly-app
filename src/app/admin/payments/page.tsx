@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
-import { MilestoneAdminActions, PaymentsSwitch } from "@/components/payments/admin-payment-actions";
+import { MilestoneAdminActions, PaymentsSwitch, ReconcilePanel } from "@/components/payments/admin-payment-actions";
 import { getPaymentsStatus, getWebhookHealth, type WebhookHealth } from "@/lib/payments/server";
 import { commissionCents, formatAud } from "@/lib/payments/money";
 import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
@@ -19,22 +19,50 @@ export default async function AdminPaymentsPage() {
 
   // Admin reads go through RLS (is_admin() with aal2), not the service role.
   const supabase = await createClient();
-  const [status, health, { data: plans }, { data: milestones }] = await Promise.all([
+  const [status, health, { data: plans }, { data: milestones }, { data: problemEvents }, { data: audit }] = await Promise.all([
     getPaymentsStatus(),
     getWebhookHealth().catch(() => null),
     supabase.from("payment_plans").select("id, booking_id, status, commission_bps"),
     supabase
       .from("payment_milestones")
-      .select("id, plan_id, kind, name, amount_cents, work_status, funding_status, payout_status, last_error, updated_at")
+      .select("id, plan_id, kind, name, amount_cents, refunded_cents, work_status, funding_status, payout_status, last_error, updated_at")
       .order("updated_at", { ascending: false })
       .limit(200),
+    // Refund attempts that failed, and whether a refund landed afterwards.
+    supabase
+      .from("payment_events")
+      .select("milestone_id, event, created_at, detail")
+      .in("event", ["refund_failed", "reversal_failed", "refunded", "partially_refunded"])
+      .order("created_at", { ascending: false })
+      .limit(200),
+    supabase
+      .from("admin_audit_log")
+      .select("id, created_at, actor_user_id, action, target_table, target_id, new_value")
+      .like("action", "payments.%")
+      .order("created_at", { ascending: false })
+      .limit(30),
   ]);
+  const actorIds = [...new Set((audit ?? []).map((a) => a.actor_user_id).filter((id): id is string => !!id))];
+  const { data: actors } = actorIds.length ? await supabase.from("users").select("id, email").in("id", actorIds) : { data: [] };
+  const actorEmail = new Map((actors ?? []).map((u) => [u.id, u.email]));
   const planById = new Map((plans ?? []).map((p) => [p.id, p]));
   const all = milestones ?? [];
 
-  const attention = all.filter(
-    (m) => m.work_status === "disputed" || m.payout_status === "failed" || m.funding_status === "failed"
-  );
+  // A refund is unresolved when its latest attempt failed (newest event first),
+  // or the vendor's payout was taken back but the customer isn't refunded yet.
+  const latestRefundEvent = new Map<string, string>();
+  for (const e of problemEvents ?? []) if (e.milestone_id && !latestRefundEvent.has(e.milestone_id)) latestRefundEvent.set(e.milestone_id, e.event);
+  const unresolvedRefund = (m: (typeof all)[number]) =>
+    ["refund_failed", "reversal_failed"].includes(latestRefundEvent.get(m.id) ?? "") ||
+    (m.payout_status === "reversed" && m.funding_status === "funded");
+
+  const groups = [
+    { key: "disputes", title: "Disputes", items: all.filter((m) => m.work_status === "disputed") },
+    { key: "refunds", title: "Unresolved refunds", items: all.filter(unresolvedRefund) },
+    { key: "transfers", title: "Failed payouts to vendors", items: all.filter((m) => m.payout_status === "failed") },
+    { key: "payments", title: "Failed customer payments", items: all.filter((m) => m.funding_status === "failed") },
+  ];
+  const attention = [...new Map(groups.flatMap((g) => g.items).map((m) => [m.id, m])).values()];
   const held = all.filter((m) => m.funding_status === "funded" && m.payout_status !== "paid");
   const heldCents = held.reduce((s, m) => s + m.amount_cents, 0);
   const commission = all
@@ -77,32 +105,64 @@ export default async function AdminPaymentsPage() {
         </div>
       </div>
 
-      <section className="mb-8">
-        <h2 className="mb-3 text-lg font-semibold">Needs attention</h2>
+      <section className="mb-8" aria-labelledby="attention-heading">
+        <h2 id="attention-heading" className="mb-3 text-lg font-semibold">
+          Needs attention
+        </h2>
         {attention.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No disputes or failed payments.</p>
+          <p className="text-sm text-muted-foreground">No disputes, unresolved refunds or failed payments.</p>
         ) : (
-          <ul className="space-y-3">
-            {attention.map((m) => (
-              <li key={m.id} className="rounded-2xl border border-border p-4 text-sm">
-                <div className="flex justify-between gap-3">
-                  <Link href={`/bookings/${planById.get(m.plan_id)?.booking_id}`} className="font-medium underline-offset-2 hover:underline">
-                    {m.name}
-                  </Link>
-                  <span className="tabular-nums">{formatAud(m.amount_cents)}</span>
+          <div className="space-y-5">
+            {groups
+              .filter((g) => g.items.length > 0)
+              .map((g) => (
+                <div key={g.key}>
+                  <h3 className="mb-2 text-sm font-semibold">
+                    {g.title} <span className="font-normal text-muted-foreground">({g.items.length})</span>
+                  </h3>
+                  <ul className="space-y-3">
+                    {g.items.map((m) => (
+                      <li key={m.id} className="rounded-2xl border border-border p-4 text-sm">
+                        <div className="flex justify-between gap-3">
+                          <Link
+                            href={`/bookings/${planById.get(m.plan_id)?.booking_id}`}
+                            className="font-medium underline-offset-2 hover:underline"
+                          >
+                            {m.name}
+                          </Link>
+                          <span className="tabular-nums">{formatAud(m.amount_cents)}</span>
+                        </div>
+                        <p className="text-muted-foreground">
+                          {milestoneStage(m, "admin").label}
+                          {m.refunded_cents > 0 && ` · ${formatAud(m.refunded_cents)} refunded`}
+                          {g.key === "refunds" && latestRefundEvent.get(m.id) === "reversal_failed" && " · taking back the payout failed"}
+                          {g.key === "refunds" && latestRefundEvent.get(m.id) === "refund_failed" && " · the refund to the customer failed"}
+                        </p>
+                        {m.last_error && <p className="mt-1 text-xs text-destructive">{m.last_error}</p>}
+                        <MilestoneAdminActions
+                          milestoneId={m.id}
+                          disputed={m.work_status === "disputed"}
+                          payoutFailed={m.payout_status === "failed"}
+                          refundable={adminCanRefund(m)}
+                          refundableCents={m.amount_cents - m.refunded_cents}
+                        />
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <p className="text-muted-foreground">{milestoneStage(m, "admin").label}</p>
-                {m.last_error && <p className="mt-1 text-xs text-destructive">{m.last_error}</p>}
-                <MilestoneAdminActions
-                  milestoneId={m.id}
-                  disputed={m.work_status === "disputed"}
-                  payoutFailed={m.payout_status === "failed"}
-                  refundable={adminCanRefund(m)}
-                />
-              </li>
-            ))}
-          </ul>
+              ))}
+          </div>
         )}
+      </section>
+
+      <section className="mb-8" aria-labelledby="reconcile-heading">
+        <h2 id="reconcile-heading" className="mb-1 text-lg font-semibold">
+          Stripe reconciliation
+        </h2>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Checks that what Evntly recorded (paid, refunded, disputed, paid out, taken back) matches Stripe.
+        </p>
+        <ReconcilePanel />
       </section>
 
       <section>
@@ -135,7 +195,13 @@ export default async function AdminPaymentsPage() {
                     <td className="px-4 py-2">
                       {/* Disputes and failed payouts are handled under Needs attention. */}
                       {adminCanRefund(m) && m.work_status !== "disputed" && m.payout_status !== "failed" && (
-                        <MilestoneAdminActions milestoneId={m.id} disputed={false} payoutFailed={false} refundable />
+                        <MilestoneAdminActions
+                          milestoneId={m.id}
+                          disputed={false}
+                          payoutFailed={false}
+                          refundable
+                          refundableCents={m.amount_cents - m.refunded_cents}
+                        />
                       )}
                     </td>
                   </tr>
@@ -145,9 +211,45 @@ export default async function AdminPaymentsPage() {
           </div>
         )}
       </section>
+
+      <section className="mt-8" aria-labelledby="audit-heading">
+        <h2 id="audit-heading" className="mb-3 text-lg font-semibold">
+          Admin actions
+        </h2>
+        {(audit ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">No admin payment actions yet.</p>
+        ) : (
+          <ol className="divide-y divide-border rounded-2xl border border-border text-sm">
+            {(audit ?? []).map((a) => {
+              const v = (a.new_value ?? {}) as Record<string, unknown>;
+              return (
+                <li key={a.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-4 py-2">
+                  <span>
+                    <span className="font-medium">{AUDIT_LABEL[a.action] ?? a.action.replace("payments.", "")}</span>
+                    {typeof v.reason === "string" && <span className="text-muted-foreground"> · {v.reason}</span>}
+                    {typeof v.error === "string" && <span className="text-destructive"> · failed: {v.error.slice(0, 120)}</span>}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {actorEmail.get(a.actor_user_id ?? "") ?? "unknown admin"} · {when(a.created_at)}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
     </div>
   );
 }
+
+const AUDIT_LABEL: Record<string, string> = {
+  "payments.refund": "Refunded in full",
+  "payments.partial_refund": "Partial refund",
+  "payments.retry_payout": "Retried a payout",
+  "payments.resolve_dispute_release": "Resolved a dispute: released",
+  "payments.switch_on": "Switched online payments on",
+  "payments.switch_off": "Switched online payments off",
+};
 
 const HEALTH_STYLE: Record<WebhookHealth["status"], { label: string; className: string }> = {
   healthy: { label: "Healthy", className: "bg-success/15 text-success-text" },

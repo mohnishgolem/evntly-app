@@ -4,7 +4,10 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatAud, parseDollarsToCents } from "@/lib/payments/money";
+import type { PaymentMismatch } from "@/lib/payments/server";
 import {
+  adminReconcileWithStripe,
   adminRefundMilestone,
   adminReleaseDisputed,
   adminRetryPayout,
@@ -68,15 +71,22 @@ export function MilestoneAdminActions({
   disputed,
   payoutFailed,
   refundable,
+  refundableCents,
 }: {
   milestoneId: string;
   disputed: boolean;
   payoutFailed: boolean;
   refundable: boolean;
+  /** What's left to refund; the refund form defaults to all of it. */
+  refundableCents?: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState("");
+  const [amount, setAmount] = useState("");
+  const amountCents = amount.trim() ? parseDollarsToCents(amount) : undefined;
+  const amountOk =
+    amountCents === undefined || (amountCents !== null && (refundableCents === undefined || amountCents <= refundableCents));
   const [mode, setMode] = useState<null | "refund" | "release">(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -94,6 +104,19 @@ export function MilestoneAdminActions({
     <div className="mt-2 space-y-2">
       {mode ? (
         <div className="flex flex-wrap items-center gap-2">
+          {mode === "refund" && (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              Amount ($)
+              <Input
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder={refundableCents !== undefined ? `All ${formatAud(refundableCents)}` : "All"}
+                aria-invalid={!amountOk}
+                className="w-32"
+              />
+            </label>
+          )}
           <Input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -103,12 +126,22 @@ export function MilestoneAdminActions({
           <Button
             size="sm"
             variant={mode === "refund" ? "destructive" : "default"}
-            disabled={pending || reason.trim().length < 5}
+            disabled={pending || reason.trim().length < 5 || (mode === "refund" && !amountOk)}
             onClick={() =>
-              run(() => (mode === "refund" ? adminRefundMilestone(milestoneId, reason) : adminReleaseDisputed(milestoneId, reason)))
+              run(() =>
+                mode === "refund"
+                  ? adminRefundMilestone(milestoneId, reason, amountCents ?? undefined)
+                  : adminReleaseDisputed(milestoneId, reason)
+              )
             }
           >
-            {mode === "refund" ? "Refund customer" : "Release to vendor"}
+            {mode === "refund"
+              ? amountCents
+                ? `Refund ${formatAud(amountCents)}`
+                : refundableCents !== undefined
+                  ? `Refund ${formatAud(refundableCents)}`
+                  : "Refund customer"
+              : "Release to vendor"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
             Cancel
@@ -133,7 +166,95 @@ export function MilestoneAdminActions({
           )}
         </div>
       )}
-      {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      {mode === "refund" && !amountOk && (
+        <p className="text-xs text-destructive">
+          Enter an amount up to {refundableCents !== undefined ? formatAud(refundableCents) : "what's left"}.
+        </p>
+      )}
+      {mode === "refund" && (
+        <p className="text-xs text-muted-foreground">
+          If the vendor has been paid, their share of the refund is taken back from their Stripe balance first; Evntly gives back
+          its commission on the refunded part.
+        </p>
+      )}
+      {msg && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {msg}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Runs the read-only Stripe comparison on demand and lists what doesn't match. */
+export function ReconcilePanel() {
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<{ checked: number; mismatches: PaymentMismatch[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function run() {
+    setError(null);
+    startTransition(async () => {
+      const res = await adminReconcileWithStripe();
+      if (res.error) setError(res.error);
+      else setResult({ checked: res.checked ?? 0, mismatches: res.mismatches ?? [] });
+    });
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" variant="outline" disabled={pending} onClick={run}>
+          {pending ? "Checking with Stripe…" : "Check against Stripe"}
+        </Button>
+        <span className="text-xs text-muted-foreground">Read-only. Compares the last 100 paid payments with Stripe.</span>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {result && (
+        <div role="status">
+          {result.mismatches.length === 0 ? (
+            <p className="text-sm text-success-text">All {result.checked} payments match Stripe.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border">
+              <p className="px-4 py-2 text-sm font-medium">
+                {result.mismatches.length} mismatch{result.mismatches.length === 1 ? "" : "es"} in {result.checked} payments
+              </p>
+              <table className="w-full text-sm">
+                <thead className="bg-secondary text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">Payment</th>
+                    <th className="px-4 py-2 font-medium">Issue</th>
+                    <th className="px-4 py-2 font-medium">Evntly</th>
+                    <th className="px-4 py-2 font-medium">Stripe</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {result.mismatches.map((x, i) => (
+                    <tr key={`${x.milestoneId}-${i}`}>
+                      <td className="px-4 py-2">
+                        {x.bookingId ? (
+                          <a href={`/bookings/${x.bookingId}`} className="hover:underline">
+                            {x.name}
+                          </a>
+                        ) : (
+                          x.name
+                        )}
+                      </td>
+                      <td className="px-4 py-2">{x.issue}</td>
+                      <td className="px-4 py-2 tabular-nums text-muted-foreground">{x.evntly}</td>
+                      <td className="px-4 py-2 tabular-nums text-muted-foreground">{x.stripe}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
