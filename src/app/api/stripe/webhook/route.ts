@@ -49,6 +49,10 @@ async function logRejection(request: NextRequest, reason: Rejection, bodyBytes: 
   console.warn(JSON.stringify({ event: "stripe_webhook_rejected", ...record }));
   const admin = createAdminClient();
   await admin?.from("stripe_webhook_rejections").insert(record);
+  // Stripe always signs its calls, so a missing signature is someone else
+  // probing the URL: keep the audit row above, but don't alert. A wrong
+  // signature (or missing config) can mean a broken secret, so that alerts.
+  if (reason === "missing_signature") return;
   // recordError groups by message, so this alerts once per reason per day.
   await recordError({ source: "server", message: `Stripe webhook rejected: ${reason}`, route: "/api/stripe/webhook" });
 }
