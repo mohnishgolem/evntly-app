@@ -15,7 +15,7 @@ import {
   reviewMilestone,
   updateMilestoneWork,
 } from "@/lib/actions/payments";
-import { formatAud } from "@/lib/payments/money";
+import { formatAud, vendorPayoutCents } from "@/lib/payments/money";
 import { eventLabel, fundingLabel, milestoneStage, type StageTone } from "@/lib/payments/status";
 import { createClient } from "@/lib/supabase/client";
 
@@ -269,7 +269,7 @@ function MilestoneCard({
   const canWork = role === "vendor" && planLive && m.kind !== "deposit" && ["pending", "in_progress", "rejected"].includes(m.work_status);
   const canReview = role === "customer" && m.work_status === "submitted";
   const canDispute = role !== "admin" && planLive && !closed && m.payout_status !== "processing" && m.funding_status === "funded";
-  const vendorGets = m.amount_cents - Math.round((m.amount_cents * commissionBps) / 10_000);
+  const vendorGets = vendorPayoutCents(m.amount_cents, commissionBps);
 
   function run(fn: () => Promise<{ error?: string } | null>) {
     setError(null);

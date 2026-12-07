@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase } from "./fake-supabase";
-import { commissionCents, formatAud, formatAudDollars, parseDollarsToCents, suggestSplit, vendorPayoutCents } from "@/lib/payments/money";
+import { commissionCents, formatAud, formatAudDollars, parseDollarsToCents, planPayoutCents, suggestSplit, vendorPayoutCents } from "@/lib/payments/money";
 import { milestoneStage } from "@/lib/payments/status";
 
 // ── Real Stripe client, fake network ────────────────────────────────────
@@ -86,6 +86,16 @@ describe("money", () => {
     expect(vendorPayoutCents(100000, 700)).toBe(93000);
     expect(commissionCents(33333, 700)).toBe(2333);
     expect(vendorPayoutCents(33333, 700) + commissionCents(33333, 700)).toBe(33333);
+  });
+  it("totals a plan's payout per payment, as the transfers are made", () => {
+    // $375 + 2 × $562.50 at 7%: each payment rounds on its own, so the
+    // vendor gets $1,394.99 in total, not 93% of $1,500.
+    expect(planPayoutCents([37500, 56250, 56250], 700)).toBe(139499);
+    expect(planPayoutCents([37500, 56250, 56250], 700)).toBe(
+      vendorPayoutCents(37500, 700) + 2 * vendorPayoutCents(56250, 700)
+    );
+    expect(planPayoutCents([150000], 700)).toBe(vendorPayoutCents(150000, 700));
+    expect(planPayoutCents([], 700)).toBe(0);
   });
   it("rejects nonsense", () => {
     expect(() => commissionCents(-1, 700)).toThrow();

@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { proposePaymentPlan } from "@/lib/actions/payments";
-import { formatAud, parseDollarsToCents, suggestSplit } from "@/lib/payments/money";
+import { formatAud, parseDollarsToCents, planPayoutCents, suggestSplit, vendorPayoutCents } from "@/lib/payments/money";
 
 type PlanType = "deposit_milestones" | "full" | "milestones";
 type Row = { key: number; name: string; amount: string; dueDate: string; deliverables: string };
@@ -70,7 +70,10 @@ export function PlanEditor({
   const depositPct = totalCents ? Math.round((depositCents / totalCents) * 100) : 0;
   const depositOk = type !== "deposit_milestones" || (depositCents * 100 >= totalCents * 10 && depositCents * 100 <= totalCents * 50);
   const valid = remaining === 0 && depositOk && rows.every((r, i) => r.name.trim() && rowCents[i] > 0);
-  const fee = Math.round((totalCents * commissionBps) / 10_000);
+  // Once the split adds up, show exactly what the transfers will pay: each
+  // payment's commission rounds on its own. Until then, estimate from the total.
+  const vendorReceives =
+    remaining === 0 ? planPayoutCents([depositCents, ...rowCents].filter((c) => c > 0), commissionBps) : vendorPayoutCents(totalCents, commissionBps);
 
   function update(key: number, patch: Partial<Row>) {
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -206,7 +209,7 @@ export function PlanEditor({
         </div>
         <div className="mt-2 flex justify-between border-t border-border pt-2 text-muted-foreground">
           <span>You receive (after Evntly&apos;s {commissionBps / 100}%)</span>
-          <span className="tabular-nums">{formatAud(totalCents - fee)}</span>
+          <span className="tabular-nums">{formatAud(vendorReceives)}</span>
         </div>
       </div>
 
