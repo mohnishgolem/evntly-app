@@ -6,7 +6,7 @@ import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required"
 import { MilestoneAdminActions, PaymentsSwitch } from "@/components/payments/admin-payment-actions";
 import { getPaymentsStatus } from "@/lib/payments/server";
 import { commissionCents, formatAud } from "@/lib/payments/money";
-import { milestoneStage } from "@/lib/payments/status";
+import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
 
 export const metadata: Metadata = {
   title: "Payments",
@@ -94,7 +94,7 @@ export default async function AdminPaymentsPage() {
                   milestoneId={m.id}
                   disputed={m.work_status === "disputed"}
                   payoutFailed={m.payout_status === "failed"}
-                  refundable={m.funding_status === "funded" && m.payout_status !== "processing"}
+                  refundable={adminCanRefund(m)}
                 />
               </li>
             ))}
@@ -114,6 +114,9 @@ export default async function AdminPaymentsPage() {
                   <th className="px-4 py-2 font-medium">Milestone</th>
                   <th className="px-4 py-2 font-medium">Stage</th>
                   <th className="px-4 py-2 text-right font-medium">Amount</th>
+                  <th className="px-4 py-2 font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -126,6 +129,12 @@ export default async function AdminPaymentsPage() {
                     </td>
                     <td className="px-4 py-2 text-muted-foreground">{milestoneStage(m, "admin").label}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{formatAud(m.amount_cents)}</td>
+                    <td className="px-4 py-2">
+                      {/* Disputes and failed payouts are handled under Needs attention. */}
+                      {adminCanRefund(m) && m.work_status !== "disputed" && m.payout_status !== "failed" && (
+                        <MilestoneAdminActions milestoneId={m.id} disputed={false} payoutFailed={false} refundable />
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
