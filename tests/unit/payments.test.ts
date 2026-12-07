@@ -452,11 +452,26 @@ describe("Stripe webhook", () => {
     expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: "Stripe webhook rejected: bad_signature" }));
   });
 
-  it("logs a missing signature separately from a wrong one", async () => {
+  it("logs a missing signature separately from a wrong one, without an error alert", async () => {
+    // Stripe always signs, so an unsigned call is someone else probing the URL:
+    // keep the audit row, but don't alert or show it as a production error.
     db({});
     const req = new Request("https://evntly.test/api/stripe/webhook", { method: "POST", body: "{}" }) as unknown as Parameters<typeof POST>[0];
     expect((await POST(req)).status).toBe(400);
     expect(current.writes[0].payload).toEqual(expect.objectContaining({ reason: "missing_signature", signature_present: false }));
+    expect(recordError).not.toHaveBeenCalled();
+  });
+
+  it("still alerts on a missing signature when the caller claims to be Stripe", async () => {
+    // A real delivery with its header stripped (proxy/middleware) must not go quiet.
+    db({});
+    const req = new Request("https://evntly.test/api/stripe/webhook", {
+      method: "POST",
+      headers: { "user-agent": "Stripe/1.0 (+https://stripe.com/docs/webhooks)" },
+      body: "{}",
+    }) as unknown as Parameters<typeof POST>[0];
+    expect((await POST(req)).status).toBe(400);
+    expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: "Stripe webhook rejected: missing_signature" }));
   });
 
   it("refuses a session whose amount doesn't match the milestone, and alerts instead of retrying", async () => {
