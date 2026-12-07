@@ -3,14 +3,16 @@
 Branch `fix/payments-qa` (from `a700fc4`, the commit now live in production).
 Three commits, no migration, no production change, no live charge.
 
-## Verdict
+## Verdict (updated 8 Dec, after release)
 
-- **GO, on one condition:** merge `fix/payments-qa`. Production is running
-  `a700fc4`, which has the concurrent-refund bug described below. That bug is
-  fixed on this branch.
-- **Conditions before calling it 9/10:**
-  1. You fix the live Connect webhook (section 6).
-  2. One real email check (section 7).
+- **GO.** `fix/payments-qa` merged as #139 (`4f73e67`) and is live in
+  production. CI passed, and there were no runtime errors after the deploy.
+- **Live Connect webhook: fixed** (section 9). Stripe delivered a real
+  `account.updated` with 200, and production processed it.
+- **Real email check: done** (section 9). Every email from the live $1 test
+  shows Delivered in Resend. Two Phase 2 emails have not been sent for real
+  yet.
+- **Still open:** the physical phone test (section 7C).
 - **Auto-release: NO-GO.** It stays fully off. It is verified disabled in
   section 4.
 
@@ -19,9 +21,9 @@ Three commits, no migration, no production change, no live charge.
 | Area | Before QA | Now | Why not higher |
 | --- | --- | --- | --- |
 | Reliability | 7 | **9** | An email is not re-sent if the server crashes between recording and sending (low; the payment itself is safe) |
-| Security | 8 | **8.5** | Low findings left open (section 5); the live Connect webhook is not delivering |
-| Customer experience | 8 | **9** | Email delivery has not been seen in a real inbox; no physical phone test |
-| Vendor experience | 7 | **8** | `account.updated` is not arriving live, so payout-setup status can lag; email unverified |
+| Security | 8 | **9** | Low findings left open (section 5) |
+| Customer experience | 8 | **9** | The new receipt email has not been sent for real yet; no physical phone test |
+| Vendor experience | 7 | **8.5** | The vendor refund notice has not been sent for real yet |
 | Admin controls | 8 | **9** | On a phone, the Refund buttons sit in a sideways-scrolling table; the list loads 200 rows |
 
 ## 1. Bugs found and fixed (verified)
@@ -97,8 +99,8 @@ Screenshots are in `docs/payments/qa-2026-12-08/`.
   - "$X released for …".
   - "Refund issued".
   - Vendor: "Payout reversed" / "Payment refunded", with the share text.
-- **Not verified in a real inbox.** Local runs skip `.test` addresses. See
-  section 7.
+- **Real delivery:** local runs skip `.test` addresses. Live delivery was
+  checked afterwards in Resend; see section 9.
 
 ## 3. Crash between recording and email or transfer
 
@@ -168,7 +170,13 @@ An independent review agent covered phases 1–4. It could not read
 
 ### A. Fix the live Connect webhook (Stripe Dashboard, live mode)
 
-Live `account.updated` has never arrived; the last one was 29 Oct, in sandbox.
+**Done 8 Dec; see section 9.** These steps are kept for reference.
+
+> Stripe's "Send test event" did not reach the Connect endpoint. To test it,
+> resend a real `account.updated` from the endpoint's **Event deliveries**.
+
+Before the fix, no live `account.updated` had arrived; the last one was 29 Oct,
+in sandbox.
 
 1. Go to dashboard.stripe.com, make sure **Test mode is OFF**, then
    **Developers → Webhooks** (Workbench → Webhooks).
@@ -205,6 +213,8 @@ Live `account.updated` has never arrived; the last one was 29 Oct, in sandbox.
 
 ### B. Real email check (no charge)
 
+**Done 8 Dec; see section 9.**
+
 1. Resend dashboard → Emails.
 2. Open the live $1 test from 7 Dec 12:04–12:24 UTC and check that these
    show **Delivered**:
@@ -239,7 +249,53 @@ On your iPhone (Safari) **and** an Android phone if you have one:
 ## 8. Rollback
 
 - No migration is involved.
-- **To undo this branch:** redeploy `dpl_5jvEMDXY9g6B5Y4tyB7eyA7bcsf9` from
-  Vercel → Deployments.
+- **To undo #139:** redeploy `dpl_5jvEMDXY9g6B5Y4tyB7eyA7bcsf9` (`a700fc4`)
+  from Vercel → Deployments. That build has the concurrent-refund bug, and
+  it would also bring back the old Connect secret, so re-add the new one.
 - **To stop all payments:** turn payments off under Admin → Payments, or set
   `payments_enabled=false` and `payment_guard_mode=log`.
+
+## 9. After release (8 Dec)
+
+### Release
+
+| Step | Evidence |
+| --- | --- |
+| PR #139 merged | All CI checks passed (test-and-build, dependency-audit, sast, secret-scan, Vercel); merge commit `4f73e67` |
+| Production deploy | `dpl_J31hbfnRKcJTqyyLYnYWKV1z6L5a`, READY; no runtime errors after it |
+| Reconcile cron on the new code | 14:10 UTC run: `payments_reconcile`, `webhook_missing: 0`, no error |
+
+### Live Connect webhook
+
+| Step | Evidence |
+| --- | --- |
+| Cause | The Connect endpoint's signing secret (`we_1UjyoUD0dJAa5hOpzeF2cwkW`, "evntly-live-connect") didn't match `STRIPE_CONNECT_WEBHOOK_SECRET` in Vercel. Stripe showed 24 of 25 deliveries failing with 400, and production logged 11 `bad_signature` rejections in 24 hours |
+| Fix | Sai replaced `STRIPE_CONNECT_WEBHOOK_SECRET` (Production) himself. Production was redeployed with the same `4f73e67` code: `dpl_kFckg7cbpZzDAawK5USwygorSEct` |
+| Proof | A real `account.updated` (`evt_1Uk0JbRhLCQRddIn1Cflz2Gr`, vendor test account `acct_1Uk0EfRhLCQRddIn`) was resent from Stripe at 9:57:37 am AEDT. Stripe got **200** `{"received": true}`. Production stored and processed it in about 160 ms with no error, and logged no new rejections |
+| Platform endpoint | `we_1UjynVD0dJAa5hOpLrNMu3sO` ("evntly-live-platform") is healthy. Its only failures were two 400s on 7 Dec at 10:51 pm AEDT, before the platform secret was fixed. Stripe retried both, and both succeeded |
+
+### Real email delivery (Resend, live)
+
+Every email from the live $1 test on 7 Dec shows **Delivered**:
+
+| Email | To | Status |
+| --- | --- | --- |
+| Your vendor proposed a payment plan | customer | Delivered |
+| Payment plan agreed | vendor | Delivered |
+| Payment received: Full payment | vendor | Delivered |
+| Ready for review: Full payment | customer | Delivered |
+| $0.93 released for "Full payment" | vendor | Delivered |
+| Refund issued: Full payment | customer | Delivered |
+
+Admin alert emails were delivered too:
+
+- "Stripe webhook rejected: bad_signature": the Connect secret issue above.
+- "missing_signature": unsigned QA probes.
+
+**Not yet sent for real:**
+
+- the customer receipt, "Payment confirmed";
+- the vendor's "Payment refunded" / "Payout reversed" notice.
+
+Both were added in Phase 2, after the $1 test ran. Their content is covered
+by unit tests. Check them in Resend after the next real payment and refund.
