@@ -39,9 +39,16 @@ vi.mock("@/lib/error-report", () => ({ recordError: (r: unknown) => recordError(
 
 const { setStripeForTesting } = await import("@/lib/payments/stripe");
 setStripeForTesting(stripe);
-const { releaseMilestone, createMilestoneCheckout, refundMilestone, removeStripeCustomerData, ensureConnectedAccount } = await import(
-  "@/lib/payments/server"
-);
+const {
+  releaseMilestone,
+  createMilestoneCheckout,
+  refundMilestone,
+  removeStripeCustomerData,
+  ensureConnectedAccount,
+  confirmCheckoutSession,
+  reconcilePendingPayments,
+  getWebhookHealth,
+} = await import("@/lib/payments/server");
 const { POST } = await import("@/app/api/stripe/webhook/route");
 
 function db(results: Parameters<typeof fakeSupabase>[0]["results"]) {
@@ -74,6 +81,40 @@ const milestone = {
   payout_status: "processing",
   updated_at: "2026-10-21T00:00:00Z",
 };
+
+// A completed, paid Checkout Session for `milestone` (cs_1 / pi_1).
+function session(overrides: object = {}) {
+  return {
+    id: "cs_1",
+    object: "checkout.session",
+    status: "complete",
+    mode: "payment",
+    payment_status: "paid",
+    amount_total: 35000,
+    currency: "aud",
+    payment_intent: "pi_1",
+    metadata: { milestone_id: milestone.id, plan_id: "plan-1" },
+    ...overrides,
+  };
+}
+function paidIntent(overrides: object = {}) {
+  stripeRoutes["GET /v1/payment_intents/pi_1"] = () => ({
+    json: {
+      id: "pi_1",
+      object: "payment_intent",
+      status: "succeeded",
+      amount_received: 35000,
+      currency: "aud",
+      latest_charge: "ch_real",
+      metadata: { milestone_id: milestone.id },
+      ...overrides,
+    },
+  });
+}
+const funded = () =>
+  current.writes.some(
+    (w) => w.table === "payment_milestones" && (w.payload as { funding_status?: string })?.funding_status === "funded"
+  );
 
 beforeEach(() => {
   stripeCalls = [];
@@ -376,50 +417,79 @@ describe("Stripe webhook", () => {
     id: "evt_1",
     object: "event",
     type: "checkout.session.completed",
-    data: {
-      object: {
-        id: "cs_1",
-        object: "checkout.session",
-        payment_status: "paid",
-        amount_total: 35000,
-        currency: "aud",
-        payment_intent: "pi_1",
-        metadata: { milestone_id: milestone.id },
-        ...overrides,
-      },
-    },
+    data: { object: session(overrides) },
   });
 
-  it("rejects unsigned or wrongly signed events without touching the database", async () => {
+  it("refuses wrongly signed events, logs the refusal (no body or secret) and alerts", async () => {
     db({});
     const forged = await signed(paidSession(), "whsec_attacker");
     expect((await POST(forged)).status).toBe(400);
-    expect(current.writes).toHaveLength(0);
+    expect(current.writes).toEqual([
+      expect.objectContaining({
+        table: "stripe_webhook_rejections",
+        op: "insert",
+        payload: expect.objectContaining({ reason: "bad_signature", signature_present: true }),
+      }),
+    ]);
+    const logged = JSON.stringify(current.writes[0].payload);
+    expect(logged).not.toContain("whsec");
+    expect(logged).not.toContain("cs_1");
+    expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: "Stripe webhook rejected: bad_signature" }));
   });
 
-  it("refuses a session whose amount doesn't match the milestone", async () => {
-    db({ stripe_webhook_events: { data: null }, payment_milestones: { data: { ...milestone, funding_status: "unfunded" } } });
+  it("logs a missing signature separately from a wrong one", async () => {
+    db({});
+    const req = new Request("https://evntly.test/api/stripe/webhook", { method: "POST", body: "{}" }) as unknown as Parameters<typeof POST>[0];
+    expect((await POST(req)).status).toBe(400);
+    expect(current.writes[0].payload).toEqual(expect.objectContaining({ reason: "missing_signature", signature_present: false }));
+  });
+
+  it("refuses a session whose amount doesn't match the milestone, and alerts instead of retrying", async () => {
+    db({
+      stripe_webhook_events: { data: null },
+      payment_milestones: { data: { ...milestone, funding_status: "unfunded" } },
+      payment_plans: { data: plan },
+    });
     const res = await POST(await signed(paidSession({ amount_total: 100 })));
-    expect(res.status).toBe(500); // Stripe will retry; nothing marked funded
-    expect(current.writes.some((w) => w.table === "payment_milestones")).toBe(false);
+    expect(res.status).toBe(200); // a mismatch won't fix itself; retries would only repeat it
+    expect(funded()).toBe(false);
+    expect(current.writes).toContainEqual(
+      expect.objectContaining({ table: "stripe_webhook_events", payload: expect.objectContaining({ error: "rejected: amount_mismatch" }) })
+    );
+    expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("amount_mismatch") }));
   });
 
   it("refuses a session that isn't the one created for this milestone", async () => {
-    db({ stripe_webhook_events: { data: null }, payment_milestones: { data: { ...milestone, checkout_session_id: "cs_other" } } });
+    db({
+      stripe_webhook_events: { data: null },
+      payment_milestones: { data: { ...milestone, funding_status: "unfunded", checkout_session_id: "cs_other" } },
+      payment_plans: { data: plan },
+    });
+    expect((await POST(await signed(paidSession()))).status).toBe(200);
+    expect(funded()).toBe(false);
+    expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("session_mismatch") }));
+  });
+
+  it("asks Stripe to retry when Stripe itself can't be reached", async () => {
+    db({
+      stripe_webhook_events: { data: null },
+      payment_milestones: { data: { ...milestone, funding_status: "unfunded" } },
+      payment_plans: { data: plan },
+    });
+    stripeRoutes["GET /v1/payment_intents/pi_1"] = () => ({ status: 500, json: { error: { message: "down", type: "api_error" } } });
     expect((await POST(await signed(paidSession()))).status).toBe(500);
-    expect(current.writes.some((w) => w.table === "payment_milestones")).toBe(false);
+    expect(funded()).toBe(false);
   });
 
   it("marks a verified payment funded using the real charge id", async () => {
     db({
       stripe_webhook_events: { data: null },
       payment_milestones: { data: { ...milestone, funding_status: "unfunded" } },
+      "payment_milestones:update": { data: { id: milestone.id } },
       payment_plans: { data: plan },
       "rpc:claim_milestone_payout": { data: [] },
     });
-    stripeRoutes["GET /v1/payment_intents/pi_1"] = () => ({
-      json: { id: "pi_1", object: "payment_intent", status: "succeeded", latest_charge: "ch_real" },
-    });
+    paidIntent();
     expect((await POST(await signed(paidSession()))).status).toBe(200);
     expect(current.writes).toContainEqual(
       expect.objectContaining({
@@ -630,5 +700,242 @@ describe("ensureConnectedAccount (vendor payout setup)", () => {
     stripeRoutes["POST /v1/accounts"] = () => ({ json: account });
 
     expect(await ensureConnectedAccount("vendor-1", "v@example.com")).toBe("acct_first");
+  });
+});
+
+describe("confirmCheckoutSession (one path for webhook, browser and sweep)", () => {
+  const unpaid = { ...milestone, funding_status: "unfunded", payout_status: "not_started", charge_id: null };
+  const ready = (overrides: Parameters<typeof fakeSupabase>[0]["results"] = {}) =>
+    db({
+      payment_milestones: { data: unpaid },
+      "payment_milestones:update": { data: { id: milestone.id } },
+      payment_plans: { data: plan },
+      "rpc:claim_milestone_payout": { data: [] },
+      ...overrides,
+    });
+  const events = () => current.writes.filter((w) => w.table === "payment_events").map((w) => (w.payload as { event: string }).event);
+
+  it("records the payment from the customer's browser when the webhook is down", async () => {
+    ready();
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session() });
+    paidIntent();
+
+    const res = await confirmCheckoutSession("cs_1", { source: "browser", customerUserId: "cust-1" });
+    expect(res).toEqual({ status: "funded", milestoneId: milestone.id, newly: true });
+    expect(current.writes).toContainEqual(
+      expect.objectContaining({
+        table: "payment_milestones",
+        op: "update",
+        payload: expect.objectContaining({ funding_status: "funded", charge_id: "ch_real", confirmed_via: "browser", webhook_confirmed_at: null }),
+      })
+    );
+    expect(events()).toEqual(["payment_received"]);
+    expect(notify).toHaveBeenCalledTimes(1); // vendor: payment received
+  });
+
+  it("records a payment after the browser closed, from the sweep", async () => {
+    ready();
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session() });
+    paidIntent();
+    const res = await confirmCheckoutSession("cs_1", { source: "reconcile" });
+    expect(res).toMatchObject({ status: "funded", newly: true });
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ confirmed_via: "reconcile" }) }));
+  });
+
+  it("sends nothing twice when the webhook and the browser confirm at the same moment", async () => {
+    // The browser's conditional UPDATE matched nothing: the webhook got there first.
+    ready({ "payment_milestones:update": { data: null } });
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session() });
+    paidIntent();
+
+    const res = await confirmCheckoutSession("cs_1", { source: "browser", customerUserId: "cust-1" });
+    expect(res).toEqual({ status: "funded", milestoneId: milestone.id, newly: false });
+    expect(events()).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+    expect(stripeCalls.some((c) => c.path === "/v1/transfers")).toBe(false);
+  });
+
+  it("treats a repeat confirmation of the same payment as done, and notes the webhook arrived", async () => {
+    ready({ payment_milestones: { data: { ...unpaid, funding_status: "funded", payment_intent_id: "pi_1", webhook_confirmed_at: null } } });
+    const res = await confirmCheckoutSession(session() as never, { source: "webhook" });
+    expect(res).toEqual({ status: "funded", milestoneId: milestone.id, newly: false });
+    expect(current.writes).toEqual([
+      expect.objectContaining({ table: "payment_milestones", payload: { webhook_confirmed_at: expect.any(String) } }),
+    ]);
+    expect(stripeCalls).toHaveLength(0);
+  });
+
+  it("flags a second, different payment for a milestone that's already paid", async () => {
+    ready({ payment_milestones: { data: { ...unpaid, funding_status: "funded", payment_intent_id: "pi_first" } } });
+    const res = await confirmCheckoutSession(session() as never, { source: "webhook" });
+    expect(res).toMatchObject({ status: "rejected", reason: "milestone_already_paid" });
+    expect(funded()).toBe(false);
+    expect(recordError).toHaveBeenCalled();
+  });
+
+  it("refuses to confirm someone else's payment from the browser", async () => {
+    ready();
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session() });
+    const res = await confirmCheckoutSession("cs_1", { source: "browser", customerUserId: "intruder" });
+    expect(res).toMatchObject({ status: "rejected", reason: "not_plan_customer" });
+    expect(funded()).toBe(false);
+  });
+
+  it.each([
+    ["amount", { amount_total: 100 }, "amount_mismatch"],
+    ["currency", { currency: "usd" }, "amount_mismatch"],
+    ["plan", { metadata: { milestone_id: milestone.id, plan_id: "plan-other" } }, "plan_mismatch"],
+    ["session id", { id: "cs_other" }, "session_mismatch"],
+  ])("refuses a session with the wrong %s", async (_label, overrides, reason) => {
+    ready();
+    const res = await confirmCheckoutSession(session(overrides) as never, { source: "webhook" });
+    expect(res).toMatchObject({ status: "rejected", reason });
+    expect(funded()).toBe(false);
+  });
+
+  it("checks the PaymentIntent, not just the session: amount actually received", async () => {
+    ready();
+    paidIntent({ amount_received: 100 });
+    const res = await confirmCheckoutSession(session() as never, { source: "webhook" });
+    expect(res).toMatchObject({ status: "rejected", reason: "amount_mismatch" });
+    expect(funded()).toBe(false);
+  });
+
+  it("refuses a PaymentIntent made for a different milestone", async () => {
+    ready();
+    paidIntent({ metadata: { milestone_id: "22222222-2222-4222-8222-222222222222" } });
+    expect(await confirmCheckoutSession(session() as never, { source: "webhook" })).toMatchObject({ reason: "payment_intent_mismatch" });
+  });
+
+  it("holds a delayed payment as processing instead of calling it paid", async () => {
+    ready({ "payment_milestones:update": { data: { id: milestone.id } } });
+    const res = await confirmCheckoutSession(session({ payment_status: "unpaid" }) as never, { source: "webhook" });
+    expect(res).toEqual({ status: "processing", milestoneId: milestone.id });
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { funding_status: "processing" } }));
+    expect(funded()).toBe(false);
+    expect(events()).toEqual(["payment_processing"]);
+  });
+
+  it("records a delayed payment once it succeeds (async_payment_succeeded)", async () => {
+    ready({ payment_milestones: { data: { ...unpaid, funding_status: "processing" } } });
+    paidIntent();
+    expect(await confirmCheckoutSession(session() as never, { source: "webhook" })).toMatchObject({ status: "funded", newly: true });
+  });
+
+  it("reports an open session as still open, without recording anything", async () => {
+    ready();
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session({ status: "open", payment_status: "unpaid", payment_intent: null }) });
+    expect(await confirmCheckoutSession("cs_1", { source: "browser", customerUserId: "cust-1" })).toEqual({ status: "open", milestoneId: milestone.id });
+    expect(current.writes).toHaveLength(0);
+  });
+
+  it("reopens the milestone for payment when the session expired unpaid", async () => {
+    ready({ "payment_milestones:update": { data: { id: milestone.id, plan_id: "plan-1", name: "Event night" } } });
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session({ status: "expired", payment_status: "unpaid", payment_intent: null }) });
+    expect(await confirmCheckoutSession("cs_1", { source: "reconcile" })).toEqual({ status: "expired", milestoneId: milestone.id });
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { funding_status: "unfunded", checkout_session_id: null } }));
+  });
+
+  it("ignores Checkout sessions that aren't Evntly milestone payments", async () => {
+    ready();
+    expect(await confirmCheckoutSession(session({ metadata: {}, client_reference_id: null }) as never, { source: "webhook" })).toEqual({ status: "ignored" });
+  });
+});
+
+describe("handleCheckoutFailed (delayed payment failed)", () => {
+  it("marks it failed and tells the customer they weren't charged", async () => {
+    db({
+      "payment_milestones:update": { data: { id: milestone.id, plan_id: "plan-1", name: "Event night" } },
+      payment_plans: { data: plan },
+    });
+    const { handleCheckoutFailed } = await import("@/lib/payments/server");
+    await handleCheckoutFailed(session({ payment_status: "unpaid" }) as never, true);
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { funding_status: "failed", checkout_session_id: null } }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ subject: "Payment didn't go through: Event night" }));
+  });
+
+  it("does nothing once the milestone is already paid (out-of-order events)", async () => {
+    db({ "payment_milestones:update": { data: null } });
+    const { handleCheckoutFailed } = await import("@/lib/payments/server");
+    await handleCheckoutFailed(session() as never, true);
+    expect(notify).not.toHaveBeenCalled();
+    expect(current.writes.some((w) => w.table === "payment_events")).toBe(false);
+  });
+});
+
+describe("reconcilePendingPayments", () => {
+  it("confirms each in-flight checkout and alerts on payments that never got their webhook", async () => {
+    db({
+      payment_milestones: { data: [{ id: milestone.id, checkout_session_id: "cs_1" }] },
+    });
+    // Each listed session is re-read from Stripe; this one is still open.
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session({ status: "open", payment_status: "unpaid", payment_intent: null }) });
+    const res = await reconcilePendingPayments();
+    expect(stripeCalls.map((c) => c.path)).toContain("/v1/checkout/sessions/cs_1");
+    // The fake returns the same list for the "missing webhook" query.
+    expect(res.webhook_missing).toBe(1);
+    expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Stripe webhook missing") }));
+  });
+});
+
+describe("getWebhookHealth", () => {
+  const iso = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
+  function health(results: Parameters<typeof fakeSupabase>[0]["results"]) {
+    db(results);
+    return getWebhookHealth();
+  }
+
+  it("calls a quiet week with no payment activity idle, not broken", async () => {
+    const h = await health({ stripe_webhook_events: { data: null }, stripe_webhook_rejections: { data: null }, payment_milestones: { data: null }, payment_events: { data: null } });
+    expect(h.status).toBe("idle");
+  });
+
+  it("calls refusals since the last good delivery failing", async () => {
+    const h = await health({
+      stripe_webhook_events: { data: { received_at: iso(120) } },
+      stripe_webhook_rejections: { data: { received_at: iso(5), reason: "bad_signature" }, count: 1 },
+    });
+    expect(h.status).toBe("failing");
+    expect(h.summary).toMatch(/bad_signature/);
+  });
+
+  it("calls old refusals followed by good deliveries degraded", async () => {
+    const h = await health({
+      stripe_webhook_events: { data: { received_at: iso(1) } },
+      stripe_webhook_rejections: { data: { received_at: iso(60), reason: "bad_signature" }, count: 1 },
+    });
+    expect(h.status).toBe("degraded");
+  });
+
+  it("calls recent processed deliveries healthy", async () => {
+    const h = await health({ stripe_webhook_events: { data: { received_at: iso(30) } }, stripe_webhook_rejections: { data: null } });
+    expect(h.status).toBe("healthy");
+  });
+});
+
+describe("Stripe customer creation (retry after a failure)", () => {
+  it("uses a fresh key on each attempt so one failure doesn't block the next", async () => {
+    const settings = { data: [{ key: "payments_enabled", value: "true" }] };
+    const payable = {
+      app_settings: settings,
+      payment_milestones: { data: { ...milestone, kind: "deposit", funding_status: "unfunded", checkout_session_id: null } },
+      payment_plans: { data: plan },
+      stripe_accounts: { data: { transfers_active: true } },
+      bookings: { data: { id: "b-1", provider_name: "Lens & Light", event_date: "2027-07-10" } },
+      stripe_customers: { data: null },
+    };
+    db(payable);
+    let fail = true;
+    stripeRoutes["POST /v1/customers"] = () =>
+      fail ? { status: 400, json: { error: { message: "nope", type: "invalid_request_error" } } } : { json: { id: "cus_ok", object: "customer" } };
+    stripeRoutes["POST /v1/checkout/sessions"] = () => ({ json: { id: "cs_new", object: "checkout.session", client_secret: "s" } });
+
+    await expect(createMilestoneCheckout(milestone.id, "cust-1")).rejects.toThrow();
+    fail = false;
+    db(payable);
+    expect(await createMilestoneCheckout(milestone.id, "cust-1")).toEqual({ clientSecret: "s" });
+    const keys = stripeCalls.filter((c) => c.path === "/v1/customers").map((c) => c.headers["idempotency-key"]);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
   });
 });

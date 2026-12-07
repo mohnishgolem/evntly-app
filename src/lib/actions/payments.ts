@@ -10,6 +10,7 @@ import { checkRateLimit, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 import { SITE_URL } from "@/lib/config";
 import { getStripe } from "@/lib/payments/stripe";
 import {
+  confirmCheckoutSession,
   createMilestoneCheckout,
   ensureConnectedAccount,
   getPaymentsStatus,
@@ -260,6 +261,35 @@ export async function payMilestone(milestoneId: string): Promise<PaymentActionSt
   } catch (err) {
     console.error("checkout failed", err);
     return { error: "We couldn't open the payment form. Please try again." };
+  }
+}
+
+/**
+ * Called by the payment sheet the moment Stripe confirms the payment (and
+ * when a customer reopens a booking with a payment in flight). Records the
+ * payment straight away from Stripe's own records instead of waiting for
+ * the webhook. Only the plan's customer can trigger it.
+ */
+export type PaymentConfirmation = { status: "funded" | "processing" | "open" | "failed" | "unknown" };
+
+export async function confirmMilestonePayment(milestoneId: string): Promise<PaymentConfirmation> {
+  if (!z.string().uuid().safeParse(milestoneId).success) return { status: "unknown" };
+  const { user } = await signedIn();
+  if (!user) return { status: "unknown" };
+  if (!(await checkRateLimit("paymentUser", user.id))) return { status: "unknown" };
+  const ctx = await milestoneContext(milestoneId);
+  if (!ctx || ctx.plan.customer_user_id !== user.id) return { status: "unknown" };
+  if (ctx.m.funding_status === "funded") return { status: "funded" };
+  if (!ctx.m.checkout_session_id) return { status: ctx.m.funding_status === "failed" ? "failed" : "unknown" };
+  try {
+    const res = await confirmCheckoutSession(ctx.m.checkout_session_id, { source: "browser", customerUserId: user.id });
+    revalidateBooking(ctx.plan.booking_id);
+    if (res.status === "funded" || res.status === "processing" || res.status === "open") return { status: res.status };
+    if (res.status === "expired" || res.status === "failed") return { status: "failed" };
+    return { status: "unknown" };
+  } catch (err) {
+    console.error("payment confirmation failed", err);
+    return { status: "unknown" };
   }
 }
 

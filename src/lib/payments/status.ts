@@ -23,6 +23,9 @@ export function milestoneStage(m: MilestoneTracks, viewer: "vendor" | "customer"
   if (m.payout_status === "paid") return { label: "Paid", tone: "success", detail: "Released to the vendor." };
   if (m.work_status === "disputed") return { label: "Disputed", tone: "danger", detail: "On hold while Evntly support reviews it." };
   if (m.funding_status === "failed") return { label: "Payment failed", tone: "danger", detail: "The card payment didn't go through." };
+  if (m.funding_status === "processing") {
+    return { label: "Payment processing", tone: "active", detail: "The customer's bank is confirming the payment. Nothing to do yet." };
+  }
   if (m.payout_status === "processing") return { label: "Payment processing", tone: "active", detail: "Being released to the vendor." };
   if (m.payout_status === "failed") return { label: "Payment processing", tone: "attention", detail: "The payout is delayed — Evntly support is on it." };
 

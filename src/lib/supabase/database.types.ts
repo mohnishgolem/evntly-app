@@ -2080,6 +2080,7 @@ export type Database = {
           approved_at: string | null
           charge_id: string | null
           checkout_session_id: string | null
+          confirmed_via: string | null
           created_at: string
           customer_note: string | null
           deliverables: string | null
@@ -2103,6 +2104,7 @@ export type Database = {
           transfer_id: string | null
           updated_at: string
           vendor_note: string | null
+          webhook_confirmed_at: string | null
           work_status: string
         }
         Insert: {
@@ -2110,6 +2112,7 @@ export type Database = {
           approved_at?: string | null
           charge_id?: string | null
           checkout_session_id?: string | null
+          confirmed_via?: string | null
           created_at?: string
           customer_note?: string | null
           deliverables?: string | null
@@ -2133,6 +2136,7 @@ export type Database = {
           transfer_id?: string | null
           updated_at?: string
           vendor_note?: string | null
+          webhook_confirmed_at?: string | null
           work_status?: string
         }
         Update: {
@@ -2140,6 +2144,7 @@ export type Database = {
           approved_at?: string | null
           charge_id?: string | null
           checkout_session_id?: string | null
+          confirmed_via?: string | null
           created_at?: string
           customer_note?: string | null
           deliverables?: string | null
@@ -2163,6 +2168,7 @@ export type Database = {
           transfer_id?: string | null
           updated_at?: string
           vendor_note?: string | null
+          webhook_confirmed_at?: string | null
           work_status?: string
         }
         Relationships: [
@@ -3015,6 +3021,33 @@ export type Database = {
           created_at?: string
           customer_id?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      stripe_webhook_rejections: {
+        Row: {
+          body_bytes: number
+          id: number
+          reason: string
+          received_at: string
+          signature_present: boolean
+          user_agent: string | null
+        }
+        Insert: {
+          body_bytes?: number
+          id?: never
+          reason: string
+          received_at?: string
+          signature_present: boolean
+          user_agent?: string | null
+        }
+        Update: {
+          body_bytes?: number
+          id?: never
+          reason?: string
+          received_at?: string
+          signature_present?: boolean
+          user_agent?: string | null
         }
         Relationships: []
       }
