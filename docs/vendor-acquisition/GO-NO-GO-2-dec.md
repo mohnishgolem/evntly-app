@@ -49,3 +49,19 @@ Nothing here bypasses a gate:
 | Instagram / Messenger in-app browsers on a real phone | Needs Sai's phone. Emulated profiles pass 66/66. |
 
 **One thing to check before the pilot** (Supabase → Authentication → Rate limits on production): "Emails sent per hour" must comfortably exceed the expected claims per hour (≥ 30 with custom SMTP). Staging's low limit is what blocked today's simulator run.
+
+## Decision, 3 Dec 2026: real-phone checks skipped, risk accepted by Sai
+
+Sai chose to **accept the risk** instead of running the two real-phone checks (Instagram DM and Messenger in-app browsers). Staging on 3 Dec: the three prepared phone-check links were never opened.
+
+What still covers this path:
+- Hosted staging suite with Instagram iOS and Facebook Android in-app browser profiles: pass.
+- Real iPhone Safari (simulator) with a real emailed code, claim → submit: pass (2 Dec 16:33).
+
+Remaining risk: a real Instagram/Messenger in-app browser or the switch to the mail app breaks for a vendor. Contained by `CLAIM_FIRST=pilot` (only drafts ticked as pilot), the 8.4 dry run on a real iPhone before inviting vendors, and rollback by unsetting `CLAIM_FIRST` (minutes).
+
+Still required before the merge: #111 CI green, backup (§8.1), 9 migrations with `release_readiness()` 9/9, each step with Sai's approval. The staging auth script (item 3) affects staging only and doesn't block production.
+
+## Decision, 3 Dec 2026 (~00:50): Supabase's daily backup instead of our own pg_dump
+
+Sai chose to rely on Supabase's scheduled backup rather than a local `pg_dump` (§8.1). Checked in the dashboard: latest scheduled (physical) backup **01 Dec 2026 18:59 UTC (2 Dec 5:59 AM Sydney)**, daily since 25 Nov; **point-in-time recovery is OFF** (add-on not enabled). Restoring would lose everything written after that backup (e.g. drafts and listings saved on 2 Dec). The release migrations are additive and each has a tested rollback file, so a full restore should never be needed.
