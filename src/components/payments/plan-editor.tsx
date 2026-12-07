@@ -10,12 +10,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { proposePaymentPlan } from "@/lib/actions/payments";
 import { formatAud, parseDollarsToCents, planPayoutCents, suggestSplit, vendorPayoutCents } from "@/lib/payments/money";
+import { BANK_DAYS_MAX, BANK_DAYS_MIN } from "@/lib/payments/payout-timing";
 
 type PlanType = "deposit_milestones" | "full" | "milestones";
 type Row = { key: number; name: string; amount: string; dueDate: string; deliverables: string };
 
 const OPTIONS: { value: PlanType; title: string; body: string }[] = [
-  { value: "deposit_milestones", title: "Deposit + milestones", body: "A deposit secures the date, then payments as work is delivered." },
+  {
+    value: "deposit_milestones",
+    title: "Deposit + final payment",
+    body: "A deposit secures the date; the rest is paid for the event. Add more payments if you need them.",
+  },
   { value: "full", title: "Full payment", body: "One payment, released when the customer approves the job." },
   { value: "milestones", title: "Milestones only", body: "Staged payments with no upfront deposit." },
 ];
@@ -23,12 +28,28 @@ const OPTIONS: { value: PlanType; title: string; body: string }[] = [
 const dollars = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, "");
 let nextKey = 1;
 
-function initialRows(type: PlanType, total: number): { deposit: string; rows: Row[] } {
+const BANK_TIMING = `then usually in your bank ${BANK_DAYS_MIN}–${BANK_DAYS_MAX} business days later`;
+
+/** The event date if it's still ahead (due dates can't be in the past). */
+function upcoming(eventDate: string | null) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+  return eventDate && eventDate >= today ? eventDate : "";
+}
+
+function initialRows(type: PlanType, total: number, eventDate: string | null): { deposit: string; rows: Row[] } {
   if (type === "full") return { deposit: "", rows: [{ key: nextKey++, name: "Full payment", amount: dollars(total), dueDate: "", deliverables: "" }] };
-  const split = suggestSplit(total, type === "deposit_milestones" ? 25 : 0, 2);
+  if (type === "deposit_milestones") {
+    // The default: a deposit to secure the date, then one final payment.
+    const split = suggestSplit(total, 25, 1);
+    return {
+      deposit: dollars(split.deposit),
+      rows: [{ key: nextKey++, name: "Final payment", amount: dollars(split.milestones[0]), dueDate: upcoming(eventDate), deliverables: "" }],
+    };
+  }
+  const split = suggestSplit(total, 0, 2);
   const names = ["Planning & preparation", "Event day"];
   return {
-    deposit: type === "deposit_milestones" ? dollars(split.deposit) : "",
+    deposit: "",
     rows: split.milestones.map((c, i) => ({ key: nextKey++, name: names[i], amount: dollars(c), dueDate: "", deliverables: "" })),
   };
 }
@@ -50,7 +71,7 @@ export function PlanEditor({
 }) {
   const router = useRouter();
   const [type, setType] = useState<PlanType>("deposit_milestones");
-  const init = useMemo(() => initialRows("deposit_milestones", totalCents), [totalCents]);
+  const init = useMemo(() => initialRows("deposit_milestones", totalCents, eventDate), [totalCents, eventDate]);
   const [deposit, setDeposit] = useState(init.deposit);
   const [rows, setRows] = useState<Row[]>(init.rows);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +79,7 @@ export function PlanEditor({
 
   function chooseType(next: PlanType) {
     setType(next);
-    const fresh = initialRows(next, totalCents);
+    const fresh = initialRows(next, totalCents, eventDate);
     setDeposit(fresh.deposit);
     setRows(fresh.rows);
   }
@@ -135,7 +156,7 @@ export function PlanEditor({
               {depositPct}% of the total {depositOk ? "" : "— must be 10–50%"}
             </span>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Released to you when you confirm the booking.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Released to you when you confirm the booking, {BANK_TIMING}.</p>
         </div>
       )}
 
@@ -144,7 +165,7 @@ export function PlanEditor({
           <div key={r.key} className="surface-raised rounded-card p-4">
             <div className="grid gap-3 sm:grid-cols-[1fr_9rem_10rem]">
               <div>
-                <Label htmlFor={`name-${r.key}`}>{type === "full" ? "Payment" : `Milestone ${i + 1}`}</Label>
+                <Label htmlFor={`name-${r.key}`}>{type === "full" ? "Payment" : type === "deposit_milestones" && rows.length === 1 ? "Final payment" : `Payment ${i + 1}`}</Label>
                 <Input id={`name-${r.key}`} value={r.name} maxLength={120} onChange={(e) => update(r.key, { name: e.target.value })} className="mt-1.5" />
               </div>
               <div>
@@ -175,6 +196,9 @@ export function PlanEditor({
               onChange={(e) => update(r.key, { deliverables: e.target.value })}
               className="mt-1.5"
             />
+            <p className="mt-2 text-xs text-muted-foreground">
+              Released to you when the customer approves this payment&apos;s work, {BANK_TIMING}.
+            </p>
             {type !== "full" && rows.length > 1 && (
               <button
                 type="button"
@@ -193,7 +217,7 @@ export function PlanEditor({
             size="sm"
             onClick={() => setRows((rs) => [...rs, { key: nextKey++, name: "", amount: "", dueDate: "", deliverables: "" }])}
           >
-            <Plus /> Add milestone
+            <Plus /> Add a payment
           </Button>
         )}
       </div>

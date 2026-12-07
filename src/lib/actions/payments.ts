@@ -92,6 +92,8 @@ const planSchema = z.object({
   items: z.array(itemSchema).min(1).max(12),
 });
 
+const PAYOUT_SETUP_REQUIRED = "Set up payouts before sending a payment plan, so your customer's payments can reach you.";
+
 export async function proposePaymentPlan(input: z.infer<typeof planSchema>): Promise<PaymentActionState> {
   const parsed = planSchema.safeParse(input);
   if (!parsed.success) return { error: "Check each payment has a name and an amount." };
@@ -100,6 +102,15 @@ export async function proposePaymentPlan(input: z.infer<typeof planSchema>): Pro
   if (!(await checkRateLimit("paymentUser", user.id))) return { error: RATE_LIMIT_ERROR };
 
   const { bookingId, planType, items } = parsed.data;
+  // A plan the customer can pay needs somewhere for the money to go. Listings
+  // and enquiries never depend on this; only proposing a payable plan does.
+  if ((await getPaymentsStatus()).enabled) {
+    const admin = createAdminClient();
+    const { data: acct } = admin
+      ? await admin.from("stripe_accounts").select("transfers_active").eq("user_id", user.id).maybeSingle()
+      : { data: null };
+    if (!acct?.transfers_active) return { error: PAYOUT_SETUP_REQUIRED };
+  }
   const { data: planId, error } = await supabase.rpc("propose_payment_plan", {
     p_booking_id: bookingId,
     p_plan_type: planType,

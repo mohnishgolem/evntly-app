@@ -90,6 +90,10 @@ const EVENT_COPY: Record<string, string> = {
   refunded: "Refunded to the customer",
   partially_refunded: "Partly refunded",
   refund_failed: "Refund attempt failed",
+  reversal_failed: "Taking back the vendor's payout failed",
+  payout_partially_reversed: "Part of the payout was taken back",
+  payment_processing: "Payment processing with the bank",
+  payment_verification_failed: "Payment check failed",
 };
 
 export function eventLabel(event: string) {
