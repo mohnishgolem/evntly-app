@@ -6,6 +6,7 @@ import { CURRENCY, DEFAULT_COMMISSION_BPS, formatAud, vendorPayoutCents } from "
 import { notify } from "@/lib/email";
 import { recordError } from "@/lib/error-report";
 import type { Database } from "@/lib/supabase/database.types";
+import { BANK_DAYS_MAX, BANK_DAYS_MIN, bankArrivalText } from "@/lib/payments/payout-timing";
 
 // Everything here runs with the service role and moves money, so every
 // function re-derives eligibility from the database rather than trusting
@@ -70,7 +71,7 @@ export async function syncConnectedAccount(account: Stripe.Account) {
   const admin = requireAdmin();
   const { data: existing } = await admin
     .from("stripe_accounts")
-    .select("user_id")
+    .select("user_id, transfers_active")
     .eq("account_id", account.id)
     .maybeSingle();
   // Only accounts we created (and recorded) are trusted; metadata alone isn't.
@@ -89,6 +90,38 @@ export async function syncConnectedAccount(account: Stripe.Account) {
     .eq("account_id", account.id);
 
   if (transfersActive) await releaseEligibleForVendor(existing.user_id);
+  if (transfersActive && !existing.transfers_active) await notifyCustomersPaymentOpen(existing.user_id);
+}
+
+/**
+ * The vendor just finished payout setup: customers who were told "we'll
+ * email you when you can pay" hear that they can now.
+ */
+async function notifyCustomersPaymentOpen(vendorUserId: string) {
+  const admin = requireAdmin();
+  const { data: plans } = await admin
+    .from("payment_plans")
+    .select("*")
+    .eq("vendor_user_id", vendorUserId)
+    .in("status", ["agreed", "active"]);
+  for (const plan of plans ?? []) {
+    const { data: unpaid } = await admin
+      .from("payment_milestones")
+      .select("id")
+      .eq("plan_id", plan.id)
+      .in("funding_status", ["unfunded", "failed"])
+      .neq("work_status", "cancelled")
+      .limit(1);
+    if (!unpaid?.length) continue;
+    await notifyParty(admin, plan, "customer", {
+      subject: "You can now pay through Evntly",
+      heading: "Your booking is ready for payment",
+      lines: [
+        "Your vendor has finished setting up payouts, so you can now pay your booking through Evntly.",
+        "Payments are held by Evntly and released to the vendor as agreed in your payment plan.",
+      ],
+    });
+  }
 }
 
 /** Returns the vendor's connected account id, creating an Express account the first time. */
@@ -194,7 +227,7 @@ export async function releaseMilestone(milestoneId: string): Promise<{ released:
       heading: "Payment released",
       lines: [
         `${formatAud(payout)} for "${m.name}" is on its way to your Stripe account (the milestone amount less Evntly's commission).`,
-        "Stripe pays it out to your bank on your usual payout schedule.",
+        `Stripe pays it to your bank on your payout schedule: estimated ${bankArrivalText(new Date())}.`,
       ],
     });
   } catch (err) {
@@ -514,7 +547,7 @@ export async function confirmCheckoutSession(
   if (session.payment_status !== "paid" || !piId) return rejectPayment(admin, opts.source, "not_paid", session.id, m);
 
   // The session says paid; the PaymentIntent is the source of truth.
-  const pi = await stripe.paymentIntents.retrieve(piId);
+  const pi = await stripe.paymentIntents.retrieve(piId, { expand: ["latest_charge"] });
   const chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
   if (pi.status === "processing") return { status: "processing", milestoneId: m.id };
   if (pi.status !== "succeeded" || !chargeId) return rejectPayment(admin, opts.source, "payment_not_succeeded", session.id, m);
@@ -564,6 +597,20 @@ export async function confirmCheckoutSession(
       m.kind === "deposit"
         ? "It's released to you when you confirm the booking."
         : "It's released to you when the customer approves this milestone.",
+      `Once released, it usually reaches your bank ${BANK_DAYS_MIN}–${BANK_DAYS_MAX} business days later.`,
+    ],
+  });
+  const receiptUrl = typeof pi.latest_charge === "object" ? pi.latest_charge?.receipt_url : null;
+  await notifyParty(admin, plan, "customer", {
+    subject: `Payment confirmed: ${m.name}`,
+    heading: "Thanks, your payment is confirmed",
+    lines: [
+      `We've received ${formatAud(m.amount_cents)} for "${m.name}".`,
+      m.kind === "deposit"
+        ? "Evntly holds it until your vendor confirms the booking, then releases it to them."
+        : "Evntly holds it until you approve this part of the work, then releases it to your vendor. If something goes wrong, report it from your booking before approving.",
+      `Payment reference: ${pi.id}`,
+      ...(receiptUrl ? [`Your card receipt: ${receiptUrl}`] : []),
     ],
   });
   await releaseMilestone(m.id);
@@ -605,12 +652,51 @@ export async function handleChargeRefunded(charge: Stripe.Charge) {
   const { data: m } = await admin.from("payment_milestones").select("id, plan_id").eq("charge_id", charge.id).maybeSingle();
   if (!m) return;
   const full = charge.amount_refunded >= charge.amount;
-  await admin
+  // Only the first path to record the refund (this webhook or the admin
+  // Refund button) logs it and emails both parties.
+  const { data: changed } = await admin
     .from("payment_milestones")
-    .update({ funding_status: full ? "refunded" : "partially_refunded" })
-    .eq("id", m.id);
+    .update(full ? { funding_status: "refunded", work_status: "cancelled" } : { funding_status: "partially_refunded" })
+    .eq("id", m.id)
+    .in("funding_status", full ? ["funded", "partially_refunded"] : ["funded"])
+    .select("*")
+    .maybeSingle();
+  if (!changed) return;
   await logPaymentEvent(admin, m.plan_id, m.id, "system", full ? "refunded" : "partially_refunded", {
     amount_refunded: charge.amount_refunded,
+  });
+  if (changed.payout_status === "paid") {
+    // Refunded in the Stripe dashboard after the vendor was paid: Evntly
+    // has paid twice until someone reverses the transfer.
+    await recordError({
+      source: "server",
+      message: `Milestone ${m.id} was refunded outside Evntly after its payout; the vendor transfer wasn't reversed`,
+    });
+  }
+  const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
+  if (plan) await notifyRefund(admin, plan, changed, charge.amount_refunded, full);
+}
+
+/** Tells the customer about their refund and the vendor what it means for their payout. */
+async function notifyRefund(admin: Admin, plan: Plan, m: Milestone, refundedCents: number, full: boolean) {
+  await notifyParty(admin, plan, "customer", {
+    subject: `Refund issued: ${m.name}`,
+    heading: full ? "Your payment has been refunded" : "Part of your payment has been refunded",
+    lines: [
+      `${formatAud(refundedCents)} for "${m.name}" has been refunded to your card. It usually arrives in 5–10 business days.`,
+    ],
+  });
+  const taken = m.payout_status === "reversed";
+  await notifyParty(admin, plan, "vendor", {
+    subject: taken ? `Payout reversed: ${m.name}` : `Payment refunded: ${m.name}`,
+    heading: taken ? "A payout was taken back for a refund" : "A payment was refunded to the customer",
+    lines: [
+      `Evntly refunded ${formatAud(refundedCents)} of the customer's payment for "${m.name}".`,
+      taken
+        ? `The ${formatAud(m.payout_cents ?? vendorPayoutCents(m.amount_cents, plan.commission_bps))} released to you for it has been taken back from your Stripe balance.`
+        : "It hadn't been released to you, so your Stripe balance isn't affected.",
+      "Reply to this email or contact Evntly support if you have questions.",
+    ],
   });
 }
 
@@ -662,8 +748,36 @@ export async function handleTransfer(transfer: Stripe.Transfer) {
     .maybeSingle();
   if (!m) return;
   if (transfer.reversed) {
-    await admin.from("payment_milestones").update({ payout_status: "reversed" }).eq("id", m.id);
+    // Evntly's Refund button marks this itself before refunding; a change
+    // here means the transfer was reversed in the Stripe dashboard.
+    const { data: changed } = await admin
+      .from("payment_milestones")
+      .update({ payout_status: "reversed" })
+      .eq("id", m.id)
+      .neq("payout_status", "reversed")
+      .select("*")
+      .maybeSingle();
+    if (!changed) return;
     await logPaymentEvent(admin, m.plan_id, m.id, "system", "payout_reversed", { transfer_id: transfer.id });
+    const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
+    if (plan) {
+      await notifyParty(admin, plan, "vendor", {
+        subject: `Payout reversed: ${changed.name}`,
+        heading: "A payout was taken back",
+        lines: [
+          `The ${formatAud(transfer.amount)} released to you for "${changed.name}" has been taken back from your Stripe balance.`,
+          "Evntly support will be in touch. Reply to this email if you have questions.",
+        ],
+      });
+    }
+  } else if (transfer.amount_reversed > 0) {
+    // Part of a payout was taken back in the Stripe dashboard. Evntly only
+    // reverses whole payouts, so flag it for a person to reconcile.
+    await logPaymentEvent(admin, m.plan_id, m.id, "system", "payout_partially_reversed", {
+      transfer_id: transfer.id,
+      amount_reversed: transfer.amount_reversed,
+    });
+    await recordError({ source: "server", message: `Transfer ${transfer.id} for milestone ${m.id} was partly reversed outside Evntly` });
   } else if (m.payout_status === "processing" && !m.transfer_id) {
     await admin
       .from("payment_milestones")
@@ -823,7 +937,14 @@ export async function getWebhookHealth(): Promise<WebhookHealth> {
 
 // ── Admin money movements ────────────────────────────────────────────────
 
-/** Refunds a milestone to the customer, pulling the vendor's share back first if it was paid. */
+/**
+ * Refunds a milestone to the customer, pulling the vendor's share back first
+ * if it was paid. Each step reports honestly: if the reversal fails nothing
+ * is refunded; if the reversal works but the refund fails, the admin is told
+ * exactly that and a retry won't reverse twice. Each attempt gets its own
+ * idempotency key (Stripe replays a key's first error for 24 hours), which is
+ * safe because Stripe won't refund or reverse more than was paid.
+ */
 export async function refundMilestone(milestoneId: string, reason: string): Promise<{ error?: string }> {
   const admin = requireAdmin();
   const stripe = getStripe();
@@ -831,38 +952,72 @@ export async function refundMilestone(milestoneId: string, reason: string): Prom
   const { data: m } = await admin.from("payment_milestones").select("*").eq("id", milestoneId).maybeSingle();
   if (!m?.payment_intent_id || m.funding_status !== "funded") return { error: "Only funded payments can be refunded." };
   if (m.payout_status === "processing") return { error: "A payout is in progress — try again in a minute." };
+  const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500);
+
+  let payoutStatus = m.payout_status;
+  if (m.payout_status === "paid" && m.transfer_id) {
+    try {
+      await stripe.transfers.createReversal(
+        m.transfer_id,
+        { metadata: { milestone_id: m.id } },
+        { idempotencyKey: `reverse-${m.id}-${crypto.randomUUID()}` }
+      );
+    } catch (err) {
+      // An earlier attempt may have reversed it before our write failed.
+      const transfer = await stripe.transfers.retrieve(m.transfer_id).catch(() => null);
+      if (!transfer || transfer.amount_reversed < transfer.amount) {
+        const message = errorText(err);
+        await logPaymentEvent(admin, m.plan_id, m.id, "admin", "reversal_failed", { error: message });
+        await recordError({ source: "server", message: `Payout reversal failed for milestone ${m.id}: ${message}` });
+        return {
+          error:
+            `The vendor's payout couldn't be taken back, so nothing was refunded. Stripe said: ${message} ` +
+            "This usually means the vendor's Stripe balance is too low. Contact the vendor, or refund from Evntly's own balance in the Stripe dashboard.",
+        };
+      }
+    }
+    await admin.from("payment_milestones").update({ payout_status: "reversed" }).eq("id", m.id);
+    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "payout_reversed", { transfer_id: m.transfer_id });
+    payoutStatus = "reversed";
+  }
 
   let refund: Stripe.Refund;
   try {
-    if (m.payout_status === "paid" && m.transfer_id) {
-      await stripe.transfers.createReversal(m.transfer_id, {}, { idempotencyKey: `reverse-${m.id}` });
-      await admin.from("payment_milestones").update({ payout_status: "reversed" }).eq("id", m.id);
-    }
     refund = await stripe.refunds.create(
       { payment_intent: m.payment_intent_id, reason: "requested_by_customer", metadata: { milestone_id: m.id } },
-      { idempotencyKey: `refund-${m.id}` }
+      { idempotencyKey: `refund-${m.id}-${crypto.randomUUID()}` }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refund_failed", { error: message.slice(0, 500) });
-    return { error: message };
+    const message = errorText(err);
+    await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refund_failed", { error: message });
+    await recordError({ source: "server", message: `Refund failed for milestone ${m.id}: ${message}` });
+    return {
+      error:
+        payoutStatus === "reversed"
+          ? `The vendor's payout was taken back, but the refund to the customer failed: ${message} Press Refund again to retry; the payout won't be taken back twice.`
+          : `The refund failed: ${message}`,
+    };
   }
 
   // The money has moved. From here on nothing may report the refund as
   // failed: bookkeeping problems are logged, and the charge.refunded webhook
   // reconciles the row if this write didn't land.
   try {
-    await admin
+    const { data: changed } = await admin
       .from("payment_milestones")
       .update({ funding_status: "refunded", refund_id: refund.id, work_status: "cancelled" })
-      .eq("id", m.id);
+      .eq("id", m.id)
+      .in("funding_status", ["funded", "partially_refunded"])
+      .select("*")
+      .maybeSingle();
     await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refunded", { reason: reason.slice(0, 500), refund_id: refund.id });
-    const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
-    await notifyParty(admin, plan!, "customer", {
-      subject: `Refund issued: ${m.name}`,
-      heading: "Your payment has been refunded",
-      lines: [`${formatAud(m.amount_cents)} for "${m.name}" has been refunded to your card. It usually arrives in 5–10 business days.`],
-    });
+    if (changed) {
+      // The webhook didn't get there first, so the emails are ours to send.
+      const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
+      await notifyRefund(admin, plan!, changed, refund.amount, true);
+    } else {
+      await admin.from("payment_milestones").update({ refund_id: refund.id }).eq("id", m.id);
+    }
   } catch (err) {
     await recordError({ source: "server", message: `Post-refund bookkeeping failed for ${m.id}: ${String(err)}` });
   }

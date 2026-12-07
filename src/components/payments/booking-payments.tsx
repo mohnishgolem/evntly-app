@@ -18,6 +18,8 @@ import {
 } from "@/lib/actions/payments";
 import { formatAud, vendorPayoutCents } from "@/lib/payments/money";
 import { eventLabel, fundingLabel, milestoneStage, type StageTone } from "@/lib/payments/status";
+import { vendorAvailability } from "@/lib/payments/payout-timing";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
 export type PaymentMilestone = {
@@ -31,6 +33,8 @@ export type PaymentMilestone = {
   work_status: string;
   funding_status: string;
   payout_status: string;
+  /** When the payout was released to the vendor's Stripe account. */
+  paid_out_at?: string | null;
   /** A Checkout session exists that may have been paid but isn't recorded yet. */
   payment_in_flight?: boolean;
   vendor_note: string | null;
@@ -120,8 +124,13 @@ export function BookingPayments({
         )}
       </p>
 
+      {role === "vendor" && paymentsEnabled && !vendorReady && !closed && (!plan || plan.status !== "completed") && (
+        <PayoutSetupPrompt hasPlan={!!plan} />
+      )}
+
       {!plan || editing || (role === "vendor" && plan.status === "changes_requested") ? (
         role === "vendor" && !closed ? (
+          paymentsEnabled && !vendorReady ? null : (
           <div className="surface-raised rounded-card p-4 sm:p-5">
             {plan?.status === "changes_requested" && plan.change_note && (
               <p className="mb-4 rounded-xl bg-warning/10 px-3 py-2 text-sm">
@@ -140,9 +149,12 @@ export function BookingPayments({
               onDone={() => setEditing(false)}
             />
           </div>
+          )
         ) : (
           <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-            {closed ? "This booking was cancelled." : "Waiting for the vendor to propose how this booking will be paid."}
+            {closed
+              ? "This booking was cancelled."
+              : "Your vendor will propose how this booking is paid. We'll email you when it's ready to review; nothing is charged until you agree."}
           </p>
         )
       ) : (
@@ -182,6 +194,22 @@ export function BookingPayments({
         </>
       )}
     </section>
+  );
+}
+
+/** Vendors set up payouts before proposing a payable plan, so no customer is asked to pay into a dead end. */
+function PayoutSetupPrompt({ hasPlan }: { hasPlan: boolean }) {
+  return (
+    <div className="surface-raised rounded-card p-4 sm:p-5">
+      <h3 className="font-semibold">Set up payouts to get paid through Evntly</h3>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {hasPlan
+          ? "Your customer can't pay until your payouts are set up. It takes about 5 minutes with Stripe."
+          : "Before you send a payment plan, connect a bank account with Stripe so your customer's payments can reach you. It takes about 5 minutes."}{" "}
+        Your listing and enquiries aren&apos;t affected.
+      </p>
+      <Button size="sm" className="mt-3" nativeButton={false} render={<Link href="/vendor-dashboard/payouts">Set up payouts</Link>} />
+    </div>
   );
 }
 
@@ -338,6 +366,9 @@ function MilestoneCard({
       <p className="mt-2 text-xs text-muted-foreground">
         {stage.detail} · {fundingLabel(m.funding_status)}
       </p>
+      {role === "vendor" && m.work_status !== "cancelled" && (
+        <p className="mt-1 text-xs text-muted-foreground">{vendorAvailability(m)}</p>
+      )}
 
       {m.vendor_note && (
         <p className="mt-3 rounded-xl bg-secondary px-3 py-2 text-sm">
@@ -423,7 +454,9 @@ function MilestoneCard({
               <PaySheet milestoneId={m.id} name={m.name} kind={m.kind} amountCents={m.amount_cents} summary={paySummary} />
             ) : (
               <span className="text-sm text-muted-foreground">
-                {paymentsEnabled ? "Payment opens once the vendor finishes payout setup." : "Online payment isn't switched on yet."}
+                {paymentsEnabled
+                  ? "Your vendor is finishing their payout setup. Nothing is due until then, and we'll email you when you can pay."
+                  : "Online payment is off for this booking. Pay your vendor directly, as agreed in the quote."}
               </span>
             ))}
           {canReview && (

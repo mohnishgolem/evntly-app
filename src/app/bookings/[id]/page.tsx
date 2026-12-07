@@ -91,6 +91,7 @@ export default async function BookingPage({
     work_status: m.work_status,
     funding_status: m.funding_status,
     payout_status: m.payout_status,
+    paid_out_at: m.paid_out_at,
     payment_in_flight: !!m.checkout_session_id && ["unfunded", "processing"].includes(m.funding_status),
     vendor_note: m.vendor_note,
     customer_note: m.customer_note,
