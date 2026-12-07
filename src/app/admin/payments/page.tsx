@@ -67,7 +67,8 @@ export default async function AdminPaymentsPage() {
   const heldCents = held.reduce((s, m) => s + m.amount_cents - (m.refunded_cents ?? 0), 0);
   const commission = all
     .filter((m) => m.payout_status === "paid")
-    .reduce((s, m) => s + commissionCents(m.amount_cents, planById.get(m.plan_id)?.commission_bps ?? 700), 0);
+    // Commission on what was kept: refunds give back Evntly's share of the refunded part.
+    .reduce((s, m) => s + commissionCents(m.amount_cents - (m.refunded_cents ?? 0), planById.get(m.plan_id)?.commission_bps ?? 700), 0);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
