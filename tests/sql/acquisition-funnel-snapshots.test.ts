@@ -18,12 +18,14 @@ const prereqs = `
   create function public.internal_test_user_ids() returns setof text language sql stable security definer set search_path to '' as $$
     select u.id::text from public.users u where u.role = 'admin' or split_part(lower(u.email), '@', 2) = 'evntlyapp.com';
   $$;
-  create table public.vendor_prospects (id uuid primary key default gen_random_uuid(), category text, stage text, do_not_contact boolean default false);
-  create table public.vendor_listing_drafts (id uuid primary key default gen_random_uuid(), origin text, data jsonb default '{}'::jsonb,
+  create table public.vendor_prospects (id uuid primary key default gen_random_uuid(), category text, stage text, do_not_contact boolean default false, email text);
+  create table public.vendor_listing_drafts (id uuid primary key default gen_random_uuid(), origin text, data jsonb default '{}'::jsonb, prospect_id uuid,
     link_sent_at timestamptz, claimed_at timestamptz, revoked_at timestamptz, expires_at timestamptz default now() + interval '30 days');
 `;
 const up = readMigration("migrations/20261212090000_acquisition_funnel_snapshots.sql");
 const down = readMigration("rollbacks/20261212090000_acquisition_funnel_snapshots.down.sql");
+const fix = readMigration("migrations/20261213090000_coverage_exclude_registered.sql");
+const fixDown = readMigration("rollbacks/20261213090000_coverage_exclude_registered.down.sql");
 
 const seed = (A: string, B: string, ADMIN: string) => `
   insert into public.service_providers (id, owner_user_id, name, status, service_type, is_demo) values
@@ -100,4 +102,25 @@ it("rolls back cleanly", { timeout: 60_000 }, async () => {
   );
   expect(left.rows[0].n).toBe(0);
   expect((await d.db.query("select to_regclass('public.acquisition_funnel_snapshots') as t")).rows[0].t).toBeNull();
+});
+
+it("leaves registered and claimed prospects out of the pipeline counts (20261213090000)", { timeout: 60_000 }, async () => {
+  const d = await setupDb([prereqs, up, fix]);
+  await d.db.exec(`
+    insert into public.vendor_prospects (id, category, stage, email) values
+      ('00000000-0000-0000-0000-00000000f001', 'Celebrant', 'interested', ' BOB@dj.com.au '),
+      ('00000000-0000-0000-0000-00000000f002', 'Celebrant', 'interested', null),
+      ('00000000-0000-0000-0000-00000000f003', 'Celebrant', 'interested', ''),
+      ('00000000-0000-0000-0000-00000000f004', 'Celebrant', 'contacted', null);
+    insert into public.vendor_listing_drafts (origin, prospect_id, link_sent_at, claimed_at) values
+      ('assisted', '00000000-0000-0000-0000-00000000f002', now() - interval '2 days', now());
+  `);
+  const cov = (await d.as(d.ADMIN, () => d.db.query("select * from public.admin_category_coverage()"))).rows;
+  // f001 has an account (email match, case and spaces ignored), f002 claimed a draft: both out.
+  expect(cov.find((r) => r.category === "celebrant")).toMatchObject({ interested: 1, contacted: 1 });
+
+  // Rollback restores the old count.
+  await d.db.exec(fixDown);
+  const old = (await d.as(d.ADMIN, () => d.db.query("select * from public.admin_category_coverage()"))).rows;
+  expect(old.find((r) => r.category === "celebrant")).toMatchObject({ interested: 3 });
 });
