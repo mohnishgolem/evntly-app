@@ -9,11 +9,13 @@ const admins: string[] = [];
 const funnel: string[] = [];
 let rpcResult: { data: unknown; error: { message: string } | null } = { data: true, error: null };
 let found: { row: Record<string, unknown>; draft: { businessName: string }; tokenHash: string } | null = null;
+let inviteState: Record<string, unknown> | null = null;
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/funnel-events", () => ({ recordFunnelEvent: vi.fn(async (e: string) => void funnel.push(e)), visitorIdFromCookie: vi.fn() }));
 vi.mock("@/lib/founding/notify", () => ({ emailAdmins: vi.fn(async (subject: string) => void admins.push(subject)) }));
+vi.mock("@/lib/founding/tokens", () => ({ hashInviteToken: () => "h".repeat(64) }));
 vi.mock("@/lib/vendor-journey/server", () => ({
   draftByToken: vi.fn(async () => found),
   draftsDb: () => ({
@@ -21,7 +23,7 @@ vi.mock("@/lib/vendor-journey/server", () => ({
     from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ gte: async () => ({ count: 0 }) }) }) }) }),
   }),
   logDraftEvent: vi.fn(async (_id: string, action: string) => void events.push(action)),
-  inviteStateByToken: vi.fn(),
+  inviteStateByToken: vi.fn(async () => inviteState),
   setDraftCookie: vi.fn(),
 }));
 
@@ -38,6 +40,7 @@ beforeEach(() => {
   admins.length = 0;
   funnel.length = 0;
   rpcResult = { data: true, error: null };
+  inviteState = null;
   found = {
     row: { id: "d1", origin: "assisted", claimed_at: null, prepared_basis: "draft_first_invite" },
     draft: { businessName: "Ivy Floral & Co" },
@@ -61,6 +64,24 @@ describe("draft-first invite", () => {
   it("a database error asks them to try again", async () => {
     rpcResult = { data: null, error: { message: "boom" } };
     expect((await declineClaim("tok", null, form("not_mine")))?.error).toMatch(/try again/);
+  });
+  it("'I use a different email' is refused (no owner email to correct; never re-prepared as owner-yes)", async () => {
+    expect((await declineClaim("tok", null, form("wrong_email")))?.error).toBeTruthy();
+    expect(rpcCalls).toEqual([]);
+    expect(events).toEqual([]);
+  });
+  it("an EXPIRED invite can still be deleted", async () => {
+    found = null;
+    inviteState = { id: "d1", state: "expired", businessName: "Ivy Floral & Co", preparedBasis: "draft_first_invite" };
+    expect(await declineClaim("tok", null, form("not_interested"))).toEqual({ done: "removed" });
+    expect(rpcCalls.map((c) => c.fn)).toEqual(["decline_draft_first_invite"]);
+    expect(admins).toEqual(["A draft-first invite was declined"]);
+  });
+  it("an expired owner-yes draft is not deleted from the page", async () => {
+    found = null;
+    inviteState = { id: "d1", state: "expired", businessName: "Yes Studio", preparedBasis: "owner_yes" };
+    expect(await declineClaim("tok", null, form("not_interested"))).toEqual({ done: "declined" });
+    expect(rpcCalls).toEqual([]);
   });
   it("'Something's wrong' is a report, not a delete", async () => {
     expect(await declineClaim("tok", null, form("wrong_details"))).toEqual({ done: "reported" });

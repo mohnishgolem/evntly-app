@@ -34,9 +34,24 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
 
   if (found?.row.origin === "self") return <OwnDraft token={token} draft={found.draft} />;
 
+  const invite = found ? null : await inviteStateByToken(token);
+  // An expired draft-first invite keeps its one-tap delete (we messaged them
+  // unasked, so the opt-out outlives the link), whatever the claim-first flag.
+  if (invite?.state === "expired" && invite.preparedBasis === "draft_first_invite") {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <h1 className="text-title">This invitation has expired</h1>
+        <p className="mt-3 text-muted-foreground">
+          The draft we prepared for {invite.businessName || "your business"} is no longer claimable. Want it after all? Ask for a new link and
+          we&apos;ll send it in the chat where we messaged you. Not interested? Delete it and we won&apos;t contact you again.
+        </p>
+        <NewLinkRequest token={token} />
+        <DeclinePanel token={token} draftFirst />
+      </div>
+    );
+  }
   if (!found && claimFirst()) {
     // Say what actually happened to this invitation (never a way in).
-    const invite = await inviteStateByToken(token);
     if (invite?.state === "claimed") {
       return (
         <div className="mx-auto max-w-lg px-4 py-16 text-center">

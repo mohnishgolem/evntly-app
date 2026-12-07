@@ -197,7 +197,7 @@ export function AdminDraftForm() {
             <legend className="px-1 text-sm font-semibold">Draft-first invite</legend>
             <p className="text-xs text-muted-foreground">
               Private until they claim it. No owner email: they prove ownership with a code sent to the business&apos;s own channel. &quot;Not for
-              me&quot; on their link cancels it at once and adds them to do-not-contact. Unclaimed invites are deleted after 14 days.
+              me&quot; on their link cancels it at once and adds them to do-not-contact. Links last 14 days; unclaimed invites are deleted a week after that.
             </p>
             <div className="space-y-1.5">
               <Label htmlFor="ad-df-prospect">Prospect ID (required, from Admin → Beta Vendors)</Label>

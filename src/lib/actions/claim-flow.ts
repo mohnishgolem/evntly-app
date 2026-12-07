@@ -12,6 +12,7 @@ import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { claimFirstFor, claimThreeScreens, passwordlessVendorSignIn } from "@/lib/vendor-journey/paths";
 import { claimFirstAutoSave, rememberClaim } from "@/lib/vendor-journey/claim-first";
 import { draftByToken, draftsDb, inviteStateByToken, logDraftEvent } from "@/lib/vendor-journey/server";
+import { hashInviteToken } from "@/lib/founding/tokens";
 import { CONTINUE_PATH } from "@/lib/vendor-journey/handoff";
 import { requestEmailCode } from "@/lib/actions/auth";
 
@@ -171,29 +172,40 @@ export async function declineClaim(token: string, _prev: DeclineState, formData:
   const done = reason === "wrong_details" ? "reported" : reason === "wrong_email" ? "email" : "declined";
   const found = await draftByToken(token);
   const db = draftsDb();
-  if (!found || found.row.origin !== "assisted" || found.row.claimed_at || !db) return { done };
+  if (!db) return { done };
   // Draft-first invite (we never asked them): "Not my business" or "Not
   // interested" cancels it now, deletes the prepared details and adds the
   // business to do-not-contact (decline_draft_first_invite). We err on their
-  // side even if the link was forwarded.
-  if (found.row.prepared_basis === "draft_first_invite" && (reason === "not_mine" || reason === "not_interested")) {
-    const { data: removed, error } = await db.rpc("decline_draft_first_invite", { p_token_hash: found.tokenHash, p_reason: DECLINE_REASONS[reason] });
-    if (error) {
-      console.error("[claim-flow] draft-first decline failed:", error.message);
-      return { error: "That didn't go through. Please try again, or reply to our message and we'll delete it." };
+  // side even if the link was forwarded. This works on an EXPIRED invite too
+  // (the opt-out must outlive the 14-day link); draftByToken only returns live
+  // ones, so an expired link is looked up by its state.
+  const expired = found ? null : await inviteStateByToken(token);
+  const draftFirst = found ? found.row.prepared_basis === "draft_first_invite" : expired?.state === "expired" && expired.preparedBasis === "draft_first_invite";
+  if (draftFirst) {
+    if (reason === "not_mine" || reason === "not_interested") {
+      const { data: removed, error } = await db.rpc("decline_draft_first_invite", { p_token_hash: hashInviteToken(token), p_reason: DECLINE_REASONS[reason] });
+      if (error) {
+        console.error("[claim-flow] draft-first decline failed:", error.message);
+        return { error: "That didn't go through. Please try again, or reply to our message and we'll delete it." };
+      }
+      if (removed) {
+        await recordFunnelEvent("claim_declined", { source: null, detail: reason });
+        const name = (found ? found.draft.businessName : expired?.businessName ?? "").trim() || "A draft-first invite";
+        const { emailAdmins } = await import("@/lib/founding/notify");
+        await emailAdmins(
+          "A draft-first invite was declined",
+          `${name}: chose "${DECLINE_REASONS[reason]}" on the claim page. The draft was deleted and the prospect is now do-not-contact. Don't message them again.`,
+          { label: "Open vendor drafts", path: "/admin/vendor-drafts" }
+        );
+      }
+      return { done: "removed" };
     }
-    if (removed) {
-      await recordFunnelEvent("claim_declined", { source: null, detail: reason });
-      const name = found.draft.businessName.trim() || "A draft-first invite";
-      const { emailAdmins } = await import("@/lib/founding/notify");
-      await emailAdmins(
-        "A draft-first invite was declined",
-        `${name}: chose "${DECLINE_REASONS[reason]}" on the claim page. The draft was deleted and the prospect is now do-not-contact. Don't message them again.`,
-        { label: "Open vendor drafts", path: "/admin/vendor-drafts" }
-      );
-    }
-    return { done: "removed" };
+    // "Details are wrong" is a report, as for any draft. There's no owner email
+    // to correct on these, so "different email" is refused: a corrected email
+    // would re-prepare it as an "owner said yes" draft.
+    if (reason !== "wrong_details") return { error: "Choose an option." };
   }
+  if (!found || found.row.origin !== "assisted" || found.row.claimed_at) return { done };
   if (reason === "wrong_email") {
     // Never changed from here: whoever holds a forwarded link could otherwise
     // send the code (and the business) to their own inbox. Staff confirm the

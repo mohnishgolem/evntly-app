@@ -205,7 +205,12 @@ export async function adminCreateDraftFirstInvite(input: {
     return { error: "Couldn't save the draft." };
   }
   if (typeof draftId === "string") {
-    await db.from("vendor_listing_drafts").update({ campaign: CLAIM_FIRST_PILOT }).eq("id", draftId);
+    const { error: tagError } = await db.from("vendor_listing_drafts").update({ campaign: CLAIM_FIRST_PILOT }).eq("id", draftId);
+    if (tagError) {
+      // The older claim page also handles draft-first invites, but say so.
+      console.error("[admin-drafts] claim-first pilot tag not saved:", tagError.message);
+      await logDraftEvent(draftId, "edited", session.user.id, "claim-first pilot tag failed; older claim page will be shown");
+    }
     if (businessEmail) {
       const { error: beError } = await db
         .from("vendor_listing_drafts")
@@ -355,8 +360,16 @@ export async function adminCorrectOwnerEmail(input: { id: string; email: string;
     permission_at: string | null;
     claimed_at: string | null;
     revoked_at: string | null;
+    prepared_basis?: string | null;
   } | null;
   if (!old || old.origin !== "assisted") return { error: "Draft not found." };
+  // Re-preparing with an email would turn a draft-first invite into an
+  // "owner said yes" draft (different claim-page wording, no automatic
+  // do-not-contact on "Not for me"). If the owner has replied and given an
+  // email, revoke this one and prepare a new draft with "The owner already said yes".
+  if (old.prepared_basis === "draft_first_invite") {
+    return { error: "This is a draft-first invite. If the owner replied with an email, revoke it and prepare a new draft under \"The owner already said yes\"." };
+  }
   if (old.claimed_at) return { error: "This draft has been claimed, so the owner manages their account email now." };
   if (old.revoked_at) return { error: "This draft is cancelled. Prepare a new one with the form." };
   const email = parsed.data.email.trim().toLowerCase();

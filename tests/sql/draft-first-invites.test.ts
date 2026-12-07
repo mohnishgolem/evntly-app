@@ -148,6 +148,12 @@ it("decline: cancels at once, wipes the details, keeps the identity, puts the pr
   const second = await invite(db, { name: "Second", prospect: p2 });
   expect((await db.query(`select public.decline_draft_first_invite('${second.token}', '${"x".repeat(500)}') as r`)).rows[0].r).toBe(true);
 
+  // An expired (not cancelled) invite can still be declined.
+  const p3 = await prospect(db);
+  const old = await invite(db, { name: "Old", prospect: p3, expires: "now() - interval '2 days'" });
+  expect((await db.query(`select public.decline_draft_first_invite('${old.token}', 'no') as r`)).rows[0].r).toBe(true);
+  expect((await db.query(`select do_not_contact from public.vendor_prospects where id='${p3}'`)).rows[0].do_not_contact).toBe(true);
+
   // Owner-yes drafts are not declined this way (staff confirm first).
   const yesToken = hash();
   await db.query(
@@ -156,10 +162,11 @@ it("decline: cancels at once, wipes the details, keeps the identity, puts the pr
   expect((await db.query(`select public.decline_draft_first_invite('${yesToken}', 'no') as r`)).rows[0].r).toBe(false);
 });
 
-it("purge: unclaimed draft-first invites go as soon as they're cancelled or expired; owner-yes keeps 30 days", { timeout: 60_000 }, async () => {
+it("purge: unclaimed draft-first invites go when cancelled, or a week after expiry; owner-yes keeps 30 days", { timeout: 60_000 }, async () => {
   const { db } = await setupDb([prereqs, drafts, ownership, up]);
   const live = await invite(db, { name: "Live", prospect: await prospect(db) });
-  const expired = await invite(db, { name: "Expired", prospect: await prospect(db), expires: "now() - interval '1 day'" });
+  const expired = await invite(db, { name: "Expired", prospect: await prospect(db), expires: "now() - interval '8 days'" });
+  const recent = await invite(db, { name: "Recently expired", prospect: await prospect(db), expires: "now() - interval '1 day'" });
   const declined = await invite(db, { name: "Declined", prospect: await prospect(db) });
   await db.query(`select public.decline_draft_first_invite('${declined.token}', 'no')`);
   const yes = (
@@ -172,6 +179,7 @@ it("purge: unclaimed draft-first invites go as soon as they're cancelled or expi
   const left = (await db.query(`select id from public.vendor_listing_drafts`)).rows.map((x) => x.id);
   expect(left).toContain(live.id);
   expect(left).toContain(yes);
+  expect(left).toContain(recent.id); // keeps its delete button for a week
   expect(left).not.toContain(expired.id);
   expect(left).not.toContain(declined.id);
 });

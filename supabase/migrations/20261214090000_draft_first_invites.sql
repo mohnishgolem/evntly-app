@@ -22,7 +22,9 @@
 --    invitation at once, wipes the prepared details and puts the business on
 --    do-not-contact. (Owner-yes drafts keep today's flow: staff confirm first.)
 -- 4. Privacy: an unclaimed draft-first invite is deleted as soon as it is
---    cancelled or expired, instead of 30 days after expiry.
+--    cancelled, or 7 days after it expires (the expired link keeps its
+--    one-tap delete and "ask for a new link" for that week), instead of 30
+--    days after expiry.
 -- (Research previews keep their documented-permission gate: none exist yet,
 -- and the pilot prepares invites from vendor_prospects.)
 --
@@ -115,9 +117,11 @@ grant execute on function public.prepare_draft_first_invite(text, jsonb, uuid, u
 
 -- 3 ---------------------------------------------------------------------------
 -- "Not for me" from the claim page of a draft-first invite. We never asked
--- them, so we err on their side: cancel now, wipe the prepared details (the
--- identity stays, so the business is never re-drafted), do-not-contact.
--- Returns true when this call did it.
+-- them, so we err on their side: cancel now, wipe the prepared details,
+-- do-not-contact. The do-not-contact flag on the prospect (and its Instagram)
+-- is what stops the business being drafted again; the row itself is purged.
+-- Works on an expired (not cancelled) invite too. Returns true when this call
+-- did it.
 create or replace function public.decline_draft_first_invite(p_token_hash text, p_reason text)
 returns boolean
 language plpgsql
@@ -159,7 +163,7 @@ as $$
   delete from public.vendor_listing_drafts
   where claimed_at is null
     and (expires_at < now() - interval '30 days'
-         or (prepared_basis = 'draft_first_invite' and (revoked_at is not null or expires_at < now())));
+         or (prepared_basis = 'draft_first_invite' and (revoked_at is not null or expires_at < now() - interval '7 days')));
 $$;
 revoke all on function public.purge_expired_vendor_listing_drafts() from public, anon, authenticated;
 
@@ -176,7 +180,8 @@ begin
       '  );' || chr(10) || '$function$',
       '    ,' || chr(10)
       || '    ''20261214090000_draft_first_invites'',' || chr(10)
-      || '      exists (select 1 from pg_catalog.pg_proc where proname = ''prepare_draft_first_invite'')' || chr(10)
+      || '      exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace ns on ns.oid = p.pronamespace' || chr(10)
+      || '              where ns.nspname = ''public'' and p.proname = ''prepare_draft_first_invite'')' || chr(10)
       || '      and exists (select 1 from information_schema.columns where table_schema = ''public''' || chr(10)
       || '                  and table_name = ''vendor_listing_drafts'' and column_name = ''prepared_basis'')' || chr(10)
       || '  );' || chr(10) || '$function$');
