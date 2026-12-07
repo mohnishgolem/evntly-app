@@ -124,3 +124,41 @@ it("leaves registered and claimed prospects out of the pipeline counts (20261213
   const old = (await d.as(d.ADMIN, () => d.db.query("select * from public.admin_category_coverage()"))).rows;
   expect(old.find((r) => r.category === "celebrant")).toMatchObject({ interested: 3 });
 });
+
+it("covers AV & lighting and maps its prospects (20261214090000)", { timeout: 60_000 }, async () => {
+  const av = readMigration("migrations/20261214090000_coverage_av_lighting.sql");
+  const avDown = readMigration("rollbacks/20261214090000_coverage_av_lighting.down.sql");
+  const d = await setupDb([prereqs, up, fix, av]);
+  const map = async (c: string) => (await d.db.query("select public.acquisition_prospect_category($1) as c", [c])).rows[0].c;
+  expect(await map("av_lighting")).toBe("av_lighting");
+  expect(await map("AV hire")).toBe("av_lighting");
+  expect(await map("Audio visual")).toBe("av_lighting");
+  expect(await map("Event lighting")).toBe("av_lighting");
+  expect(await map("PA hire")).toBe("av_lighting");
+  // A DJ who also brings lights is still a DJ; other categories are unchanged.
+  expect(await map("DJ & lighting")).toBe("dj");
+  expect(await map("Balloon hire")).toBe("decorator");
+  expect(await map("Wedding florist")).toBe("florist");
+  expect(await map("Photo booth hire")).toBeNull();
+
+  await d.db.exec(`
+    insert into public.service_providers (id, owner_user_id, name, status, service_type, is_demo) values
+      ('sp-av', '${d.A}', 'Alice AV', 'approved', 'av_lighting', false);
+    insert into public.portfolio_items (provider_id) values ('sp-av'), ('sp-av'), ('sp-av');
+    insert into public.vendor_packages (provider_id) values ('sp-av');
+    insert into public.vendor_prospects (category, stage) values ('AV hire', 'interested'), ('Event lighting', 'contacted');
+  `);
+  const cov = (await d.as(d.ADMIN, () => d.db.query("select * from public.admin_category_coverage()"))).rows;
+  expect(cov).toHaveLength(12);
+  expect(cov.at(-1)).toMatchObject({ category: "av_lighting", min_target: 1, aim: 2, max_target: 3, live: 1, interested: 1, contacted: 1, status: "thin" });
+  await d.db.query("select public.take_acquisition_snapshot()");
+  const snaps = (await d.as(d.ADMIN, () => d.db.query("select * from public.admin_acquisition_snapshots(7)"))).rows;
+  expect(snaps.find((r) => r.category === "av_lighting")).toMatchObject({ live: 1 });
+
+  // Rollback: back to 11 categories, AV prospects unmapped, AV snapshot rows gone.
+  await d.db.exec(avDown);
+  const old = (await d.as(d.ADMIN, () => d.db.query("select * from public.admin_category_coverage()"))).rows;
+  expect(old).toHaveLength(11);
+  expect(await map("AV hire")).toBe("decorator");
+  expect((await d.db.query("select count(*)::int as n from public.acquisition_funnel_snapshots where category = 'av_lighting'")).rows[0].n).toBe(0);
+});
