@@ -252,6 +252,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/beta-vendors", label: "Beta Vendors", icon: Award },
   { href: "/admin/setup-requests", label: "Setup Requests", icon: Wand2 },
   { href: "/admin/live-vendors", label: "Live Vendors", icon: Target },
+  { href: "/admin/outreach-approvals", label: "Outreach Approvals", icon: Inbox },
   { href: "/admin/vendor-acquisition", label: "Vendor Acquisition", icon: Radar },
   { href: "/admin/vendor-drafts", label: "Vendor Drafts", icon: FilePen },
   { href: "/admin/workers", label: "Workers", icon: UserCheck },
