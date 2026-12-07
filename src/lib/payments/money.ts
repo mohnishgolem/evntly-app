@@ -15,6 +15,15 @@ export function vendorPayoutCents(amountCents: number, commissionBps: number) {
   return amountCents - commissionCents(amountCents, commissionBps);
 }
 
+/**
+ * What the vendor receives across a plan's payments. Each payment is paid
+ * out (and its commission rounded) on its own, so this can differ by a cent
+ * or two from vendorPayoutCents of the plan's total.
+ */
+export function planPayoutCents(amountsCents: number[], commissionBps: number) {
+  return amountsCents.reduce((sum, cents) => sum + vendorPayoutCents(cents, commissionBps), 0);
+}
+
 /** "$1,234.50" — whole dollars drop the cents. */
 export function formatAud(cents: number) {
   const dollars = cents / 100;
