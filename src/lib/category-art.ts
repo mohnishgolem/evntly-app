@@ -33,6 +33,7 @@ const SHORT_LABELS: Record<string, string> = {
   mc: "MCs",
   makeup_artist: "Makeup",
   event_planner: "Planners",
+  av_lighting: "AV",
 };
 
 export function categoryShortLabel(value: string, fallback: string): string {

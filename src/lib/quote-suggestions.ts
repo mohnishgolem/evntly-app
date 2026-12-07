@@ -20,6 +20,7 @@ const SERVICES: Record<VendorCategory, string[]> = {
   cakes_desserts: ["Wedding cakes", "Celebration cakes", "Dessert tables", "Cupcakes", "Dietary options (gluten-free, vegan)"],
   caterer: ["Canapés", "Buffet catering", "Plated dinners", "Grazing tables", "Staff and service"],
   event_planner: ["Full event planning", "On-the-day coordination", "Vendor bookings", "Budget planning", "Run sheets"],
+  av_lighting: ["PA and sound system", "Microphones for speeches", "Stage and dance floor lighting", "Uplighting", "Projector or screens", "Technician on the day"],
   venue: ["Ceremony space", "Reception space", "In-house catering", "Bar packages", "Accommodation nearby"],
 };
 
@@ -36,6 +37,7 @@ const NEEDS: Record<VendorCategory, string> = {
   caterer: "Your date, venue, guest numbers, style of service and dietary needs",
   event_planner: "Your date, type of event, guest numbers and budget",
   venue: "Your date, type of event and guest numbers",
+  av_lighting: "Your date, venue, guest numbers, and what you need: sound, lighting, screens or all three",
 };
 
 /** One-tap reply times (hours). */

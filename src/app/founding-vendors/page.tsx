@@ -54,7 +54,7 @@ const STEPS: Point[] = [
 const FAQ = [
   {
     q: "Who can join?",
-    a: `Event vendors based in ${LAUNCH_CITY} with an ABN: photographers, decorators, DJs, celebrants, florists, caterers, cake and dessert makers, videographers, MCs, makeup artists and event planners.`,
+    a: `Event vendors based in ${LAUNCH_CITY} with an ABN: photographers, decorators, DJs, celebrants, florists, caterers, cake and dessert makers, videographers, MCs, makeup artists, event planners and AV & lighting companies.`,
   },
   {
     q: "Does it cost anything?",

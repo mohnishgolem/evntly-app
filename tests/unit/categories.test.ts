@@ -8,6 +8,9 @@ import {
   isLaunchCategory,
   isVendorCategory,
 } from "@/lib/config";
+import { categoryNoun } from "@/lib/planner/checklist";
+import { categoryPluralNoun } from "@/lib/planner/recommendations";
+import { categoryPath, categoryTitle } from "@/lib/seo";
 
 describe("launch categories", () => {
   it("feature the Ecosystem Strategy focus set", () => {
@@ -48,5 +51,15 @@ describe("launch categories", () => {
   it("list cake and dessert makers as a live category", () => {
     expect(isLaunchCategory("cakes_desserts")).toBe(true);
     expect(categoryLabel("cakes_desserts")).toBe("Cakes & Desserts");
+  });
+
+  it("list AV & lighting as a live category with readable wording", () => {
+    expect(isLaunchCategory("av_lighting")).toBe(true);
+    expect(categoryLabel("av_lighting")).toBe("AV & Lighting");
+    expect(categoryPlural("av_lighting")).toBe("AV and lighting companies");
+    expect(categoryPluralNoun("av_lighting")).toBe("AV and lighting companies");
+    expect(categoryNoun("av_lighting")).toBe("AV & lighting");
+    expect(categoryPath("av_lighting")).toBe("/sydney/av-lighting");
+    expect(categoryTitle("av_lighting")).toBe("AV & Lighting Hire");
   });
 });

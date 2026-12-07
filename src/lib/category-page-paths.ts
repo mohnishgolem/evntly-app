@@ -13,6 +13,7 @@ export const LIVE_CATEGORY_SLUGS = [
   "mcs",
   "makeup-artists",
   "event-planners",
+  "av-lighting",
 ] as const;
 
 /**
