@@ -19,6 +19,7 @@ daily report task.
 | `evntly-meta-verified-roi` | Judge Meta Ads on verified registrations / completed listings, not clicks. | No |
 | `evntly-daily-acquisition-report` | Daily targets, conversion report, what's waiting for Sai. | Local report + Desk snapshot |
 | `reverse-engineer-app` | Study a public competitor app (UI, journeys, observable tech) after checking its robots.txt and terms; compare with Evntly; ranked plan; build original versions only after approval. `/reverse-engineer-app <URL>` | Local analysis folder (gitignored); code only on a branch after Sai approves |
+| `evntly-error-autofix` | Daily: triage new production errors, have the engineer fix real bugs (test first) and QA review them, commit on `fix/err-*` for Sai to push; open/merge the PR after Sai pushes and CI passes; confirm the error stopped. | Local ledger + report in `outreach/errors/`; code only on fix branches; never pushes |
 
 ## Hard rules (apply to every skill)
 
