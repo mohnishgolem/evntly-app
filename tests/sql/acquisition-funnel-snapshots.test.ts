@@ -125,9 +125,9 @@ it("leaves registered and claimed prospects out of the pipeline counts (20261213
   expect(old.find((r) => r.category === "celebrant")).toMatchObject({ interested: 3 });
 });
 
-it("covers AV & lighting and maps its prospects (20261214090000)", { timeout: 60_000 }, async () => {
-  const av = readMigration("migrations/20261214090000_coverage_av_lighting.sql");
-  const avDown = readMigration("rollbacks/20261214090000_coverage_av_lighting.down.sql");
+it("covers AV & lighting and maps its prospects (20261215090000)", { timeout: 60_000 }, async () => {
+  const av = readMigration("migrations/20261215090000_coverage_av_lighting.sql");
+  const avDown = readMigration("rollbacks/20261215090000_coverage_av_lighting.down.sql");
   const d = await setupDb([prereqs, up, fix, av]);
   const map = async (c: string) => (await d.db.query("select public.acquisition_prospect_category($1) as c", [c])).rows[0].c;
   expect(await map("av_lighting")).toBe("av_lighting");

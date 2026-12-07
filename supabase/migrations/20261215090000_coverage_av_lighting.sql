@@ -4,7 +4,7 @@
 -- ("AV hire", "Audio visual", "Event lighting", "PA hire"). Targets start
 -- small (min 1, aim 2, max 3): a new, niche category.
 -- Same function signatures; callers unchanged. Re-takes today's snapshot.
--- Rollback: supabase/rollbacks/20261214090000_coverage_av_lighting.down.sql
+-- Rollback: supabase/rollbacks/20261215090000_coverage_av_lighting.down.sql
 
 create or replace function public.acquisition_prospect_category(p_category text)
 returns text

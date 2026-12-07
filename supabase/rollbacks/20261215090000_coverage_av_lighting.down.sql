@@ -1,4 +1,4 @@
--- Rollback for 20261214090000: restore the 20261212090000 category mapping
+-- Rollback for 20261215090000: restore the 20261212090000 category mapping
 -- and the 20261213090000 coverage targets, and drop av_lighting snapshot rows.
 
 create or replace function public.acquisition_prospect_category(p_category text)
