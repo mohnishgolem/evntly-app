@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase } from "./fake-supabase";
 import { commissionCents, formatAud, formatAudDollars, parseDollarsToCents, planPayoutCents, suggestSplit, vendorPayoutCents } from "@/lib/payments/money";
-import { milestoneStage } from "@/lib/payments/status";
+import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
 
 // ── Real Stripe client, fake network ────────────────────────────────────
 type Call = { method: string; path: string; body: URLSearchParams; headers: Record<string, string> };
@@ -126,6 +126,20 @@ describe("money", () => {
     expect(s.deposit + s.milestones.reduce((a, b) => a + b, 0)).toBe(100001);
     expect(formatAud(250000)).toBe("$2,500");
     expect(formatAud(12345)).toBe("$123.45");
+  });
+});
+
+describe("adminCanRefund", () => {
+  it("offers a refund for any paid payment, including one already released to the vendor", () => {
+    expect(adminCanRefund({ funding_status: "funded", payout_status: "not_started" })).toBe(true);
+    expect(adminCanRefund({ funding_status: "funded", payout_status: "paid" })).toBe(true);
+    expect(adminCanRefund({ funding_status: "funded", payout_status: "failed" })).toBe(true);
+  });
+
+  it("doesn't offer one mid-payout, unpaid or already refunded", () => {
+    expect(adminCanRefund({ funding_status: "funded", payout_status: "processing" })).toBe(false);
+    expect(adminCanRefund({ funding_status: "unfunded", payout_status: "not_started" })).toBe(false);
+    expect(adminCanRefund({ funding_status: "refunded", payout_status: "reversed" })).toBe(false);
   });
 });
 
