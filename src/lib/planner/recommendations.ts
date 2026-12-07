@@ -7,12 +7,12 @@ import { categoryNoun } from "@/lib/planner/checklist";
 
 /** Categories that usually matter for each event type, most important first. */
 const RELEVANCE: Record<string, string[]> = {
-  Wedding: ["photographer", "celebrant", "videographer", "florist", "decorator", "makeup_artist", "dj", "mc", "cakes_desserts", "caterer", "event_planner"],
+  Wedding: ["photographer", "celebrant", "videographer", "florist", "decorator", "makeup_artist", "dj", "mc", "cakes_desserts", "caterer", "event_planner", "av_lighting"],
   Engagement: ["photographer", "decorator", "florist", "dj", "cakes_desserts", "caterer", "makeup_artist", "videographer", "mc"],
   Birthday: ["decorator", "cakes_desserts", "dj", "photographer", "caterer", "mc", "florist", "makeup_artist"],
-  Corporate: ["caterer", "photographer", "videographer", "mc", "decorator", "dj", "event_planner", "florist"],
+  Corporate: ["caterer", "photographer", "videographer", "mc", "decorator", "dj", "av_lighting", "event_planner", "florist"],
   Cultural: ["decorator", "caterer", "photographer", "videographer", "dj", "mc", "makeup_artist", "florist", "cakes_desserts"],
-  Party: ["dj", "decorator", "caterer", "cakes_desserts", "photographer", "mc", "florist"],
+  Party: ["dj", "decorator", "caterer", "cakes_desserts", "photographer", "mc", "florist", "av_lighting"],
 };
 
 /** One line on why a category helps, written for the planner (not an ad). */
@@ -28,6 +28,7 @@ const WHY: Record<string, string> = {
   caterer: "Food sized to your guest list and dietary needs.",
   celebrant: "Your ceremony, written with you, and the legal paperwork.",
   event_planner: "Someone to coordinate vendors and the day itself.",
+  av_lighting: "Sound, lighting and screens sized to your room.",
 };
 
 export type Recommendation = {
@@ -50,6 +51,7 @@ export function relevantCategories(eventType: string) {
 export function categoryPluralNoun(service: string) {
   const noun = categoryNoun(service);
   if (service === "cakes_desserts") return "cake and dessert makers";
+  if (service === "av_lighting") return "AV and lighting companies";
   return noun.endsWith("s") ? noun : `${noun}s`;
 }
 

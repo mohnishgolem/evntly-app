@@ -12,6 +12,7 @@ import {
   HeartHandshake,
   Landmark,
   Cake,
+  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,6 +31,7 @@ export const VENDOR_CATEGORIES = [
   { value: "mc", label: "MC", icon: Mic },
   { value: "makeup_artist", label: "Makeup Artist", icon: Sparkles },
   { value: "event_planner", label: "Event Planner", icon: ClipboardList },
+  { value: "av_lighting", label: "AV & Lighting", icon: SlidersHorizontal },
 ] as const;
 
 export type VendorCategory = (typeof VENDOR_CATEGORIES)[number]["value"];
@@ -131,6 +133,7 @@ export function categoryLabel(value: string) {
 const CATEGORY_PLURALS: Record<string, string> = {
   dj: "DJs",
   cakes_desserts: "cake and dessert makers",
+  av_lighting: "AV and lighting companies",
 };
 
 export function categoryPlural(value: string) {
@@ -155,6 +158,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   event_planner: "#16a34a",
   celebrant: "#ea580c",
   venue: "#0d9488",
+  av_lighting: "#4f46e5",
 };
 
 export function categoryColor(value: string) {

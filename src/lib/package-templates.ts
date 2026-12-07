@@ -124,6 +124,15 @@ const TEMPLATES: Record<VendorCategory, PackageTemplate[]> = {
       inclusions: ["Consultation before the day", "Makeup application"],
     },
   ],
+  av_lighting: [
+    {
+      label: "Sound & lighting",
+      name: "Sound & lighting",
+      description: "Sound and lighting for your event, set up and packed down for you.",
+      includedHours: null,
+      inclusions: ["PA system and microphone", "Event lighting", "Set-up and pack-down"],
+    },
+  ],
   event_planner: [
     {
       label: "On-the-day coordination",

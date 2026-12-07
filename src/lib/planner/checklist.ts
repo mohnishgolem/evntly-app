@@ -100,6 +100,7 @@ export function daysBetween(fromIso: string, toIso: string) {
 
 /** "photographer", "DJ", "cakes & desserts": a category inside a sentence. */
 export function categoryNoun(service: string) {
+  if (service === "av_lighting") return "AV & lighting";
   const label = categoryLabel(service);
   return /^[A-Z]{2,}$/.test(label) ? label : label.toLowerCase();
 }

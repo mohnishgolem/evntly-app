@@ -81,6 +81,7 @@ const CATEGORY_HEADINGS: Record<VendorCategory, string> = {
   mc: "MCs",
   makeup_artist: "Makeup Artists",
   event_planner: "Event Planners",
+  av_lighting: "AV & Lighting",
 };
 
 // URL slugs: plural, hyphenated, matching how people search.
@@ -97,6 +98,7 @@ const CATEGORY_SLUGS: Record<VendorCategory, string> = {
   mc: "mcs",
   makeup_artist: "makeup-artists",
   event_planner: "event-planners",
+  av_lighting: "av-lighting",
 };
 
 // One factual line per category: what they do at the kinds of events people
@@ -114,6 +116,7 @@ const CATEGORY_INTROS: Record<VendorCategory, string> = {
   mc: "An MC to host your wedding reception, engagement party, milestone birthday, corporate event or cultural celebration.",
   makeup_artist: "Bridal and event hair and makeup for weddings, engagements, formals, parties and photoshoots.",
   event_planner: "Hand the planning to someone who does it every week: weddings, birthdays, engagements, corporate events and more.",
+  av_lighting: "Sound systems, microphones, lighting and screens for weddings, parties, corporate functions and cultural events.",
 };
 
 // Search-facing page titles and H1s, phrased the way people search
@@ -132,6 +135,7 @@ const CATEGORY_TITLES: Record<VendorCategory, string> = {
   mc: "MCs for Hire",
   makeup_artist: "Bridal & Event Makeup Artists",
   event_planner: "Event & Party Planners",
+  av_lighting: "AV & Lighting Hire",
 };
 
 // "Before you book" checklists: practical questions to ask, written for
@@ -196,6 +200,11 @@ const CATEGORY_TIPS: Record<VendorCategory, string[]> = {
     "Agree on what's included: full planning, on-the-day coordination, or both.",
     "Ask how they work with your other vendors and who your contact is on the day.",
     "Check how they charge: a flat fee, hourly or a percentage of the budget.",
+  ],
+  av_lighting: [
+    "Tell them the room size, guest numbers and what's happening: speeches, a band, a DJ or a presentation.",
+    "Ask whether a technician stays for the event or only sets up and packs down.",
+    "Check your venue's power, access times and any in-house AV rules before you book.",
   ],
 };
 
