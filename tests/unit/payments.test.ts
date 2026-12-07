@@ -1,7 +1,18 @@
 import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase } from "./fake-supabase";
-import { commissionCents, formatAud, formatAudDollars, parseDollarsToCents, planPayoutCents, suggestSplit, vendorPayoutCents } from "@/lib/payments/money";
+import {
+  commissionCents,
+  formatAud,
+  formatAudDollars,
+  parseDollarsToCents,
+  planPayoutCents,
+  planRefund,
+  suggestSplit,
+  vendorPayoutAfterRefunds,
+  vendorPayoutCents,
+  vendorRefundShare,
+} from "@/lib/payments/money";
 import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
 
 // ── Real Stripe client, fake network ────────────────────────────────────
@@ -51,6 +62,7 @@ const {
   handleChargeRefunded,
   handleTransfer,
   syncConnectedAccount,
+  reconcileWithStripe,
 } = await import("@/lib/payments/server");
 const { POST } = await import("@/app/api/stripe/webhook/route");
 
@@ -601,19 +613,19 @@ describe("refundMilestone", () => {
     db({ payment_milestones: { data: paidOut }, "payment_milestones:update": refundedRow, payment_plans: { data: plan } });
     reversalOk();
     refundOk();
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({});
+    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
     expect(stripeCalls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /v1/transfers/tr_1/reversals", "POST /v1/refunds"]);
     expect(refundEvents()).toEqual(["payout_reversed", "refunded"]);
     expect(subjects()).toEqual(["Refund issued: Event night", "Payout reversed: Event night"]);
     const vendorMail = notify.mock.calls[1][0] as { lines: string[] };
-    expect(vendorMail.lines.join(" ")).toContain("$325.50 released to you for it has been taken back");
+    expect(vendorMail.lines.join(" ")).toContain("$325.50 of what was released to you for it has been taken back");
   });
 
   it("tells the vendor their balance isn't touched when the payment hadn't been released", async () => {
     const held = { ...paidOut, payout_status: "not_started", transfer_id: null };
     db({ payment_milestones: { data: held }, "payment_milestones:update": { data: { ...held, funding_status: "refunded" } }, payment_plans: { data: plan } });
     refundOk();
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({});
+    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
     expect(stripeCalls.map((c) => c.path)).toEqual(["/v1/refunds"]);
     expect(subjects()).toEqual(["Refund issued: Event night", "Payment refunded: Event night"]);
     expect((notify.mock.calls[1][0] as { lines: string[] }).lines.join(" ")).toContain("isn't affected");
@@ -644,7 +656,7 @@ describe("refundMilestone", () => {
     });
     stripeRoutes["GET /v1/transfers/tr_1"] = () => ({ json: { id: "tr_1", object: "transfer", amount: 32550, amount_reversed: 32550 } });
     refundOk();
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({});
+    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
     expect(refundEvents()).toEqual(["payout_reversed", "refunded"]);
   });
 
@@ -655,14 +667,20 @@ describe("refundMilestone", () => {
     const res = await refundMilestone(milestone.id, "Customer cancelled");
     expect(res.error).toMatch(/payout was taken back, but the refund to the customer failed/);
     expect(refundEvents()).toEqual(["payout_reversed", "refund_failed"]);
-    expect(current.writes).toContainEqual(expect.objectContaining({ table: "payment_milestones", payload: { payout_status: "reversed" } }));
+    expect(current.writes).toContainEqual(
+      expect.objectContaining({ table: "payment_milestones", payload: { reversed_cents: 32550, payout_status: "reversed" } })
+    );
 
     // Retry: the payout is already reversed, so only the refund is attempted, with a new key.
     const firstKey = stripeCalls.find((c) => c.path === "/v1/refunds")!.headers["idempotency-key"];
     stripeCalls = [];
-    db({ payment_milestones: { data: { ...paidOut, payout_status: "reversed" } }, "payment_milestones:update": refundedRow, payment_plans: { data: plan } });
+    db({
+      payment_milestones: { data: { ...paidOut, payout_status: "reversed", reversed_cents: 32550 } },
+      "payment_milestones:update": refundedRow,
+      payment_plans: { data: plan },
+    });
     refundOk();
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({});
+    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
     expect(stripeCalls.map((c) => c.path)).toEqual(["/v1/refunds"]);
     expect(stripeCalls[0].headers["idempotency-key"]).not.toBe(firstKey);
   });
@@ -671,7 +689,7 @@ describe("refundMilestone", () => {
     db({ payment_milestones: { data: paidOut }, "payment_milestones:update": { data: null }, payment_plans: { data: plan } });
     reversalOk();
     refundOk();
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({});
+    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
     expect(notify).not.toHaveBeenCalled();
     expect(current.writes).toContainEqual(expect.objectContaining({ payload: { refund_id: "re_1" } }));
   });
@@ -683,13 +701,13 @@ describe("refundMilestone", () => {
     notify.mockImplementationOnce(() => {
       throw new Error("`after` was called outside a request scope");
     });
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({});
+    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
     expect(refundEvents()).toEqual(["payout_reversed", "refunded"]);
     expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Post-refund") }));
   });
 
   it("logs a failed refund when Stripe refuses it", async () => {
-    db({ payment_milestones: { data: { ...paidOut, payout_status: "not_started", transfer_id: null } } });
+    db({ payment_milestones: { data: { ...paidOut, payout_status: "not_started", transfer_id: null } }, payment_plans: { data: plan } });
     stripeRoutes["POST /v1/refunds"] = () => ({
       status: 400,
       json: { error: { message: "Charge already refunded", type: "invalid_request_error" } },
@@ -732,7 +750,7 @@ describe("refunds and reversals made in the Stripe dashboard", () => {
       payment_plans: { data: plan },
     });
     await handleChargeRefunded(charge(10000));
-    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { funding_status: "partially_refunded" } }));
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { funding_status: "partially_refunded", refunded_cents: 10000 } }));
     const mail = notify.mock.calls[0][0] as { heading: string; lines: string[] };
     expect(mail.heading).toBe("Part of your payment has been refunded");
     expect(mail.lines[0]).toContain("$100");
@@ -1118,5 +1136,163 @@ describe("syncConnectedAccount (vendor finishes payout setup)", () => {
     db(results(false, [{ id: milestone.id }]));
     await syncConnectedAccount(account("pending"));
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("partial refund maths", () => {
+  // $350 payment, 7% commission: vendor's share $325.50, Evntly $24.50.
+  const base = { amountCents: 35000, commissionBps: 700, refundedCents: 0, transferredCents: null, reversedCents: 0 };
+
+  it("splits a refund in proportion between the vendor and Evntly's commission", () => {
+    const r = planRefund({ ...base, refundCents: 10000 });
+    expect(r).toEqual({ vendorCents: 9300, commissionCents: 700, reverseCents: 0, full: false });
+  });
+
+  it("adds up exactly to a full refund across several partial ones", () => {
+    let refunded = 0;
+    let vendor = 0;
+    let commission = 0;
+    for (const part of [3333, 3333, 3334, 25000]) {
+      const r = planRefund({ ...base, refundedCents: refunded, refundCents: part });
+      refunded += part;
+      vendor += r.vendorCents;
+      commission += r.commissionCents;
+    }
+    expect(refunded).toBe(35000);
+    expect(vendor).toBe(vendorPayoutCents(35000, 700));
+    expect(commission).toBe(commissionCents(35000, 700));
+  });
+
+  it("takes back the vendor's share when they've been paid, and never more than was sent", () => {
+    const paid = { ...base, transferredCents: 32550 };
+    expect(planRefund({ ...paid, refundCents: 10000 }).reverseCents).toBe(9300);
+    expect(planRefund({ ...paid, refundedCents: 10000, reversedCents: 9300, refundCents: 25000 }).reverseCents).toBe(32550 - 9300);
+  });
+
+  it("accounts for a vendor who was paid less because part was refunded before release", () => {
+    // $100 refunded before release: vendor was sent their share of $250.
+    const sent = vendorPayoutAfterRefunds(35000, 700, 10000);
+    expect(sent).toBe(32550 - 9300);
+    // Refunding the rest takes back exactly what was sent.
+    const r = planRefund({ ...base, refundedCents: 10000, refundCents: 25000, transferredCents: sent });
+    expect(r.reverseCents).toBe(sent);
+    expect(r.full).toBe(true);
+  });
+
+  it("refuses to refund more than what's left", () => {
+    expect(() => planRefund({ ...base, refundedCents: 30000, refundCents: 6000 })).toThrow();
+    expect(() => vendorRefundShare(35000, 700, 40000)).toThrow();
+  });
+});
+
+describe("refundMilestone: partial refunds", () => {
+  const paidOut = { ...milestone, funding_status: "funded", payout_status: "paid", transfer_id: "tr_1", payment_intent_id: "pi_1", payout_cents: 32550, refunded_cents: 0, reversed_cents: 0 };
+
+  it("takes back only the vendor's share and refunds the part asked for", async () => {
+    db({
+      payment_milestones: { data: paidOut },
+      "payment_milestones:update": { data: { ...paidOut, funding_status: "partially_refunded", refunded_cents: 10000, reversed_cents: 9300 } },
+      payment_plans: { data: plan },
+    });
+    stripeRoutes["POST /v1/transfers/tr_1/reversals"] = () => ({ json: { id: "trr_1", object: "transfer_reversal" } });
+    stripeRoutes["POST /v1/refunds"] = () => ({ json: { id: "re_1", object: "refund", status: "succeeded", amount: 10000 } });
+
+    expect(await refundMilestone(milestone.id, "Shorter set", { amountCents: 10000, actorUserId: "admin-1" })).toEqual({ refundedCents: 10000 });
+    const reversal = stripeCalls.find((c) => c.path === "/v1/transfers/tr_1/reversals")!;
+    expect(reversal.body.get("amount")).toBe("9300");
+    expect(stripeCalls.find((c) => c.path === "/v1/refunds")!.body.get("amount")).toBe("10000");
+    // Payout only partly taken back: it stays "paid".
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { reversed_cents: 9300 } }));
+    expect(current.writes).toContainEqual(
+      expect.objectContaining({ payload: { funding_status: "partially_refunded", refunded_cents: 10000, refund_id: "re_1" } })
+    );
+    const logged = current.writes.filter((w) => w.table === "payment_events").map((w) => w.payload as Record<string, unknown>);
+    expect(logged.map((e) => e.event)).toEqual(["payout_reversed", "partially_refunded"]);
+    expect(logged.every((e) => e.actor_user_id === "admin-1")).toBe(true);
+    expect(logged[1].detail).toMatchObject({ refund_cents: 10000, vendor_share_cents: 9300, commission_returned_cents: 700 });
+    const vendorMail = notify.mock.calls[1][0] as { subject: string; lines: string[] };
+    expect(vendorMail.subject).toBe("Payout reversed: Event night");
+    expect(vendorMail.lines.join(" ")).toContain("$93 of what was released");
+  });
+
+  it("refunds a held payment without touching Stripe transfers, and tells the vendor what they'll get", async () => {
+    const held = { ...paidOut, payout_status: "not_started", transfer_id: null, payout_cents: null };
+    db({
+      payment_milestones: { data: held },
+      "payment_milestones:update": { data: { ...held, funding_status: "partially_refunded", refunded_cents: 10000 } },
+      payment_plans: { data: plan },
+    });
+    stripeRoutes["POST /v1/refunds"] = () => ({ json: { id: "re_1", object: "refund", status: "succeeded", amount: 10000 } });
+    await refundMilestone(milestone.id, "Shorter set", { amountCents: 10000 });
+    expect(stripeCalls.map((c) => c.path)).toEqual(["/v1/refunds"]);
+    expect((notify.mock.calls[1][0] as { lines: string[] }).lines.join(" ")).toContain("you'll receive $232.50");
+  });
+
+  it("refuses an amount bigger than what's left, before calling Stripe", async () => {
+    db({ payment_milestones: { data: { ...paidOut, funding_status: "partially_refunded", refunded_cents: 30000 } }, payment_plans: { data: plan } });
+    const res = await refundMilestone(milestone.id, "Too much", { amountCents: 6000 });
+    expect(res.error).toBe("You can refund up to $50 of this payment.");
+    expect(stripeCalls).toHaveLength(0);
+  });
+
+  it("pays the vendor their share of what's left when a partly refunded payment is released", async () => {
+    db({
+      "rpc:claim_milestone_payout": { data: [{ ...milestone, funding_status: "partially_refunded", refunded_cents: 10000 }] },
+      payment_plans: { data: plan },
+      stripe_accounts: { data: { account_id: "acct_1" } },
+    });
+    stripeRoutes["POST /v1/transfers"] = () => ({ json: { id: "tr_9", object: "transfer", amount: 23250 } });
+    expect(await releaseMilestone(milestone.id)).toEqual({ released: true });
+    expect(stripeCalls.find((c) => c.path === "/v1/transfers")!.body.get("amount")).toBe("23250");
+  });
+
+  it("records a webhook refund only once, even after the admin button already did", async () => {
+    // The button moved refunded_cents to 10000; the matching webhook sees nothing new.
+    db({ payment_milestones: { data: { id: milestone.id, plan_id: "plan-1", refunded_cents: 10000 } } });
+    await handleChargeRefunded({ id: "ch_1", object: "charge", amount: 35000, amount_refunded: 10000 } as never);
+    expect(current.writes).toHaveLength(0);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("doesn't flag Evntly's own partial reversal as a dashboard reversal", async () => {
+    db({ payment_milestones: { data: { id: milestone.id, plan_id: "plan-1", payout_status: "paid", transfer_id: "tr_1", reversed_cents: 9300 } } });
+    await handleTransfer({ id: "tr_1", amount: 32550, amount_reversed: 9300, reversed: false, metadata: { milestone_id: milestone.id } } as never);
+    expect(recordError).not.toHaveBeenCalled();
+  });
+});
+
+describe("reconcileWithStripe", () => {
+  const row = { ...milestone, funding_status: "funded", payout_status: "paid", payment_intent_id: "pi_1", transfer_id: "tr_1", payout_cents: 32550, refunded_cents: 0, reversed_cents: 0, work_status: "approved" };
+  const pi = (charge: object, status = "succeeded") =>
+    (stripeRoutes["GET /v1/payment_intents/pi_1"] = () => ({ json: { id: "pi_1", object: "payment_intent", status, latest_charge: { id: "ch_1", object: "charge", amount_refunded: 0, disputed: false, ...charge } } }));
+  const transfer = (t: object = {}) => (stripeRoutes["GET /v1/transfers/tr_1"] = () => ({ json: { id: "tr_1", object: "transfer", amount: 32550, amount_reversed: 0, ...t } }));
+
+  it("reports nothing when Evntly and Stripe agree, and changes nothing", async () => {
+    db({ payment_milestones: { data: [row] }, payment_plans: { data: [plan] } });
+    pi({});
+    transfer();
+    expect(await reconcileWithStripe()).toEqual({ checked: 1, mismatches: [] });
+    expect(current.writes).toHaveLength(0);
+    expect(stripeCalls.every((c) => c.method === "GET")).toBe(true);
+  });
+
+  it("finds refunds, disputes and reversals Evntly didn't record", async () => {
+    db({ payment_milestones: { data: [row] }, payment_plans: { data: [plan] } });
+    pi({ amount_refunded: 5000, disputed: true });
+    transfer({ amount_reversed: 1000 });
+    const { mismatches } = await reconcileWithStripe();
+    expect(mismatches.map((m) => m.issue)).toEqual([
+      "Refunded amounts differ",
+      "Disputed with the bank but not marked disputed",
+      "Amount taken back from the vendor differs",
+    ]);
+    expect(mismatches[0]).toMatchObject({ evntly: "$0", stripe: "$50", bookingId: "b-1" });
+  });
+
+  it("finds a payment Stripe never completed but Evntly calls paid", async () => {
+    db({ payment_milestones: { data: [{ ...row, transfer_id: null, payout_status: "not_started" }] }, payment_plans: { data: [plan] } });
+    pi({}, "requires_payment_method");
+    const { mismatches } = await reconcileWithStripe();
+    expect(mismatches.map((m) => m.issue)).toEqual(["Recorded as paid but Stripe disagrees"]);
   });
 });

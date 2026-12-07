@@ -2100,6 +2100,8 @@ export type Database = {
           plan_id: string
           position: number
           refund_id: string | null
+          refunded_cents: number
+          reversed_cents: number
           submitted_at: string | null
           transfer_id: string | null
           updated_at: string
@@ -2132,6 +2134,8 @@ export type Database = {
           plan_id: string
           position: number
           refund_id?: string | null
+          refunded_cents?: number
+          reversed_cents?: number
           submitted_at?: string | null
           transfer_id?: string | null
           updated_at?: string
@@ -2164,6 +2168,8 @@ export type Database = {
           plan_id?: string
           position?: number
           refund_id?: string | null
+          refunded_cents?: number
+          reversed_cents?: number
           submitted_at?: string | null
           transfer_id?: string | null
           updated_at?: string
@@ -3622,6 +3628,8 @@ export type Database = {
           plan_id: string
           position: number
           refund_id: string | null
+          refunded_cents: number
+          reversed_cents: number
           submitted_at: string | null
           transfer_id: string | null
           updated_at: string

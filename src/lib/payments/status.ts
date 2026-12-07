@@ -101,10 +101,10 @@ export function eventLabel(event: string) {
 }
 
 /**
- * Whether Evntly admin can refund this payment: the customer has paid and no
+ * Whether Evntly admin can refund (all or more of) this payment: the customer has paid and no
  * payout is mid-flight. A payment already released to the vendor qualifies:
  * the refund reverses the vendor's transfer first.
  */
 export function adminCanRefund(m: Pick<MilestoneTracks, "funding_status" | "payout_status">) {
-  return m.funding_status === "funded" && m.payout_status !== "processing";
+  return (m.funding_status === "funded" || m.funding_status === "partially_refunded") && m.payout_status !== "processing";
 }
