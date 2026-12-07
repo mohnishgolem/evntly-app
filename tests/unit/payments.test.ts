@@ -643,7 +643,11 @@ describe("refundMilestone", () => {
     expect(res.error).toMatch(/Insufficient funds/);
     expect(stripeCalls.some((c) => c.path === "/v1/refunds")).toBe(false);
     expect(refundEvents()).toEqual(["reversal_failed"]);
-    expect(current.writes.some((w) => w.table === "payment_milestones")).toBe(false);
+    // The refund was claimed before calling Stripe, then given back: nothing else changed.
+    expect(current.writes.filter((w) => w.table === "payment_milestones").map((w) => w.payload)).toEqual([
+      { refunded_cents: 35000 },
+      { refunded_cents: 0 },
+    ]);
     expect(notify).not.toHaveBeenCalled();
     expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("reversal failed") }));
   });
@@ -685,13 +689,14 @@ describe("refundMilestone", () => {
     expect(stripeCalls[0].headers["idempotency-key"]).not.toBe(firstKey);
   });
 
-  it("sends no emails when the charge.refunded webhook recorded the refund first", async () => {
+  it("moves no money when another refund or payout changed the payment first", async () => {
     db({ payment_milestones: { data: paidOut }, "payment_milestones:update": { data: null }, payment_plans: { data: plan } });
     reversalOk();
     refundOk();
-    expect(await refundMilestone(milestone.id, "Customer cancelled")).toEqual({ refundedCents: 35000 });
+    const res = await refundMilestone(milestone.id, "Customer cancelled");
+    expect(res.error).toMatch(/changed a moment ago/);
+    expect(stripeCalls).toHaveLength(0);
     expect(notify).not.toHaveBeenCalled();
-    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { refund_id: "re_1" } }));
   });
 
   it("reports a completed refund as done even if the email afterwards fails", async () => {
@@ -1204,8 +1209,10 @@ describe("refundMilestone: partial refunds", () => {
     // Payout only partly taken back: it stays "paid".
     expect(current.writes).toContainEqual(expect.objectContaining({ payload: { reversed_cents: 9300 } }));
     expect(current.writes).toContainEqual(
-      expect.objectContaining({ payload: { funding_status: "partially_refunded", refunded_cents: 10000, refund_id: "re_1" } })
+      expect.objectContaining({ payload: { funding_status: "partially_refunded", refund_id: "re_1" } })
     );
+    // Claimed before any money moved.
+    expect(current.writes.find((w) => w.table === "payment_milestones")!.payload).toEqual({ refunded_cents: 10000 });
     const logged = current.writes.filter((w) => w.table === "payment_events").map((w) => w.payload as Record<string, unknown>);
     expect(logged.map((e) => e.event)).toEqual(["payout_reversed", "partially_refunded"]);
     expect(logged.every((e) => e.actor_user_id === "admin-1")).toBe(true);
@@ -1250,7 +1257,8 @@ describe("refundMilestone: partial refunds", () => {
     // The button moved refunded_cents to 10000; the matching webhook sees nothing new.
     db({ payment_milestones: { data: { id: milestone.id, plan_id: "plan-1", refunded_cents: 10000 } } });
     await handleChargeRefunded({ id: "ch_1", object: "charge", amount: 35000, amount_refunded: 10000 } as never);
-    expect(current.writes).toHaveLength(0);
+    // Only a status catch-up (applies if the button's last write didn't land); no event, no email.
+    expect(current.writes.map((w) => w.payload)).toEqual([{ funding_status: "partially_refunded" }]);
     expect(notify).not.toHaveBeenCalled();
   });
 
