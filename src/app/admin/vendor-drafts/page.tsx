@@ -28,6 +28,8 @@ type Row = {
   ownership_verified_at: string | null;
   ownership_rejected_at: string | null;
   ownership_note: string | null;
+  prepared_basis: "owner_yes" | "draft_first_invite";
+  contact_basis_url: string | null;
 };
 
 type Pending = {
@@ -79,7 +81,7 @@ async function loadDrafts() {
       ? db
           .from("vendor_listing_drafts")
           .select(
-            "id, origin, data, email, permission_note, permission_at, link_sent_at, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, claimed_by, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_note"
+            "id, origin, data, email, permission_note, permission_at, link_sent_at, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, claimed_by, ownership_method, ownership_verified_at, ownership_rejected_at, ownership_note, prepared_basis, contact_basis_url"
           )
           .eq("origin", "assisted")
           .order("created_at", { ascending: false })
@@ -164,7 +166,7 @@ export default async function AdminVendorDraftsPage() {
     <div className="mx-auto max-w-5xl px-4 py-8">
       <AdminHeading
         title="Vendor drafts"
-        description="Prepare a private listing draft for a business owner who said yes, then send them the claim link yourself. Nothing is public until they save, submit and we approve it."
+        description="Prepare a private listing draft for a business owner who said yes, or a draft-first invite for one we haven't asked yet, then send them the claim link yourself. Nothing is public until they save, submit and we approve it."
       />
       {notMigrated && (
         <p className="mb-6 rounded-2xl bg-warning/15 p-4 text-sm">
@@ -299,7 +301,11 @@ export default async function AdminVendorDraftsPage() {
                     <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium">{status(r)}</span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {r.email ? `Owner email on file` : "No owner email (code check)"} · Permission {fmt(r.permission_at)}: {r.permission_note} · Created {fmt(r.created_at)} · Sent {fmt(r.link_sent_at)} · Opened {fmt(r.claim_opened_at)}
+                    {r.email ? `Owner email on file` : "No owner email (code check)"} ·{" "}
+                    {r.prepared_basis === "draft_first_invite"
+                      ? `Draft-first invite (owner not asked yet), prepared ${fmt(r.permission_at)}: ${r.permission_note}${r.contact_basis_url ? ` · Contact route: ${r.contact_basis_url}` : ""}`
+                      : `Permission ${fmt(r.permission_at)}: ${r.permission_note}`}{" "}
+                    · Created {fmt(r.created_at)} · Sent {fmt(r.link_sent_at)} · Opened {fmt(r.claim_opened_at)}
                   </p>
                   {open && (
                     <div className="mt-3">

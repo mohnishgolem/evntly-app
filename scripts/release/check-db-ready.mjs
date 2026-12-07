@@ -25,6 +25,7 @@ export const REQUIRED_MIGRATIONS = [
   "20261206090000_quote_profile",
   "20261207090000_category_photo_minimum",
   "20261208090000_claim_first",
+  "20261214090000_draft_first_invites",
 ];
 
 export function shouldEnforce(env) {

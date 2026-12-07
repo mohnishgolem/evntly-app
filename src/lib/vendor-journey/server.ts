@@ -43,6 +43,8 @@ export type DraftRow = {
   pending_user_id: string | null;
   source: string | null;
   campaign: string | null;
+  /** How a prepared draft started: the owner said yes, or a draft-first invite (20261214090000). */
+  prepared_basis: "owner_yes" | "draft_first_invite";
 };
 
 export type StoredDraft = {
@@ -56,7 +58,7 @@ export type StoredDraft = {
 export type DraftViewer = { id?: string | null; email?: string | null; emailVerified: boolean };
 
 const COLUMNS =
-  "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, pending_user_id, source, campaign, prospect_id, email_source, ownership_method, ownership_verified_at, ownership_rejected_at";
+  "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, pending_user_id, source, campaign, prospect_id, email_source, ownership_method, ownership_verified_at, ownership_rejected_at, prepared_basis";
 
 /** The service-role client, untyped for this table (not in generated types yet). */
 export function draftsDb(): SupabaseClient | null {
@@ -83,18 +85,25 @@ export function inviteExpiry(now = Date.now()) {
  * draftByToken() is the only way in.
  */
 export async function inviteStateByToken(token: string | null | undefined): Promise<
-  { id: string; state: "claimed" | "cancelled" | "expired"; businessName: string } | null
+  { id: string; state: "claimed" | "cancelled" | "expired"; businessName: string; preparedBasis: DraftRow["prepared_basis"] } | null
 > {
   if (!looksLikeInviteToken(token)) return null;
   const db = draftsDb();
   if (!db) return null;
-  const { data } = await db.from("vendor_listing_drafts").select("id, origin, data, claimed_at, revoked_at, expires_at").eq("token_hash", hashInviteToken(token)).maybeSingle();
-  const row = data as { id: string; origin: string; data: unknown; claimed_at: string | null; revoked_at: string | null; expires_at: string } | null;
+  const { data } = await db
+    .from("vendor_listing_drafts")
+    .select("id, origin, data, claimed_at, revoked_at, expires_at, prepared_basis")
+    .eq("token_hash", hashInviteToken(token))
+    .maybeSingle();
+  const row = data as
+    | { id: string; origin: string; data: unknown; claimed_at: string | null; revoked_at: string | null; expires_at: string; prepared_basis: DraftRow["prepared_basis"] | null }
+    | null;
   if (!row || row.origin !== "assisted") return null;
   const businessName = parseDraft(row.data).businessName.trim();
-  if (row.claimed_at) return { id: row.id, state: "claimed", businessName };
-  if (row.revoked_at) return { id: row.id, state: "cancelled", businessName };
-  if (new Date(row.expires_at).getTime() <= Date.now()) return { id: row.id, state: "expired", businessName };
+  const preparedBasis = row.prepared_basis ?? "owner_yes";
+  if (row.claimed_at) return { id: row.id, state: "claimed", businessName, preparedBasis };
+  if (row.revoked_at) return { id: row.id, state: "cancelled", businessName, preparedBasis };
+  if (new Date(row.expires_at).getTime() <= Date.now()) return { id: row.id, state: "expired", businessName, preparedBasis };
   return null;
 }
 

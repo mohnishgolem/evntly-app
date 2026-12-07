@@ -118,9 +118,18 @@ const OPTIONS = [
 ] as const;
 
 /** In-page "no thanks" (a mailto: link often does nothing in Instagram or Facebook). */
-export function DeclinePanel({ token }: { token: string }) {
+export function DeclinePanel({ token, draftFirst = false }: { token: string; draftFirst?: boolean }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState<DeclineState, FormData>(declineClaim.bind(null, token), null);
+  if (state?.done === "removed") {
+    return (
+      <p role="status" className="mt-4 rounded-xl bg-secondary p-3 text-sm">
+        Done. We&apos;ve deleted this draft and we won&apos;t contact you again. Sorry for the bother.
+      </p>
+    );
+  }
+  // A draft-first invite has no owner email, so "different email" doesn't apply.
+  const options = draftFirst ? OPTIONS.filter((o) => o.reason !== "wrong_email") : OPTIONS;
   if (state?.done === "declined") {
     return (
       <p role="status" className="mt-4 rounded-xl bg-secondary p-3 text-sm">
@@ -147,11 +156,11 @@ export function DeclinePanel({ token }: { token: string }) {
     <div className="mt-4 text-sm">
       {!open ? (
         <button type="button" onClick={() => setOpen(true)} className="text-muted-foreground underline underline-offset-2">
-          Not your business, wrong email, or something&apos;s wrong?
+          {draftFirst ? "Not for you? Delete this draft" : <>Not your business, wrong email, or something&apos;s wrong?</>}
         </button>
       ) : (
         <form action={action} className="flex flex-wrap gap-2">
-          {OPTIONS.map((o) => (
+          {options.map((o) => (
             <Button key={o.reason} type="submit" name="reason" value={o.reason} variant="raised" size="sm" disabled={pending}>
               {o.label}
             </Button>
