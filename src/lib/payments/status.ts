@@ -16,7 +16,8 @@ export type StageTone = "neutral" | "active" | "attention" | "success" | "danger
 export type Stage = { label: string; tone: StageTone; detail: string };
 
 export function milestoneStage(m: MilestoneTracks, viewer: "vendor" | "customer" | "admin" = "customer"): Stage {
-  const funded = m.funding_status === "funded";
+  // A partly refunded payment is still paid (and held) for what's left.
+  const funded = m.funding_status === "funded" || m.funding_status === "partially_refunded";
   if (m.work_status === "cancelled" || m.funding_status === "refunded") {
     return { label: "Cancelled", tone: "neutral", detail: m.funding_status === "refunded" ? "Refunded to the customer." : "No longer part of this booking." };
   }

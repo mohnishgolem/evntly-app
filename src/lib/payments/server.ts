@@ -684,7 +684,17 @@ export async function handleChargeRefunded(charge: Stripe.Charge) {
   // Only the first path to record a refund (this webhook or the admin
   // Refund button) logs it and emails both parties: whichever moves
   // refunded_cents up from the value it read.
-  if (charge.amount_refunded <= (m.refunded_cents ?? 0)) return;
+  if (charge.amount_refunded <= (m.refunded_cents ?? 0)) {
+    // Recorded by the Refund button; make sure its status write landed.
+    if (charge.amount_refunded === m.refunded_cents && m.refunded_cents > 0) {
+      await admin
+        .from("payment_milestones")
+        .update(full ? { funding_status: "refunded", work_status: "cancelled" } : { funding_status: "partially_refunded" })
+        .eq("id", m.id)
+        .eq("funding_status", "funded");
+    }
+    return;
+  }
   const { data: changed } = await admin
     .from("payment_milestones")
     .update(
@@ -884,6 +894,8 @@ export async function reconcilePendingPayments(limit = 25) {
     }
   }
 
+  await recoverInterruptedPayouts(admin, since, results);
+
   // Recorded by the browser or this sweep, and Stripe's webhook still hasn't
   // arrived 15 minutes later: deliveries are failing, not just quiet.
   const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -904,6 +916,86 @@ export async function reconcilePendingPayments(limit = 25) {
   }
   results.webhook_missing = missed?.length ?? 0;
   return results;
+}
+
+/**
+ * Finishes payouts a crash interrupted. A payment recorded as paid whose
+ * release was already due (approved, or a deposit on a confirmed booking)
+ * but never started is released now; claim_milestone_payout still decides
+ * whether it may be. A payout stuck in "processing" with no transfer is
+ * checked against Stripe: if the transfer exists it's recorded, otherwise
+ * the payout is marked failed so an admin can retry it. This only finishes
+ * releases that were already authorised; it never releases unapproved work.
+ */
+async function recoverInterruptedPayouts(admin: Admin, since: string, results: Record<string, number>) {
+  const stripe = getStripe();
+  if (!stripe) return;
+  const stale = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+
+  const { data: unstarted } = await admin
+    .from("payment_milestones")
+    .select("id, kind, plan_id")
+    .in("funding_status", ["funded", "partially_refunded"])
+    .eq("payout_status", "not_started")
+    .not("charge_id", "is", null)
+    .or("work_status.eq.approved,kind.eq.deposit")
+    .lte("updated_at", stale)
+    .gte("updated_at", since)
+    .limit(200);
+  // A deposit is due only once its booking is confirmed; most waiting ones aren't.
+  const depositPlans = [...new Set((unstarted ?? []).filter((m) => m.kind === "deposit").map((m) => m.plan_id))];
+  const confirmedPlans = new Set<string>();
+  if (depositPlans.length) {
+    const { data: plans } = await admin.from("payment_plans").select("id, booking_id").in("id", depositPlans);
+    const { data: bookings } = await admin
+      .from("bookings")
+      .select("id")
+      .in("id", (plans ?? []).map((p) => p.booking_id))
+      .in("status", ["confirmed", "completed"]);
+    const ok = new Set((bookings ?? []).map((b) => b.id));
+    for (const p of plans ?? []) if (ok.has(p.booking_id)) confirmedPlans.add(p.id);
+  }
+  const due = (unstarted ?? []).filter((m) => m.kind !== "deposit" || confirmedPlans.has(m.plan_id)).slice(0, 25);
+  for (const m of due) {
+    const res = await releaseMilestone(m.id).catch((err) => ({ released: false, error: String(err) }));
+    if (res.released) results.payout_recovered = (results.payout_recovered ?? 0) + 1;
+  }
+
+  const { data: stuck } = await admin
+    .from("payment_milestones")
+    .select("id, plan_id, updated_at")
+    .eq("payout_status", "processing")
+    .is("transfer_id", null)
+    .lte("updated_at", stale)
+    .limit(25);
+  for (const m of stuck ?? []) {
+    try {
+      const { data: plan } = await admin.from("payment_plans").select("transfer_group").eq("id", m.plan_id).single();
+      const transfers = plan ? await stripe.transfers.list({ transfer_group: plan.transfer_group, limit: 100 }) : null;
+      const sent = transfers?.data.find((t) => t.metadata?.milestone_id === m.id);
+      if (sent) {
+        await handleTransfer(sent);
+        results.payout_reconciled = (results.payout_reconciled ?? 0) + 1;
+        continue;
+      }
+      const { data: failed } = await admin
+        .from("payment_milestones")
+        .update({ payout_status: "failed", last_error: "The payout was interrupted before reaching Stripe. Retry it." })
+        .eq("id", m.id)
+        .eq("payout_status", "processing")
+        .eq("updated_at", m.updated_at)
+        .select("id")
+        .maybeSingle();
+      if (failed) {
+        await logPaymentEvent(admin, m.plan_id, m.id, "system", "payout_failed", { error: "interrupted" });
+        await recordError({ source: "server", message: `Payout for milestone ${m.id} was interrupted; marked failed for retry` });
+        results.payout_interrupted = (results.payout_interrupted ?? 0) + 1;
+      }
+    } catch (err) {
+      results.error = (results.error ?? 0) + 1;
+      await recordError({ source: "server", message: `Payout recovery failed for milestone ${m.id}: ${String(err)}`, route: "payments/reconcile" });
+    }
+  }
 }
 
 export type WebhookHealth = {
@@ -1095,6 +1187,24 @@ export async function refundMilestone(
   });
   const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500);
 
+  // Claim this refund before any money moves: of two refunds started at the
+  // same moment (two admins, a double click), only one gets past here. The
+  // charge.refunded webhook then sees the amount already recorded.
+  const after = alreadyRefunded + refundCents;
+  const { data: claim } = await admin
+    .from("payment_milestones")
+    .update({ refunded_cents: after })
+    .eq("id", m.id)
+    .eq("refunded_cents", alreadyRefunded)
+    .eq("reversed_cents", m.reversed_cents ?? 0)
+    .in("funding_status", ["funded", "partially_refunded"])
+    .neq("payout_status", "processing")
+    .select("id")
+    .maybeSingle();
+  if (!claim) return { error: "This payment changed a moment ago (another refund or payout). Reload the page and try again." };
+  const releaseClaim = () =>
+    admin.from("payment_milestones").update({ refunded_cents: alreadyRefunded }).eq("id", m.id).eq("refunded_cents", after);
+
   let reversedCents = m.reversed_cents ?? 0;
   if (paidOut && split.reverseCents > 0) {
     try {
@@ -1111,6 +1221,7 @@ export async function refundMilestone(
         const message = errorText(err);
         await logPaymentEvent(admin, m.plan_id, m.id, "admin", "reversal_failed", { error: message, reverse_cents: split.reverseCents }, actor);
         await recordError({ source: "server", message: `Payout reversal failed for milestone ${m.id}: ${message}` });
+        await releaseClaim();
         return {
           error:
             `The vendor's payout couldn't be taken back, so nothing was refunded. Stripe said: ${message} ` +
@@ -1137,6 +1248,7 @@ export async function refundMilestone(
     const message = errorText(err);
     await logPaymentEvent(admin, m.plan_id, m.id, "admin", "refund_failed", { error: message, refund_cents: refundCents }, actor);
     await recordError({ source: "server", message: `Refund failed for milestone ${m.id}: ${message}` });
+    await releaseClaim();
     return {
       error:
         reversedCents > (m.reversed_cents ?? 0)
@@ -1149,16 +1261,14 @@ export async function refundMilestone(
   // failed: bookkeeping problems are logged, and the charge.refunded webhook
   // reconciles the row if this write didn't land.
   try {
-    const after = alreadyRefunded + refundCents;
     const { data: changed } = await admin
       .from("payment_milestones")
       .update(
         split.full
-          ? { funding_status: "refunded", refunded_cents: after, refund_id: refund.id, work_status: "cancelled" }
-          : { funding_status: "partially_refunded", refunded_cents: after, refund_id: refund.id }
+          ? { funding_status: "refunded", refund_id: refund.id, work_status: "cancelled" }
+          : { funding_status: "partially_refunded", refund_id: refund.id }
       )
       .eq("id", m.id)
-      .eq("refunded_cents", alreadyRefunded)
       .select("*")
       .maybeSingle();
     await logPaymentEvent(
@@ -1177,12 +1287,8 @@ export async function refundMilestone(
       },
       actor
     );
-    if (changed) {
-      // The webhook didn't get there first, so the emails are ours to send.
-      await notifyRefund(admin, plan, changed, refundCents, split.full, reversedCents - (m.reversed_cents ?? 0));
-    } else {
-      await admin.from("payment_milestones").update({ refund_id: refund.id }).eq("id", m.id);
-    }
+    // This refund was claimed above, so the webhook won't email about it: the emails are ours.
+    if (changed) await notifyRefund(admin, plan, changed, refundCents, split.full, reversedCents - (m.reversed_cents ?? 0));
   } catch (err) {
     await recordError({ source: "server", message: `Post-refund bookkeeping failed for ${m.id}: ${String(err)}` });
   }

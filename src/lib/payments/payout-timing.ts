@@ -53,6 +53,6 @@ export function vendorAvailability(m: { kind: string; funding_status: string; pa
   }
   if (m.payout_status === "reversed") return "This payout was taken back for a refund.";
   if (m.funding_status === "refunded") return "Refunded to the customer.";
-  const held = m.funding_status === "funded" ? "Paid and held by Evntly. " : "";
+  const held = m.funding_status === "funded" || m.funding_status === "partially_refunded" ? "Paid and held by Evntly. " : "";
   return `${held}Released to you ${releaseRule(m.kind)}, then usually in your bank ${BANK_DAYS_MIN}–${BANK_DAYS_MAX} business days later.`;
 }

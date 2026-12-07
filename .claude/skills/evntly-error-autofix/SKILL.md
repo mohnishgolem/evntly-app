@@ -34,7 +34,7 @@ opens the PR and merges it once CI is green (see the `agents-never-push` memory)
 write `READ-ONLY DATABASE CHECK FAILED: <message>` as the report's first line
 and stop. Don't fall back to any other credential. A failure that says
 "permission denied for table error_events" means migration
-`20261217090000_agent_readonly_error_grants` hasn't been applied yet. Say so.
+`20261217090100_agent_readonly_error_grants` hasn't been applied yet. Say so.
 
 ### 1. Follow up on earlier fixes (ledger rows not yet `verified`)
 - `awaiting-push`: `git ls-remote --heads origin <branch>`. If the branch is

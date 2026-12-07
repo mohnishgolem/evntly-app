@@ -293,7 +293,7 @@ export async function confirmMilestonePayment(milestoneId: string): Promise<Paym
   if (!(await checkRateLimit("paymentUser", user.id))) return { status: "unknown" };
   const ctx = await milestoneContext(milestoneId);
   if (!ctx || ctx.plan.customer_user_id !== user.id) return { status: "unknown" };
-  if (ctx.m.funding_status === "funded") return { status: "funded" };
+  if (ctx.m.funding_status === "funded" || ctx.m.funding_status === "partially_refunded") return { status: "funded" };
   if (!ctx.m.checkout_session_id) return { status: ctx.m.funding_status === "failed" ? "failed" : "unknown" };
   try {
     const res = await confirmCheckoutSession(ctx.m.checkout_session_id, { source: "browser", customerUserId: user.id });

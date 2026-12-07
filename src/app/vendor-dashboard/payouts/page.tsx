@@ -26,7 +26,7 @@ export default async function VendorPayoutsPage({ searchParams }: { searchParams
   const { data: milestones } = plans?.length
     ? await supabase
         .from("payment_milestones")
-        .select("id, plan_id, kind, name, amount_cents, payout_cents, work_status, funding_status, payout_status, paid_out_at")
+        .select("id, plan_id, kind, name, amount_cents, refunded_cents, payout_cents, work_status, funding_status, payout_status, paid_out_at")
         .in("plan_id", plans.map((p) => p.id))
         .order("updated_at", { ascending: false })
         .limit(50)
@@ -36,7 +36,7 @@ export default async function VendorPayoutsPage({ searchParams }: { searchParams
   const ready = !!account?.transfers_active;
   const paidTotal = (milestones ?? []).reduce((sum, m) => sum + (m.payout_status === "paid" ? m.payout_cents ?? 0 : 0), 0);
   const heldTotal = (milestones ?? []).reduce(
-    (sum, m) => sum + (m.funding_status === "funded" && m.payout_status !== "paid" ? m.amount_cents : 0),
+    (sum, m) => sum + ((m.funding_status === "funded" || m.funding_status === "partially_refunded") && m.payout_status !== "paid" ? m.amount_cents - (m.refunded_cents ?? 0) : 0),
     0
   );
 
