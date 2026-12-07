@@ -5,7 +5,7 @@
 -- src/lib/error-report.ts before they are stored.
 -- The role is created outside main's migrations (20261130110000 on the AI
 -- agents branch), so this is a no-op wherever it doesn't exist (local, CI).
--- Rollback: supabase/rollbacks/20261217090000_agent_readonly_error_grants.down.sql
+-- Rollback: supabase/rollbacks/20261217090000_agent_readonly_error_grants.down.sql (file kept its original name)
 
 do $$
 begin

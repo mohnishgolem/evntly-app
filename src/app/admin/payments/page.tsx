@@ -54,7 +54,7 @@ export default async function AdminPaymentsPage() {
   for (const e of problemEvents ?? []) if (e.milestone_id && !latestRefundEvent.has(e.milestone_id)) latestRefundEvent.set(e.milestone_id, e.event);
   const unresolvedRefund = (m: (typeof all)[number]) =>
     ["refund_failed", "reversal_failed"].includes(latestRefundEvent.get(m.id) ?? "") ||
-    (m.payout_status === "reversed" && m.funding_status === "funded");
+    (m.payout_status === "reversed" && (m.funding_status === "funded" || m.funding_status === "partially_refunded"));
 
   const groups = [
     { key: "disputes", title: "Disputes", items: all.filter((m) => m.work_status === "disputed") },
@@ -63,8 +63,8 @@ export default async function AdminPaymentsPage() {
     { key: "payments", title: "Failed customer payments", items: all.filter((m) => m.funding_status === "failed") },
   ];
   const attention = [...new Map(groups.flatMap((g) => g.items).map((m) => [m.id, m])).values()];
-  const held = all.filter((m) => m.funding_status === "funded" && m.payout_status !== "paid");
-  const heldCents = held.reduce((s, m) => s + m.amount_cents, 0);
+  const held = all.filter((m) => (m.funding_status === "funded" || m.funding_status === "partially_refunded") && m.payout_status !== "paid");
+  const heldCents = held.reduce((s, m) => s + m.amount_cents - (m.refunded_cents ?? 0), 0);
   const commission = all
     .filter((m) => m.payout_status === "paid")
     .reduce((s, m) => s + commissionCents(m.amount_cents, planById.get(m.plan_id)?.commission_bps ?? 700), 0);
