@@ -39,7 +39,9 @@ vi.mock("@/lib/error-report", () => ({ recordError: (r: unknown) => recordError(
 
 const { setStripeForTesting } = await import("@/lib/payments/stripe");
 setStripeForTesting(stripe);
-const { releaseMilestone, createMilestoneCheckout, refundMilestone, removeStripeCustomerData } = await import("@/lib/payments/server");
+const { releaseMilestone, createMilestoneCheckout, refundMilestone, removeStripeCustomerData, ensureConnectedAccount } = await import(
+  "@/lib/payments/server"
+);
 const { POST } = await import("@/app/api/stripe/webhook/route");
 
 function db(results: Parameters<typeof fakeSupabase>[0]["results"]) {
@@ -570,5 +572,49 @@ describe("removeStripeCustomerData (account deletion)", () => {
     expect(res.removed).toBe(false);
     expect(res.error).toBeTruthy();
     expect(current.writes).toHaveLength(0);
+  });
+});
+
+describe("ensureConnectedAccount (vendor payout setup)", () => {
+  const account = { id: "acct_new", object: "account" };
+
+  it("uses a fresh Stripe key on every attempt, so one failure doesn't block the retry", async () => {
+    db({ stripe_accounts: { data: null } });
+    let fail = true;
+    stripeRoutes["POST /v1/accounts"] = () =>
+      fail
+        ? { status: 400, json: { error: { message: "Platform can't be the losses collector", type: "invalid_request_error" } } }
+        : { json: account };
+
+    await expect(ensureConnectedAccount("vendor-1", "v@example.com")).rejects.toThrow();
+    fail = false;
+    expect(await ensureConnectedAccount("vendor-1", "v@example.com")).toBe("acct_new");
+
+    const keys = stripeCalls.map((c) => c.headers["idempotency-key"]);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^connect-account-vendor-1-/);
+    expect(keys[0]).not.toBe(keys[1]);
+    // Only the successful attempt is saved.
+    expect(current.writes.filter((w) => w.table === "stripe_accounts")).toHaveLength(1);
+  });
+
+  it("reuses the saved account without calling Stripe", async () => {
+    db({ stripe_accounts: { data: { account_id: "acct_saved" } } });
+    expect(await ensureConnectedAccount("vendor-1", "v@example.com")).toBe("acct_saved");
+    expect(stripeCalls).toHaveLength(0);
+  });
+
+  it("returns the account another click already saved when two attempts race", async () => {
+    let reads = 0;
+    const results: Parameters<typeof fakeSupabase>[0]["results"] = {
+      "stripe_accounts:insert": { data: null, error: { code: "23505", message: "duplicate key" } },
+    };
+    Object.defineProperty(results, "stripe_accounts", {
+      get: () => ({ data: reads++ === 0 ? null : { account_id: "acct_first" } }),
+    });
+    db(results);
+    stripeRoutes["POST /v1/accounts"] = () => ({ json: account });
+
+    expect(await ensureConnectedAccount("vendor-1", "v@example.com")).toBe("acct_first");
   });
 });

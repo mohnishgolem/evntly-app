@@ -116,10 +116,19 @@ export async function ensureConnectedAccount(userId: string, email: string) {
       business_profile: { product_description: "Event services booked through Evntly" },
       metadata: { evntly_user_id: userId },
     },
-    { idempotencyKey: `connect-account-${userId}` }
+    // One key per attempt, not per vendor: Stripe replays a key's first reply,
+    // errors included, for 24 hours, so a fixed key kept a vendor stuck on the
+    // first failure even after the cause was fixed. Nothing is stored when
+    // creation fails, so a fresh attempt is safe.
+    { idempotencyKey: `connect-account-${userId}-${crypto.randomUUID()}` }
   );
   const { error } = await admin.from("stripe_accounts").insert({ user_id: userId, account_id: account.id });
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Two clicks raced and the other one saved its account first: use that one.
+    const { data: saved } = await admin.from("stripe_accounts").select("account_id").eq("user_id", userId).maybeSingle();
+    if (saved) return saved.account_id;
+    throw new Error(error.message);
+  }
   return account.id;
 }
 
