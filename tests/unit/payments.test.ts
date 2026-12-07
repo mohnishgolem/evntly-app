@@ -462,6 +462,18 @@ describe("Stripe webhook", () => {
     expect(recordError).not.toHaveBeenCalled();
   });
 
+  it("still alerts on a missing signature when the caller claims to be Stripe", async () => {
+    // A real delivery with its header stripped (proxy/middleware) must not go quiet.
+    db({});
+    const req = new Request("https://evntly.test/api/stripe/webhook", {
+      method: "POST",
+      headers: { "user-agent": "Stripe/1.0 (+https://stripe.com/docs/webhooks)" },
+      body: "{}",
+    }) as unknown as Parameters<typeof POST>[0];
+    expect((await POST(req)).status).toBe(400);
+    expect(recordError).toHaveBeenCalledWith(expect.objectContaining({ message: "Stripe webhook rejected: missing_signature" }));
+  });
+
   it("refuses a session whose amount doesn't match the milestone, and alerts instead of retrying", async () => {
     db({
       stripe_webhook_events: { data: null },
