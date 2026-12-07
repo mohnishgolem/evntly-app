@@ -13,6 +13,7 @@ import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config"
 import {
   adminCorrectOwnerEmail,
   adminCreateAssistedDraft,
+  adminCreateDraftFirstInvite,
   adminMarkCodeSent,
   adminMarkLinkSent,
   adminNewClaimLink,
@@ -66,6 +67,11 @@ export function AdminDraftForm() {
   const [permissionDate, setPermissionDate] = useState(new Date().toISOString().slice(0, 10));
   const [confirm, setConfirm] = useState(false);
   const [pilot, setPilot] = useState(false);
+  // Draft-first invite (approved 7 Dec 2026): prepared before the owner is asked.
+  const [basis, setBasis] = useState<"owner_yes" | "draft_first_invite">("owner_yes");
+  const [contactBasisUrl, setContactBasisUrl] = useState("");
+  const [basisNote, setBasisNote] = useState("");
+  const [verified, setVerified] = useState(false);
   const [state, setState] = useState<AdminDraftState>(null);
   const [pending, start] = useTransition();
   const update = (p: Partial<ListingDraft>) => setDraft((d) => ({ ...d, ...p }));
@@ -87,6 +93,9 @@ export function AdminDraftForm() {
             setEmailSource("");
             setBusinessEmail("");
             setEvidenceUrl("");
+            setContactBasisUrl("");
+            setBasisNote("");
+            setVerified(false);
           }}
         >
           Prepare another
@@ -101,70 +110,133 @@ export function AdminDraftForm() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm, pilot })));
+          start(async () =>
+            setState(
+              basis === "draft_first_invite"
+                ? await adminCreateDraftFirstInvite({ draft, prospectId, contactBasisUrl, basisNote, businessEmail, businessEmailEvidenceUrl: evidenceUrl, confirmVerified: verified })
+                : await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm, pilot })
+            )
+          );
         }}
       >
-        <fieldset className="space-y-3 rounded-2xl border border-border p-4">
-          <legend className="px-1 text-sm font-semibold">Owner&apos;s permission (required)</legend>
-          <div className="space-y-1.5">
-            <Label htmlFor="ad-email">Owner&apos;s email (optional)</Label>
-            <Input id="ad-email" type="email" className="h-10 rounded-xl" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <p className="text-xs text-muted-foreground">
-              With an email, only that verified address can claim it. Leave blank if you only have their Instagram or website: they&apos;ll prove ownership with
-              a code you send to the business&apos;s own thread.
-            </p>
-          </div>
-          {email.trim() && (
-            <fieldset className="space-y-1.5">
-              <legend className="text-sm font-medium">Where did this email come from?</legend>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="radio" name="ad-email-source" className="mt-1" checked={emailSource === "owner_provided"} onChange={() => setEmailSource("owner_provided")} />
-                The owner gave it to us in our conversation (claiming with it proves ownership)
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input type="radio" name="ad-email-source" className="mt-1" checked={emailSource === "published"} onChange={() => setEmailSource("published")} />
-                We found it published (website, directory): you&apos;ll confirm it belongs to the business after they claim
-              </label>
-            </fieldset>
-          )}
-          <fieldset className="space-y-1.5 rounded-xl bg-secondary/60 p-3">
-            <legend className="px-1 text-sm font-medium">Business email on their website (optional, for verification only)</legend>
-            <p className="text-xs text-muted-foreground">
-              Lets the owner verify with a code to that address. Only used if it&apos;s on their own website and not Gmail, Outlook, BigPond or similar;
-              otherwise you check it. Never used to contact them.
-            </p>
-            <Input aria-label="Business email" placeholder="hello@theirbusiness.com.au" className="h-10 rounded-xl" value={businessEmail} onChange={(e) => setBusinessEmail(e.target.value)} />
-            <Input aria-label="Page where it's published" placeholder="https://theirbusiness.com.au/contact" className="h-10 rounded-xl" value={evidenceUrl} onChange={(e) => setEvidenceUrl(e.target.value)} />
-          </fieldset>
-          <div className="space-y-1.5">
-            <Label htmlFor="ad-prospect">Prospect ID (optional, from Admin → Acquisition)</Label>
-            <Input id="ad-prospect" className="h-10 rounded-xl font-mono text-xs" value={prospectId} onChange={(e) => setProspectId(e.target.value.trim())} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="ad-perm">How they gave permission</Label>
-            <Textarea
-              id="ad-perm"
-              rows={2}
-              required
-              className="rounded-xl"
-              placeholder="e.g. Instagram DM reply, 24 Nov: 'yes please set it up, use my IG photos'"
-              value={permissionNote}
-              onChange={(e) => setPermissionNote(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="ad-date">Date</Label>
-            <Input id="ad-date" type="date" required className="h-10 w-44 rounded-xl" value={permissionDate} onChange={(e) => setPermissionDate(e.target.value)} />
-          </div>
-          <label className="flex items-start gap-2 text-sm">
-            <Checkbox checked={confirm} onCheckedChange={(v) => setConfirm(v === true)} className="mt-0.5" />
-            The business owner said yes to Evntly preparing a private draft for them to review. Everything below comes from them or their own public pages.
+        <fieldset className="flex flex-wrap gap-4 text-sm">
+          <legend className="sr-only">How this draft starts</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="ad-basis" checked={basis === "owner_yes"} onChange={() => setBasis("owner_yes")} />
+            The owner already said yes
           </label>
-          <label className="flex items-start gap-2 text-sm">
-            <Checkbox checked={pilot} onCheckedChange={(v) => setPilot(v === true)} className="mt-0.5" />
-            Claim-first pilot: they claim with one tick and an emailed code (best with the email they gave you above).
+          <label className="flex items-center gap-2">
+            <input type="radio" name="ad-basis" checked={basis === "draft_first_invite"} onChange={() => setBasis("draft_first_invite")} />
+            Draft-first invite (we haven&apos;t asked them yet)
           </label>
         </fieldset>
+        {basis === "owner_yes" ? (
+          <fieldset className="space-y-3 rounded-2xl border border-border p-4">
+            <legend className="px-1 text-sm font-semibold">Owner&apos;s permission (required)</legend>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-email">Owner&apos;s email (optional)</Label>
+              <Input id="ad-email" type="email" className="h-10 rounded-xl" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <p className="text-xs text-muted-foreground">
+                With an email, only that verified address can claim it. Leave blank if you only have their Instagram or website: they&apos;ll prove ownership with
+                a code you send to the business&apos;s own thread.
+              </p>
+            </div>
+            {email.trim() && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-sm font-medium">Where did this email come from?</legend>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="radio" name="ad-email-source" className="mt-1" checked={emailSource === "owner_provided"} onChange={() => setEmailSource("owner_provided")} />
+                  The owner gave it to us in our conversation (claiming with it proves ownership)
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="radio" name="ad-email-source" className="mt-1" checked={emailSource === "published"} onChange={() => setEmailSource("published")} />
+                  We found it published (website, directory): you&apos;ll confirm it belongs to the business after they claim
+                </label>
+              </fieldset>
+            )}
+            <fieldset className="space-y-1.5 rounded-xl bg-secondary/60 p-3">
+              <legend className="px-1 text-sm font-medium">Business email on their website (optional, for verification only)</legend>
+              <p className="text-xs text-muted-foreground">
+                Lets the owner verify with a code to that address. Only used if it&apos;s on their own website and not Gmail, Outlook, BigPond or similar;
+                otherwise you check it. Never used to contact them.
+              </p>
+              <Input aria-label="Business email" placeholder="hello@theirbusiness.com.au" className="h-10 rounded-xl" value={businessEmail} onChange={(e) => setBusinessEmail(e.target.value)} />
+              <Input aria-label="Page where it's published" placeholder="https://theirbusiness.com.au/contact" className="h-10 rounded-xl" value={evidenceUrl} onChange={(e) => setEvidenceUrl(e.target.value)} />
+            </fieldset>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-prospect">Prospect ID (optional, from Admin → Acquisition)</Label>
+              <Input id="ad-prospect" className="h-10 rounded-xl font-mono text-xs" value={prospectId} onChange={(e) => setProspectId(e.target.value.trim())} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-perm">How they gave permission</Label>
+              <Textarea
+                id="ad-perm"
+                rows={2}
+                required
+                className="rounded-xl"
+                placeholder="e.g. Instagram DM reply, 24 Nov: 'yes please set it up, use my IG photos'"
+                value={permissionNote}
+                onChange={(e) => setPermissionNote(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-date">Date</Label>
+              <Input id="ad-date" type="date" required className="h-10 w-44 rounded-xl" value={permissionDate} onChange={(e) => setPermissionDate(e.target.value)} />
+            </div>
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={confirm} onCheckedChange={(v) => setConfirm(v === true)} className="mt-0.5" />
+              The business owner said yes to Evntly preparing a private draft for them to review. Everything below comes from them or their own public pages.
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={pilot} onCheckedChange={(v) => setPilot(v === true)} className="mt-0.5" />
+              Claim-first pilot: they claim with one tick and an emailed code (best with the email they gave you above).
+            </label>
+          </fieldset>
+        ) : (
+          <fieldset className="space-y-3 rounded-2xl border border-border p-4">
+            <legend className="px-1 text-sm font-semibold">Draft-first invite</legend>
+            <p className="text-xs text-muted-foreground">
+              Private until they claim it. No owner email: they prove ownership with a code sent to the business&apos;s own channel. &quot;Not for
+              me&quot; on their link cancels it at once and adds them to do-not-contact. Unclaimed invites are deleted after 14 days.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-df-prospect">Prospect ID (required, from Admin → Beta Vendors)</Label>
+              <Input id="ad-df-prospect" required className="h-10 rounded-xl font-mono text-xs" value={prospectId} onChange={(e) => setProspectId(e.target.value.trim())} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-df-url">Page where they publish the contact route you&apos;ll use</Label>
+              <Input
+                id="ad-df-url"
+                required
+                placeholder="https://www.instagram.com/theirbusiness/"
+                className="h-10 rounded-xl"
+                value={contactBasisUrl}
+                onChange={(e) => setContactBasisUrl(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-df-note">Where you&apos;ll send it, and why that route is open</Label>
+              <Textarea
+                id="ad-df-note"
+                rows={2}
+                required
+                className="rounded-xl"
+                placeholder="e.g. IG DM to @theirbusiness; bio says 'DM for enquiries'"
+                value={basisNote}
+                onChange={(e) => setBasisNote(e.target.value)}
+              />
+            </div>
+            <fieldset className="space-y-1.5 rounded-xl bg-secondary/60 p-3">
+              <legend className="px-1 text-sm font-medium">Business email on their website (optional, for verification only)</legend>
+              <Input aria-label="Business email" placeholder="hello@theirbusiness.com.au" className="h-10 rounded-xl" value={businessEmail} onChange={(e) => setBusinessEmail(e.target.value)} />
+              <Input aria-label="Page where it's published" placeholder="https://theirbusiness.com.au/contact" className="h-10 rounded-xl" value={evidenceUrl} onChange={(e) => setEvidenceUrl(e.target.value)} />
+            </fieldset>
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={verified} onCheckedChange={(v) => setVerified(v === true)} className="mt-0.5" />
+              Everything below comes from their own public pages. No prices they don&apos;t publish, no reviews, no packages, no photos.
+            </label>
+          </fieldset>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -253,7 +325,7 @@ export function AdminDraftForm() {
             {state.error}
           </p>
         )}
-        <Button type="submit" disabled={pending || !confirm}>
+        <Button type="submit" disabled={pending || (basis === "owner_yes" ? !confirm : !verified)}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Link2 aria-hidden />} Save private draft and get claim link
         </Button>
       </form>

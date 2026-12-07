@@ -135,6 +135,91 @@ export async function adminCreateAssistedDraft(input: {
   return { success: true, link: linkFor(token) };
 }
 
+// Draft-first invites (Sai, 7 Dec 2026): the private draft is prepared BEFORE
+// the owner is asked, and the claim link goes in the first message. Narrower
+// than an owner-yes draft on purpose:
+//   * linked to a prospect (dedupe, do-not-contact and outreach history in one
+//     place) and to the public page where the business publishes the contact
+//     route we'll use (their Instagram, Facebook page or website contact page);
+//   * no owner email (nobody gave us one): ownership is always proven with a
+//     code sent to the business's own channel, or its official-site email;
+//   * always in the claim-first pilot (one tick + emailed code, which works
+//     inside Instagram and Facebook's in-app browsers);
+//   * "Not for me" on the claim page cancels it at once and adds the business
+//     to do-not-contact (decline_draft_first_invite);
+//   * unclaimed invites are deleted when cancelled or expired (14 days).
+const draftFirstSchema = z.object({
+  prospectId: z.uuid("Paste the prospect ID from Admin → Beta Vendors."),
+  contactBasisUrl: z.url({ protocol: /^https?$/, error: "Paste the page where they publish the contact route you'll use." }).max(500),
+  basisNote: z
+    .string()
+    .trim()
+    .min(10, "Say where you'll send it and why that route is open (e.g. 'IG DM to @ivyfloral; bio says DM for enquiries').")
+    .max(800),
+  businessEmail: z.union([z.literal(""), z.email("That business email doesn't look right.").max(254)]).optional(),
+  businessEmailEvidenceUrl: z.union([z.literal(""), z.url({ protocol: /^https?$/, error: "Paste the page link where the email is published." }).max(500)]).optional(),
+  confirmVerified: z.literal(true, { error: "Confirm everything in the draft comes from their own public pages." }),
+});
+
+export async function adminCreateDraftFirstInvite(input: {
+  draft: unknown;
+  prospectId: string;
+  contactBasisUrl: string;
+  basisNote: string;
+  businessEmail?: string;
+  businessEmailEvidenceUrl?: string;
+  confirmVerified: boolean;
+}): Promise<AdminDraftState> {
+  const session = await requireAdmin();
+  if (!session) return { error: "Not authorized." };
+  const parsed = draftFirstSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const draft = parseDraft(input.draft);
+  if (!draft.serviceType || draft.businessName.trim().length < 2) return { error: "Add at least the category and business name." };
+  const businessEmail = parsed.data.businessEmail?.trim() ?? "";
+  const evidence = parsed.data.businessEmailEvidenceUrl?.trim() ?? "";
+  if (!!businessEmail !== !!evidence) return { error: "Give the business email and the page it's published on together." };
+  const db = draftsDb();
+  if (!db) return { error: "Not configured." };
+
+  const { token, hash } = newDraftToken();
+  const { data: draftId, error } = await db.rpc("prepare_draft_first_invite", {
+    p_token_hash: hash,
+    p_data: draft,
+    p_prospect_id: parsed.data.prospectId,
+    p_created_by: session.user.id,
+    p_basis_note: parsed.data.basisNote,
+    p_contact_basis_url: parsed.data.contactBasisUrl.trim(),
+    p_expires_at: inviteExpiry(),
+  });
+  if (error) {
+    if (error.code === "23505") {
+      return {
+        error: /listing/.test(error.message)
+          ? `"${draft.businessName}" already has an Evntly listing. Check Admin → Vendors.`
+          : `There's already an open prepared draft for "${draft.businessName}" (same name, Instagram or prospect). Send that link again, or revoke it first.`,
+      };
+    }
+    if (error.code === "P0001" || error.code === "22023") return { error: error.message };
+    console.error("[admin-drafts] draft-first prepare failed:", error.message);
+    return { error: "Couldn't save the draft." };
+  }
+  if (typeof draftId === "string") {
+    await db.from("vendor_listing_drafts").update({ campaign: CLAIM_FIRST_PILOT }).eq("id", draftId);
+    if (businessEmail) {
+      const { error: beError } = await db
+        .from("vendor_listing_drafts")
+        .update({ business_email: businessEmail, business_email_evidence_url: evidence })
+        .eq("id", draftId)
+        .is("claimed_at", null);
+      if (beError) console.error("[admin-drafts] business email not saved:", beError.message);
+      else await logDraftEvent(draftId, "edited", session.user.id, `business email recorded from ${evidence}`);
+    }
+  }
+  revalidatePath(PATH);
+  return { success: true, link: linkFor(token) };
+}
+
 const idSchema = z.uuid();
 
 /**

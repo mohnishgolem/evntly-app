@@ -10,7 +10,9 @@ import { claimFirst, claimFirstFor, claimSaveBeforeAbn, claimThreeScreens } from
 import { createClient } from "@/lib/supabase/server";
 import { ClaimForm, DeclinePanel, NewLinkRequest } from "@/components/vendor-journey/claim-form";
 import { FunnelPing } from "@/components/founding/funnel-ping";
+import { headers } from "next/headers";
 import { draftByToken, inviteStateByToken } from "@/lib/vendor-journey/server";
+import { isInAppBrowser } from "@/lib/in-app-browser";
 import type { ListingDraft } from "@/lib/vendor-journey/draft";
 
 export const metadata: Metadata = {
@@ -93,7 +95,8 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    return <ClaimFirstPage token={token} found={found} signedIn={!!user} />;
+    const inApp = isInAppBrowser((await headers()).get("user-agent"));
+    return <ClaimFirstPage token={token} found={found} signedIn={!!user} inApp={inApp} />;
   }
 
   return (
@@ -106,7 +109,9 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
             We&apos;ve drafted your listing. Is it right?
           </h1>
           <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground">
-            You told us we could get your listing started. Check every detail, change anything you like and add your own touch.
+            {found.row.prepared_basis === "draft_first_invite"
+              ? "We drafted this free listing from your public business pages so you can see how it would look. Check every detail, change anything you like, or delete it below."
+              : "You told us we could get your listing started. Check every detail, change anything you like and add your own touch."}{" "}
             It only becomes your listing when you save it, and only goes live after you submit it and we&apos;ve checked it.
           </p>
 
@@ -151,11 +156,15 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
               </Button>
             </form>
           )}
-          <p className="mt-3 text-sm">
-            <a className="text-muted-foreground underline underline-offset-2" href="mailto:hello@evntlyapp.com?subject=Please%20delete%20my%20Evntly%20draft">
-              Not my business, or not for me: delete it
-            </a>
-          </p>
+          {found.row.prepared_basis === "draft_first_invite" ? (
+            <DeclinePanel token={token} draftFirst />
+          ) : (
+            <p className="mt-3 text-sm">
+              <a className="text-muted-foreground underline underline-offset-2" href="mailto:hello@evntlyapp.com?subject=Please%20delete%20my%20Evntly%20draft">
+                Not my business, or not for me: delete it
+              </a>
+            </p>
+          )}
           <p className="mt-3 text-sm text-muted-foreground">Free to list. Questions? Reply to the message we sent you, or email hello@evntlyapp.com.</p>
         </div>
 
@@ -217,11 +226,14 @@ function ClaimFirstPage({
   token,
   found,
   signedIn,
+  inApp,
 }: {
   token: string;
   found: NonNullable<Awaited<ReturnType<typeof draftByToken>>>;
   signedIn: boolean;
+  inApp: boolean;
 }) {
+  const draftFirst = found.row.prepared_basis === "draft_first_invite";
   const open = openClaimLink.bind(null, token);
   const emailGiven = found.row.email_source === "owner_provided" && !!found.row.email;
   const prepared = new Date(found.row.created_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" });
@@ -233,8 +245,17 @@ function ClaimFirstPage({
           <p className="text-eyebrow text-primary-text">Prepared for you by Evntly</p>
           <h1 className="mt-2 text-[30px] leading-tight font-bold tracking-tight sm:text-[38px]">Your Evntly profile is ready to claim</h1>
           <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground">
-            You said yes in our chat, so on {prepared} we drafted this from your public business profile. Check it, then claim it: it takes about a
-            minute. It stays private until you submit it and we&apos;ve checked it.
+            {draftFirst ? (
+              <>
+                On {prepared} we drafted this free listing from your public business pages, so you can see how it would look before deciding. Claim it,
+                change it, or delete it below. It stays private unless you submit it and we&apos;ve checked it.
+              </>
+            ) : (
+              <>
+                You said yes in our chat, so on {prepared} we drafted this from your public business profile. Check it, then claim it: it takes about a
+                minute. It stays private until you submit it and we&apos;ve checked it.
+              </>
+            )}
           </p>
           <ul className="mt-6 space-y-3 text-[15px]">
             <li className="flex gap-3">
@@ -257,13 +278,19 @@ function ClaimFirstPage({
               </span>
             </li>
           </ul>
+          {inApp && !signedIn && (
+            <p className="mt-6 rounded-xl bg-secondary p-3 text-sm">
+              You can claim it right here in this app: we&apos;ll email you a 6-digit code, so you won&apos;t need a password or Google. If a page
+              doesn&apos;t load, tap ••• and choose &quot;Open in browser&quot;.
+            </p>
+          )}
           <ClaimForm token={token} emailGiven={emailGiven} signedIn={signedIn} />
           <form action={open} className="mt-3">
             <Button type="submit" size="lg" variant="raised" className="w-full">
               Change something first
             </Button>
           </form>
-          <DeclinePanel token={token} />
+          <DeclinePanel token={token} draftFirst={draftFirst} />
           <p className="mt-4 text-sm text-muted-foreground">
             Not ready yet? Close this page: your link keeps working until{" "}
             {new Date(found.row.expires_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "long" })}, and anything you save

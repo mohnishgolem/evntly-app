@@ -43,6 +43,8 @@ export type DraftRow = {
   pending_user_id: string | null;
   source: string | null;
   campaign: string | null;
+  /** How a prepared draft started: the owner said yes, or a draft-first invite (20261214090000). */
+  prepared_basis: "owner_yes" | "draft_first_invite";
 };
 
 export type StoredDraft = {
@@ -56,7 +58,7 @@ export type StoredDraft = {
 export type DraftViewer = { id?: string | null; email?: string | null; emailVerified: boolean };
 
 const COLUMNS =
-  "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, pending_user_id, source, campaign, prospect_id, email_source, ownership_method, ownership_verified_at, ownership_rejected_at";
+  "id, origin, data, email, permission_note, claim_opened_at, claimed_at, revoked_at, expires_at, created_at, updated_at, provider_id, pending_user_id, source, campaign, prospect_id, email_source, ownership_method, ownership_verified_at, ownership_rejected_at, prepared_basis";
 
 /** The service-role client, untyped for this table (not in generated types yet). */
 export function draftsDb(): SupabaseClient | null {

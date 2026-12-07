@@ -145,7 +145,7 @@ export async function startClaim(token: string, _prev: StartClaimState, formData
   redirect("/become-a-vendor/sign-in?claim=1");
 }
 
-export type DeclineState = { done?: "declined" | "reported" | "email"; error?: string } | null;
+export type DeclineState = { done?: "declined" | "reported" | "email" | "removed"; error?: string } | null;
 const DECLINE_REASONS = {
   not_mine: "Not my business",
   not_interested: "Not interested",
@@ -172,6 +172,28 @@ export async function declineClaim(token: string, _prev: DeclineState, formData:
   const found = await draftByToken(token);
   const db = draftsDb();
   if (!found || found.row.origin !== "assisted" || found.row.claimed_at || !db) return { done };
+  // Draft-first invite (we never asked them): "Not my business" or "Not
+  // interested" cancels it now, deletes the prepared details and adds the
+  // business to do-not-contact (decline_draft_first_invite). We err on their
+  // side even if the link was forwarded.
+  if (found.row.prepared_basis === "draft_first_invite" && (reason === "not_mine" || reason === "not_interested")) {
+    const { data: removed, error } = await db.rpc("decline_draft_first_invite", { p_token_hash: found.tokenHash, p_reason: DECLINE_REASONS[reason] });
+    if (error) {
+      console.error("[claim-flow] draft-first decline failed:", error.message);
+      return { error: "That didn't go through. Please try again, or reply to our message and we'll delete it." };
+    }
+    if (removed) {
+      await recordFunnelEvent("claim_declined", { source: null, detail: reason });
+      const name = found.draft.businessName.trim() || "A draft-first invite";
+      const { emailAdmins } = await import("@/lib/founding/notify");
+      await emailAdmins(
+        "A draft-first invite was declined",
+        `${name}: chose "${DECLINE_REASONS[reason]}" on the claim page. The draft was deleted and the prospect is now do-not-contact. Don't message them again.`,
+        { label: "Open vendor drafts", path: "/admin/vendor-drafts" }
+      );
+    }
+    return { done: "removed" };
+  }
   if (reason === "wrong_email") {
     // Never changed from here: whoever holds a forwarded link could otherwise
     // send the code (and the business) to their own inbox. Staff confirm the
