@@ -269,7 +269,10 @@ async function ensureStripeCustomer(admin: Admin, stripe: Stripe, userId: string
   }
   const customer = await stripe.customers.create(
     { email, metadata: { evntly_user_id: userId } },
-    { idempotencyKey: `customer-${userId}-${row?.customer_id ?? "first"}` }
+    // One key per attempt: Stripe replays a key's first reply, errors
+    // included, for 24 hours (the same trap as payout setup, see
+    // ensureConnectedAccount). Nothing is stored when creation fails.
+    { idempotencyKey: `customer-${userId}-${crypto.randomUUID()}` }
   );
   await admin.from("stripe_customers").upsert({ user_id: userId, customer_id: customer.id });
   return customer.id;
@@ -407,38 +410,153 @@ export async function createMilestoneCheckout(
   return { clientSecret: session.client_secret };
 }
 
-// ── Webhook handlers ─────────────────────────────────────────────────────
+// ── Confirming a payment ─────────────────────────────────────────────────
+//
+// One path records a customer's payment, whoever notices it first:
+//   * "webhook"   — Stripe's checkout.session.* event (signature-checked),
+//   * "browser"   — the payment sheet, right after Stripe confirms the card,
+//   * "reconcile" — the every-few-minutes sweep, for a closed browser while
+//                   the webhook is down.
+// Each re-reads the session and PaymentIntent from Stripe where it matters,
+// checks them against the milestone, then claims the milestone with one
+// conditional UPDATE. Only the caller whose UPDATE changed the row sends the
+// emails and starts the payout, so two paths racing can't double anything.
 
-/** A Checkout session was paid: verify it against our record, mark funded, try to release. */
-export async function handleCheckoutPaid(session: Stripe.Checkout.Session) {
-  if (session.payment_status !== "paid") return;
+export type ConfirmSource = "webhook" | "browser" | "reconcile";
+export type ConfirmResult =
+  | { status: "funded"; milestoneId: string; newly: boolean }
+  | { status: "processing" | "open" | "expired" | "failed"; milestoneId: string }
+  | { status: "ignored" }
+  | { status: "rejected"; reason: string; milestoneId?: string };
+
+const PAYABLE = ["unfunded", "failed", "processing"];
+
+async function rejectPayment(
+  admin: Admin,
+  source: ConfirmSource,
+  reason: string,
+  sessionId: string,
+  m?: { id: string; plan_id: string }
+): Promise<ConfirmResult> {
+  // No card data, amounts or emails: the reason code and Stripe ids only.
+  if (m) await logPaymentEvent(admin, m.plan_id, m.id, "system", "payment_verification_failed", { reason, source, session_id: sessionId });
+  console.warn(JSON.stringify({ event: "payment_verification_failed", reason, source, session_id: sessionId, milestone_id: m?.id ?? null }));
+  await recordError({ source: "server", message: `Payment verification failed (${reason}) via ${source} for session ${sessionId}`, route: "payments/confirm" });
+  return { status: "rejected", reason, milestoneId: m?.id };
+}
+
+/**
+ * Records a Checkout Session's payment on its milestone if, and only if,
+ * Stripe says it's paid and it matches what Evntly asked for. Safe to call
+ * any number of times from any source. Throws only on transient errors
+ * (Stripe or the database unreachable), so a webhook gets retried.
+ */
+export async function confirmCheckoutSession(
+  input: Stripe.Checkout.Session | string,
+  opts: { source: ConfirmSource; customerUserId?: string }
+): Promise<ConfirmResult> {
   const admin = requireAdmin();
-  const stripe = getStripe()!;
-  const milestoneId = session.metadata?.milestone_id;
-  if (!milestoneId) return;
+  const stripe = getStripe();
+  if (!stripe) throw new Error("Stripe isn't connected.");
+  const session = typeof input === "string" ? await stripe.checkout.sessions.retrieve(input) : input;
+  const milestoneId = session.metadata?.milestone_id ?? session.client_reference_id;
+  if (!milestoneId) return { status: "ignored" }; // not an Evntly milestone payment
 
   const { data: m } = await admin.from("payment_milestones").select("*").eq("id", milestoneId).maybeSingle();
-  if (!m || m.funding_status === "funded") return;
-  // Only the session we created for this milestone, for exactly its amount.
-  if (m.checkout_session_id !== session.id) throw new Error(`Session ${session.id} doesn't match milestone ${m.id}`);
-  if (session.amount_total !== m.amount_cents || session.currency !== CURRENCY) {
-    throw new Error(`Amount mismatch on ${session.id}: ${session.amount_total} ${session.currency}`);
+  if (!m) return rejectPayment(admin, opts.source, "unknown_milestone", session.id);
+  const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
+  if (!plan) return rejectPayment(admin, opts.source, "unknown_plan", session.id, m);
+  if (opts.customerUserId && plan.customer_user_id !== opts.customerUserId) {
+    return rejectPayment(admin, opts.source, "not_plan_customer", session.id, m);
   }
 
-  const piId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-  const pi = piId ? await stripe.paymentIntents.retrieve(piId) : null;
-  const chargeId = typeof pi?.latest_charge === "string" ? pi.latest_charge : pi?.latest_charge?.id;
-  if (!pi || pi.status !== "succeeded" || !chargeId) throw new Error(`Payment ${piId} hasn't succeeded`);
+  const piId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id ?? null;
 
-  await admin
+  // Already recorded (by another path, or an earlier delivery of this event).
+  if (m.funding_status === "funded" || m.funding_status === "refunded" || m.funding_status === "partially_refunded") {
+    if (piId && m.payment_intent_id === piId) {
+      if (opts.source === "webhook" && !m.webhook_confirmed_at) {
+        await admin.from("payment_milestones").update({ webhook_confirmed_at: new Date().toISOString() }).eq("id", m.id);
+      }
+      return { status: "funded", milestoneId: m.id, newly: false };
+    }
+    // A second, different payment for a milestone that's already paid.
+    return rejectPayment(admin, opts.source, "milestone_already_paid", session.id, m);
+  }
+
+  if (m.checkout_session_id !== session.id) return rejectPayment(admin, opts.source, "session_mismatch", session.id, m);
+  if (session.metadata?.plan_id && session.metadata.plan_id !== m.plan_id) {
+    return rejectPayment(admin, opts.source, "plan_mismatch", session.id, m);
+  }
+  if (session.mode !== "payment" || session.currency !== CURRENCY || session.amount_total !== m.amount_cents) {
+    return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
+  }
+
+  if (session.status === "open") return { status: "open", milestoneId: m.id };
+  if (session.status === "expired") {
+    await handleCheckoutFailed(session, false);
+    return { status: "expired", milestoneId: m.id };
+  }
+
+  // Completed, but the money hasn't arrived yet (a delayed payment method).
+  if (session.payment_status === "unpaid") {
+    const { data: claimed } = await admin
+      .from("payment_milestones")
+      .update({ funding_status: "processing" })
+      .eq("id", m.id)
+      .eq("checkout_session_id", session.id)
+      .in("funding_status", ["unfunded", "failed"])
+      .select("id")
+      .maybeSingle();
+    if (claimed) await logPaymentEvent(admin, m.plan_id, m.id, "system", "payment_processing", { source: opts.source });
+    return { status: "processing", milestoneId: m.id };
+  }
+  if (session.payment_status !== "paid" || !piId) return rejectPayment(admin, opts.source, "not_paid", session.id, m);
+
+  // The session says paid; the PaymentIntent is the source of truth.
+  const pi = await stripe.paymentIntents.retrieve(piId);
+  const chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
+  if (pi.status === "processing") return { status: "processing", milestoneId: m.id };
+  if (pi.status !== "succeeded" || !chargeId) return rejectPayment(admin, opts.source, "payment_not_succeeded", session.id, m);
+  if (pi.amount_received !== m.amount_cents || pi.currency !== CURRENCY) {
+    return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
+  }
+  if (pi.metadata?.milestone_id && pi.metadata.milestone_id !== m.id) {
+    return rejectPayment(admin, opts.source, "payment_intent_mismatch", session.id, m);
+  }
+
+  const now = new Date().toISOString();
+  const { data: claimed } = await admin
     .from("payment_milestones")
-    .update({ funding_status: "funded", payment_intent_id: pi.id, charge_id: chargeId, funded_at: new Date().toISOString() })
-    .eq("id", m.id);
-  const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
-  if (plan!.status === "agreed") await admin.from("payment_plans").update({ status: "active" }).eq("id", plan!.id);
-  await logPaymentEvent(admin, plan!.id, m.id, "system", "payment_received", { amount_cents: m.amount_cents });
+    .update({
+      funding_status: "funded",
+      payment_intent_id: pi.id,
+      charge_id: chargeId,
+      funded_at: now,
+      confirmed_via: opts.source,
+      webhook_confirmed_at: opts.source === "webhook" ? now : null,
+      last_error: null,
+    })
+    .eq("id", m.id)
+    .eq("checkout_session_id", session.id)
+    .in("funding_status", PAYABLE)
+    .select("id")
+    .maybeSingle();
+  if (!claimed) {
+    // Another path won the race a moment ago.
+    if (opts.source === "webhook") {
+      await admin.from("payment_milestones").update({ webhook_confirmed_at: now }).eq("id", m.id).is("webhook_confirmed_at", null);
+    }
+    return { status: "funded", milestoneId: m.id, newly: false };
+  }
 
-  await notifyParty(admin, plan!, "vendor", {
+  await admin.from("payment_plans").update({ status: "active" }).eq("id", plan.id).eq("status", "agreed");
+  await logPaymentEvent(admin, plan.id, m.id, "system", "payment_received", { amount_cents: m.amount_cents, source: opts.source });
+  if (opts.source !== "webhook") {
+    console.info(JSON.stringify({ event: "payment_confirmed_without_webhook", source: opts.source, milestone_id: m.id }));
+  }
+
+  await notifyParty(admin, plan, "vendor", {
     subject: `Payment received: ${m.name}`,
     heading: "The customer has paid",
     lines: [
@@ -449,22 +567,36 @@ export async function handleCheckoutPaid(session: Stripe.Checkout.Session) {
     ],
   });
   await releaseMilestone(m.id);
+  return { status: "funded", milestoneId: m.id, newly: true };
 }
 
-/** Checkout expired or an async payment failed: reopen the milestone for payment. */
+/** A Checkout session was paid (webhook). */
+export async function handleCheckoutPaid(session: Stripe.Checkout.Session) {
+  return confirmCheckoutSession(session, { source: "webhook" });
+}
+
+/** Checkout expired or a delayed payment failed: reopen the milestone for payment. */
 export async function handleCheckoutFailed(session: Stripe.Checkout.Session, failed: boolean) {
   const admin = requireAdmin();
   const { data: m } = await admin
     .from("payment_milestones")
-    .select("id, plan_id, funding_status")
-    .eq("checkout_session_id", session.id)
-    .maybeSingle();
-  if (!m || m.funding_status === "funded") return;
-  await admin
-    .from("payment_milestones")
     .update({ funding_status: failed ? "failed" : "unfunded", checkout_session_id: null })
-    .eq("id", m.id);
-  if (failed) await logPaymentEvent(admin, m.plan_id, m.id, "system", "payment_failed");
+    .eq("checkout_session_id", session.id)
+    .in("funding_status", ["unfunded", "processing", "failed"])
+    .select("id, plan_id, name")
+    .maybeSingle();
+  if (!m) return;
+  if (failed) {
+    await logPaymentEvent(admin, m.plan_id, m.id, "system", "payment_failed");
+    const { data: plan } = await admin.from("payment_plans").select("*").eq("id", m.plan_id).single();
+    if (plan) {
+      await notifyParty(admin, plan, "customer", {
+        subject: `Payment didn't go through: ${m.name}`,
+        heading: "Your payment didn't go through",
+        lines: [`The payment for "${m.name}" failed, so you haven't been charged. Open your booking to try again with another card.`],
+      });
+    }
+  }
 }
 
 /** A charge was refunded (by an admin action or in the Stripe dashboard). */
@@ -563,6 +695,130 @@ export async function dispatchStripeEvent(event: Stripe.Event) {
     default:
       return;
   }
+}
+
+// ── Reconciliation and webhook health ───────────────────────────────────
+
+/**
+ * Finds payments Stripe completed that Evntly hasn't recorded (the browser
+ * closed and the webhook didn't arrive) and records them, then flags any
+ * payment that was recorded without its webhook ever arriving. Called by the
+ * payments-reconcile cron every few minutes.
+ */
+export async function reconcilePendingPayments(limit = 25) {
+  const admin = requireAdmin();
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: pending } = await admin
+    .from("payment_milestones")
+    .select("id, checkout_session_id")
+    .not("checkout_session_id", "is", null)
+    .in("funding_status", ["unfunded", "processing"])
+    .gte("updated_at", since)
+    .order("updated_at", { ascending: true })
+    .limit(limit);
+
+  const results: Record<string, number> = {};
+  for (const m of pending ?? []) {
+    try {
+      const res = await confirmCheckoutSession(m.checkout_session_id!, { source: "reconcile" });
+      const key = res.status === "funded" && res.newly ? "recovered" : res.status;
+      results[key] = (results[key] ?? 0) + 1;
+    } catch (err) {
+      results.error = (results.error ?? 0) + 1;
+      await recordError({ source: "server", message: `Payment reconcile failed for milestone ${m.id}: ${String(err)}`, route: "payments/reconcile" });
+    }
+  }
+
+  // Recorded by the browser or this sweep, and Stripe's webhook still hasn't
+  // arrived 15 minutes later: deliveries are failing, not just quiet.
+  const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const { data: missed } = await admin
+    .from("payment_milestones")
+    .select("id")
+    .in("confirmed_via", ["browser", "reconcile"])
+    .is("webhook_confirmed_at", null)
+    .lte("funded_at", cutoff)
+    .gte("funded_at", since)
+    .limit(20);
+  if (missed?.length) {
+    await recordError({
+      source: "server",
+      message: `Stripe webhook missing for ${missed.length} confirmed payment(s): check the live endpoint and its signing secret`,
+      route: "payments/webhook-health",
+    });
+  }
+  results.webhook_missing = missed?.length ?? 0;
+  return results;
+}
+
+export type WebhookHealth = {
+  status: "healthy" | "idle" | "degraded" | "failing";
+  summary: string;
+  lastEventAt: string | null;
+  lastRejectionAt: string | null;
+  lastRejectionReason: string | null;
+  rejections24h: number;
+  processingErrors24h: number;
+  missingWebhooks: number;
+  checkoutsStarted7d: number;
+};
+
+/**
+ * Tells "nobody has paid recently" (idle) apart from "Stripe is sending and
+ * we're refusing it" (failing) and "some events errored" (degraded).
+ */
+export async function getWebhookHealth(): Promise<WebhookHealth> {
+  const admin = requireAdmin();
+  const day = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const week = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const quarterHour = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const [lastEvent, lastRejection, rejections, errors, missing, started] = await Promise.all([
+    admin.from("stripe_webhook_events").select("received_at").not("processed_at", "is", null).order("received_at", { ascending: false }).limit(1).maybeSingle(),
+    admin.from("stripe_webhook_rejections").select("received_at, reason").order("received_at", { ascending: false }).limit(1).maybeSingle(),
+    admin.from("stripe_webhook_rejections").select("id", { count: "exact", head: true }).gte("received_at", day),
+    admin.from("stripe_webhook_events").select("event_id", { count: "exact", head: true }).not("error", "is", null).gte("received_at", day),
+    admin
+      .from("payment_milestones")
+      .select("id", { count: "exact", head: true })
+      .in("confirmed_via", ["browser", "reconcile"])
+      .is("webhook_confirmed_at", null)
+      .lte("funded_at", quarterHour)
+      .gte("funded_at", week),
+    admin.from("payment_events").select("id", { count: "exact", head: true }).eq("event", "checkout_started").gte("created_at", week),
+  ]);
+
+  const lastEventAt = lastEvent.data?.received_at ?? null;
+  const lastRejectionAt = lastRejection.data?.received_at ?? null;
+  const h: WebhookHealth = {
+    status: "healthy",
+    summary: "",
+    lastEventAt,
+    lastRejectionAt,
+    lastRejectionReason: lastRejection.data?.reason ?? null,
+    rejections24h: rejections.count ?? 0,
+    processingErrors24h: errors.count ?? 0,
+    missingWebhooks: missing.count ?? 0,
+    checkoutsStarted7d: started.count ?? 0,
+  };
+  const rejectedSinceLastGood = !!lastRejectionAt && (!lastEventAt || lastRejectionAt > lastEventAt);
+  if (h.missingWebhooks > 0 || (h.rejections24h > 0 && rejectedSinceLastGood)) {
+    h.status = "failing";
+    h.summary = h.missingWebhooks
+      ? `${h.missingWebhooks} payment(s) were recorded without Stripe's webhook. Check the live endpoint and its signing secret.`
+      : `Stripe's last ${h.rejections24h === 1 ? "delivery was" : "deliveries were"} refused (${h.lastRejectionReason}). Check the signing secrets.`;
+  } else if (h.rejections24h > 0 || h.processingErrors24h > 0) {
+    h.status = "degraded";
+    h.summary = `In the last 24 hours: ${h.rejections24h} refused and ${h.processingErrors24h} failed webhook deliveries. Newer ones are getting through.`;
+  } else if (!lastEventAt || lastEventAt < week) {
+    h.status = "idle";
+    h.summary = h.checkoutsStarted7d
+      ? "No Stripe webhooks in 7 days, though customers opened the payment form. Payments are recorded on return; check the endpoint."
+      : "No Stripe webhooks in 7 days. That's expected while nobody is paying.";
+    if (h.checkoutsStarted7d) h.status = "degraded";
+  } else {
+    h.summary = "Stripe webhooks are arriving and being processed.";
+  }
+  return h;
 }
 
 // ── Admin money movements ────────────────────────────────────────────────

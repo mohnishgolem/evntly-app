@@ -4,7 +4,7 @@ import { requireAdminPage } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
 import { MilestoneAdminActions, PaymentsSwitch } from "@/components/payments/admin-payment-actions";
-import { getPaymentsStatus } from "@/lib/payments/server";
+import { getPaymentsStatus, getWebhookHealth, type WebhookHealth } from "@/lib/payments/server";
 import { commissionCents, formatAud } from "@/lib/payments/money";
 import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
 
@@ -19,8 +19,9 @@ export default async function AdminPaymentsPage() {
 
   // Admin reads go through RLS (is_admin() with aal2), not the service role.
   const supabase = await createClient();
-  const [status, { data: plans }, { data: milestones }] = await Promise.all([
+  const [status, health, { data: plans }, { data: milestones }] = await Promise.all([
     getPaymentsStatus(),
+    getWebhookHealth().catch(() => null),
     supabase.from("payment_plans").select("id, booking_id, status, commission_bps"),
     supabase
       .from("payment_milestones")
@@ -58,6 +59,8 @@ export default async function AdminPaymentsPage() {
           reason={status.reason}
         />
       </section>
+
+      {health && <WebhookHealthPanel health={health} />}
 
       <div className="mb-8 grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-border p-4">
@@ -143,5 +146,60 @@ export default async function AdminPaymentsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+const HEALTH_STYLE: Record<WebhookHealth["status"], { label: string; className: string }> = {
+  healthy: { label: "Healthy", className: "bg-success/15 text-success-text" },
+  idle: { label: "Quiet", className: "bg-muted text-muted-foreground" },
+  degraded: { label: "Needs a look", className: "bg-warning/15 text-warning" },
+  failing: { label: "Failing", className: "bg-destructive/10 text-destructive-text" },
+};
+
+function when(iso: string | null) {
+  return iso ? new Date(iso).toLocaleString("en-AU", { timeZone: "Australia/Sydney", dateStyle: "medium", timeStyle: "short" }) : "never";
+}
+
+function WebhookHealthPanel({ health }: { health: WebhookHealth }) {
+  const style = HEALTH_STYLE[health.status];
+  return (
+    <section aria-labelledby="webhook-health" className="mb-6 rounded-2xl border border-border p-5">
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <h2 id="webhook-health" className="font-semibold">
+          Stripe webhooks
+        </h2>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${style.className}`}>{style.label}</span>
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">{health.summary}</p>
+      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Last processed</dt>
+          <dd>{when(health.lastEventAt)}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Last refused</dt>
+          <dd>
+            {when(health.lastRejectionAt)}
+            {health.lastRejectionReason ? ` (${health.lastRejectionReason})` : ""}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Refused, 24h</dt>
+          <dd className="tabular-nums">{health.rejections24h}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Failed to process, 24h</dt>
+          <dd className="tabular-nums">{health.processingErrors24h}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Payments missing their webhook</dt>
+          <dd className="tabular-nums">{health.missingWebhooks}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Payment forms opened, 7d</dt>
+          <dd className="tabular-nums">{health.checkoutsStarted7d}</dd>
+        </div>
+      </dl>
+    </section>
   );
 }

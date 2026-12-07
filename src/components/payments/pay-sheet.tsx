@@ -4,12 +4,12 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { CheckoutElementsProvider, PaymentElement, useCheckoutElements } from "@stripe/react-stripe-js/checkout";
-import { CircleCheck, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, Clock, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { THEME_CHANGE_EVENT } from "@/components/theme-toggle";
-import { payMilestone } from "@/lib/actions/payments";
+import { confirmMilestonePayment, payMilestone, type PaymentConfirmation } from "@/lib/actions/payments";
 import { formatAud } from "@/lib/payments/money";
 import { currentSheetTheme, stripeAppearance, type SheetTheme } from "@/lib/payments/stripe-appearance";
 
@@ -24,10 +24,23 @@ export type PaySummary = { vendorName: string; service: string; eventDate: strin
 
 // In-app payment: Evntly's own sheet (summary, Pay button, errors, success)
 // around Stripe's Payment Element, themed to match. Card details are typed
-// into Stripe's iframe, never our page, and the milestone is marked paid
-// only by the Stripe webhook. Retrying after a decline, or closing and
-// reopening the sheet, reuses the same Checkout Session, so a customer can
-// never be charged twice for one milestone.
+// into Stripe's iframe, never our page. When Stripe confirms the payment the
+// sheet asks the server to record it from Stripe's own records (the webhook
+// does the same; whichever is first wins, once). Retrying after a decline,
+// or closing and reopening the sheet, reuses the same Checkout Session, so a
+// customer can never be charged twice for one milestone.
+
+type Outcome = PaymentConfirmation["status"] | "confirming";
+
+/** Asks the server to record the payment, retrying briefly while Stripe settles. */
+async function confirmWithRetries(milestoneId: string): Promise<PaymentConfirmation["status"]> {
+  for (const wait of [0, 1500, 3000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    const { status } = await confirmMilestonePayment(milestoneId);
+    if (status === "funded" || status === "processing" || status === "failed") return status;
+  }
+  return "unknown";
+}
 export function PaySheet({
   milestoneId,
   name,
@@ -43,7 +56,7 @@ export function PaySheet({
 }) {
   const router = useRouter();
   const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const [paid, setPaid] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const amount = formatAud(amountCents);
@@ -57,13 +70,19 @@ export function PaySheet({
     });
   }
 
+  function onPaid() {
+    setOutcome("confirming");
+    confirmWithRetries(milestoneId).then((status) => {
+      setOutcome(status);
+      router.refresh();
+    });
+  }
+
   function close() {
     setClientSecret(null);
-    if (!paid) return;
-    setPaid(false);
-    // The webhook usually lands within a second or two of payment.
+    if (!outcome) return;
+    setOutcome(null);
     router.refresh();
-    setTimeout(() => router.refresh(), 2500);
   }
 
   return (
@@ -79,8 +98,8 @@ export function PaySheet({
       )}
       <Dialog open={!!clientSecret} onOpenChange={(o) => !o && close()}>
         <DialogContent className="max-h-[92dvh] gap-5 overflow-y-auto p-5 sm:max-w-md sm:p-6">
-          {paid ? (
-            <PaidView amount={amount} name={name} vendorName={summary.vendorName} onDone={close} />
+          {outcome ? (
+            <PaidView outcome={outcome} amount={amount} name={name} vendorName={summary.vendorName} onDone={close} />
           ) : (
             <>
               <DialogHeader>
@@ -99,7 +118,7 @@ export function PaySheet({
                     },
                   }}
                 >
-                  <PaymentForm amount={amount} onPaid={() => setPaid(true)} />
+                  <PaymentForm amount={amount} onPaid={onPaid} />
                 </CheckoutElementsProvider>
               )}
             </>
@@ -220,18 +239,67 @@ function FormSkeleton() {
   );
 }
 
-function PaidView({ amount, name, vendorName, onDone }: { amount: string; name: string; vendorName: string; onDone: () => void }) {
+const OUTCOME_COPY: Record<Outcome, { title: string; body: (a: string, n: string, v: string) => string }> = {
+  confirming: { title: "Confirming your payment…", body: () => "Stripe has accepted your payment. We're recording it on your booking." },
+  funded: {
+    title: "Payment received",
+    body: (a, n, v) => `${a} for \u201c${n}\u201d is held by Evntly and released to ${v} as agreed in your payment plan.`,
+  },
+  processing: {
+    title: "Payment processing",
+    body: (a, n) => `Your bank is still confirming ${a} for \u201c${n}\u201d. You don't need to pay again: we'll email you when it clears.`,
+  },
+  open: {
+    title: "Payment submitted",
+    body: () => "Stripe is finishing your payment. You don't need to pay again: your booking updates within a few minutes and we'll email you.",
+  },
+  unknown: {
+    title: "Payment submitted",
+    body: () => "Stripe accepted your payment and we're recording it. You don't need to pay again: your booking updates within a few minutes and we'll email you.",
+  },
+  failed: {
+    title: "Payment didn't go through",
+    body: () => "You haven't been charged. Close this and try again, or use another card.",
+  },
+};
+
+function PaidView({
+  outcome,
+  amount,
+  name,
+  vendorName,
+  onDone,
+}: {
+  outcome: Outcome;
+  amount: string;
+  name: string;
+  vendorName: string;
+  onDone: () => void;
+}) {
+  const copy = OUTCOME_COPY[outcome];
+  const good = outcome === "funded";
+  const busy = outcome === "confirming";
   return (
-    <div className="flex flex-col items-center gap-3 py-4 text-center">
-      <span className="flex size-14 items-center justify-center rounded-full bg-success/15 animate-in zoom-in-50 duration-300">
-        <CircleCheck className="size-8 text-success-text" aria-hidden />
+    <div className="flex flex-col items-center gap-3 py-4 text-center" aria-live="polite">
+      <span
+        className={`flex size-14 items-center justify-center rounded-full animate-in zoom-in-50 duration-300 ${
+          outcome === "failed" ? "bg-destructive/10" : good ? "bg-success/15" : "bg-muted"
+        }`}
+      >
+        {busy ? (
+          <Loader2 className="size-7 animate-spin text-muted-foreground" aria-hidden />
+        ) : outcome === "failed" ? (
+          <CircleAlert className="size-8 text-destructive-text" aria-hidden />
+        ) : good ? (
+          <CircleCheck className="size-8 text-success-text" aria-hidden />
+        ) : (
+          <Clock className="size-7 text-muted-foreground" aria-hidden />
+        )}
       </span>
-      <DialogTitle className="text-lg">Payment received</DialogTitle>
-      <DialogDescription className="max-w-xs">
-        {amount} for &ldquo;{name}&rdquo; is held by Evntly and released to {vendorName} as agreed in your payment plan.
-      </DialogDescription>
-      <Button size="lg" className="mt-2 w-full" onClick={onDone}>
-        Done
+      <DialogTitle className="text-lg">{copy.title}</DialogTitle>
+      <DialogDescription className="max-w-xs">{copy.body(amount, name, vendorName)}</DialogDescription>
+      <Button size="lg" className="mt-2 w-full" onClick={onDone} disabled={busy}>
+        {outcome === "failed" ? "Close" : "Done"}
       </Button>
     </div>
   );

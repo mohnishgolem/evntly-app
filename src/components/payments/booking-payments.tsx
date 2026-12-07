@@ -1,7 +1,7 @@
 "use client";
 
 import { formatSydney } from "@/lib/founding/schedule";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarDays, FileText, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { PlanEditor } from "@/components/payments/plan-editor";
 import { PaySheet, type PaySummary } from "@/components/payments/pay-sheet";
 import {
+  confirmMilestonePayment,
   disputeMilestone,
   respondToPaymentPlan,
   reviewMilestone,
@@ -30,6 +31,8 @@ export type PaymentMilestone = {
   work_status: string;
   funding_status: string;
   payout_status: string;
+  /** A Checkout session exists that may have been paid but isn't recorded yet. */
+  payment_in_flight?: boolean;
   vendor_note: string | null;
   customer_note: string | null;
   evidence: { path: string; url: string | null; name: string }[];
@@ -257,6 +260,20 @@ function MilestoneCard({
 }) {
   const router = useRouter();
   const stage = milestoneStage(m, role);
+
+  // A customer coming back after closing the browser mid-payment: record the
+  // payment from Stripe now rather than waiting for the webhook or the sweep.
+  const checkInFlight = role === "customer" && !!m.payment_in_flight;
+  useEffect(() => {
+    if (!checkInFlight) return;
+    let cancelled = false;
+    confirmMilestonePayment(m.id).then(({ status }) => {
+      if (!cancelled && (status === "funded" || status === "processing" || status === "failed")) router.refresh();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [checkInFlight, m.id, router]);
   const [mode, setMode] = useState<null | "submit" | "reject" | "dispute">(null);
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<File[]>([]);

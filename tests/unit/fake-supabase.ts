@@ -6,7 +6,7 @@ export function fakeSupabase(opts: {
   user?: { id: string; email: string; user_metadata?: Record<string, unknown> } | null;
   aal?: "aal1" | "aal2";
   nextAal?: "aal1" | "aal2";
-  results?: Record<string, { data: unknown; error?: unknown }>;
+  results?: Record<string, { data: unknown; error?: unknown; count?: number }>;
 }) {
   const writes: { table: string; op: string; payload?: unknown }[] = [];
   const result = (key: string) => opts.results?.[key] ?? { data: null, error: null };
@@ -24,7 +24,7 @@ export function fakeSupabase(opts: {
       return (op && opts.results?.[`${key}:${op}`]) || byColumn || result(key);
     };
     const chain = () => b;
-    for (const m of ["select", "neq", "in", "gte", "gt", "lte", "is", "order", "limit"]) b[m] = vi.fn(chain);
+    for (const m of ["select", "neq", "in", "gte", "gt", "lte", "lt", "is", "not", "or", "order", "limit"]) b[m] = vi.fn(chain);
     b.eq = vi.fn((column: string) => {
       eqColumns.push(column);
       return b;
