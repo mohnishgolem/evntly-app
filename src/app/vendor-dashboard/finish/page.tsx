@@ -43,7 +43,10 @@ export default async function FinishListingPage() {
       .from("portfolio_items")
       .select(PORTFOLIO_COLUMNS)
       .eq("provider_id", listing.id)
-      .order("sort_order", { ascending: true, nullsFirst: false }),
+      .order("sort_order", { ascending: true, nullsFirst: false })
+    // Same tie-break as the listing cover (listing_portfolio_cover_urls).
+    .order("created_at")
+    .order("id"),
     supabase
       .from("vendor_packages")
       .select("id, provider_id, name, description, price_cents, included_hours, extra_hour_cents, inclusions, delivery_days, deposit_percent, active, sort_order")

@@ -40,7 +40,10 @@ export default async function VendorPortfolioPage() {
     .from("portfolio_items")
     .select(PORTFOLIO_COLUMNS)
     .eq("provider_id", listing.id)
-    .order("sort_order", { ascending: true, nullsFirst: false });
+    .order("sort_order", { ascending: true, nullsFirst: false })
+    // Same tie-break as the listing cover (listing_portfolio_cover_urls).
+    .order("created_at")
+    .order("id");
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">

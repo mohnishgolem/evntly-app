@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ImagePlus, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, ImagePlus, Plus, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,7 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { addPortfolioItem, deletePortfolioItem } from "@/lib/actions/portfolio";
+import { addPortfolioItem, deletePortfolioItem, reorderPortfolio } from "@/lib/actions/portfolio";
+import { makePortfolioCover, movePortfolioItem } from "@/lib/portfolio-order";
 import { createClient } from "@/lib/supabase/client";
 import { prepareImage } from "@/lib/image-prep";
 import {
@@ -46,6 +47,17 @@ export function PortfolioUploader({
   // The item waiting for "Remove it?" confirmation, and any error from removing it.
   const [confirming, setConfirming] = useState<PortfolioItem | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  // The order shown while a new one saves; dropped once the page refreshes
+  // with the saved order (or a different set of photos).
+  const serverKey = items.map((i) => i.id).join(",");
+  const [localOrder, setLocalOrder] = useState<{ key: string; ids: string[] } | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [orderSaved, setOrderSaved] = useState<string | null>(null);
+  const ids = localOrder?.key === serverKey ? localOrder.ids : items.map((i) => i.id);
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const ordered = ids.map((id) => byId.get(id)).filter((i): i is PortfolioItem => Boolean(i));
+  // The listing card shows the first photo (videos are skipped).
+  const coverId = ordered.find((i) => i.media_type === "image")?.id;
 
   // Choosing files starts the upload: on phones a separate "Upload" button
   // after the picker was easy to miss, and nothing looked like it happened.
@@ -104,6 +116,29 @@ export function PortfolioUploader({
         router.refresh();
       }
       if (failures.length) setError(failures.join(" "));
+    });
+  }
+
+  function saveOrder(next: string[], message: string) {
+    setOrderError(null);
+    setOrderSaved(null);
+    setAdded(null);
+    setLocalOrder({ key: serverKey, ids: next });
+    startTransition(async () => {
+      try {
+        const res = await reorderPortfolio(providerId, next);
+        if (res?.error) {
+          setLocalOrder(null);
+          setOrderError(res.error);
+          return;
+        }
+      } catch {
+        setLocalOrder(null);
+        setOrderError(`Couldn't save the order: ${CONNECTION_LOST}`);
+        return;
+      }
+      setOrderSaved(message);
+      router.refresh();
     });
   }
 
@@ -168,7 +203,22 @@ export function PortfolioUploader({
             {error}
           </p>
         )}
+        {orderSaved && (
+          <p className="mb-4 flex items-center gap-2 text-sm text-success">
+            <CheckCircle2 className="size-4" aria-hidden /> {orderSaved}
+          </p>
+        )}
+        {orderError && (
+          <p role="alert" className="mb-4 text-sm text-destructive">
+            {orderError}
+          </p>
+        )}
       </div>
+      {items.length > 1 && (
+        <p className="mb-3 text-xs text-muted-foreground">
+          Your first photo is your cover. Use the arrows to change the order, or tap the star to make a photo your cover.
+        </p>
+      )}
 
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -176,7 +226,7 @@ export function PortfolioUploader({
         </p>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {items.map((item) => (
+          {ordered.map((item, index) => (
             <div key={item.id} className="group relative aspect-square overflow-hidden rounded-xl">
               {item.media_type === "video" ? (
                 <video
@@ -202,6 +252,45 @@ export function PortfolioUploader({
               >
                 <Trash2 className="size-4" aria-hidden />
               </button>
+              {item.id === coverId && (
+                <span className="absolute top-1 left-1 flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-xs font-semibold text-white">
+                  <Star className="size-3 fill-current" aria-hidden /> Cover
+                </span>
+              )}
+              {ordered.length > 1 && (
+                <div className="absolute inset-x-1 bottom-1 flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    onClick={() => saveOrder(movePortfolioItem(ids, item.id, -1), "Order saved.")}
+                    disabled={pending || index === 0}
+                    aria-label={`Move ${item.media_type === "video" ? "video" : "photo"} ${index + 1} earlier`}
+                    className="flex size-9 items-center justify-center rounded-full bg-black/60 text-white disabled:opacity-30"
+                  >
+                    <ChevronLeft className="size-4" aria-hidden />
+                  </button>
+                  {item.media_type === "image" && item.id !== coverId && (
+                    <button
+                      type="button"
+                      onClick={() => saveOrder(makePortfolioCover(ids, item.id), "Cover photo updated.")}
+                      disabled={pending}
+                      aria-label={`Make photo ${index + 1} your cover`}
+                      className="flex h-9 min-w-9 items-center justify-center gap-1 rounded-full bg-black/60 px-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {/* Icon only on phones, where two tiles share the width. */}
+                      <Star className="size-3.5" aria-hidden /> <span className="hidden sm:inline">Make cover</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => saveOrder(movePortfolioItem(ids, item.id, 1), "Order saved.")}
+                    disabled={pending || index === ordered.length - 1}
+                    aria-label={`Move ${item.media_type === "video" ? "video" : "photo"} ${index + 1} later`}
+                    className="flex size-9 items-center justify-center rounded-full bg-black/60 text-white disabled:opacity-30"
+                  >
+                    <ChevronRight className="size-4" aria-hidden />
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
