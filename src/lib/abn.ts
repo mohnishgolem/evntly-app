@@ -31,6 +31,12 @@ export function abnBlankOrValid(input: string | null | undefined) {
   return !normalizeAbn(input) || isValidAbn(input);
 }
 
+/** Show the "isn't valid" hint only once it can't be a half-typed ABN (11+ digits or a non-digit). */
+export function abnLooksWrong(input: string | null | undefined) {
+  const abn = normalizeAbn(input);
+  return !!abn && (abn.length >= 11 || /\D/.test(abn)) && !isValidAbn(abn);
+}
+
 /** "51824753556" -> "51 824 753 556" */
 export function formatAbn(abn: string | null | undefined) {
   const digits = normalizeAbn(abn);

@@ -13,7 +13,7 @@ import { EVENT_TYPES, LAUNCH_CATEGORIES, VENDOR_CATEGORIES } from "@/lib/config"
 import { submitVendorListing, type VendorSignupDraft } from "@/lib/actions/vendor-signup";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import { CategoryArt } from "@/components/category-art";
-import { ABN_INVALID, ABN_OPTIONAL_HELP, abnBlankOrValid } from "@/lib/abn";
+import { ABN_INVALID, ABN_OPTIONAL_HELP, abnBlankOrValid, abnLooksWrong } from "@/lib/abn";
 import { PricingFields } from "@/components/pricing-fields";
 import { trackFunnelEvent } from "@/lib/track-client";
 import { pricingComplete } from "@/lib/pricing-model";
@@ -352,11 +352,11 @@ function WizardForm({ saved, persist }: { saved: SavedDraft | null; persist: boo
               placeholder="11 digits"
               value={draft.abn ?? ""}
               onChange={(e) => setDraft((d) => ({ ...d, abn: e.target.value }))}
-              aria-invalid={!abnBlankOrValid(draft.abn)}
+              aria-invalid={abnLooksWrong(draft.abn)}
               aria-describedby="abn-help"
             />
             <p id="abn-help" className="text-xs text-muted-foreground">
-              {abnBlankOrValid(draft.abn) ? ABN_OPTIONAL_HELP : ABN_INVALID}
+              {abnLooksWrong(draft.abn) ? ABN_INVALID : ABN_OPTIONAL_HELP}
             </p>
           </div>
           <div className="flex items-start gap-2">

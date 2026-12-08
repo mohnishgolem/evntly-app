@@ -15,7 +15,8 @@ export type ComparePackage = {
 /**
  * The vendor's packages side by side in the quote request form: price, hours
  * and what's included, so customers can compare without leaving the form.
- * "Ask about this one" adds a sentence to their own details (no new field).
+ * "Ask about this one" adds a sentence to their own details (no new field);
+ * tapping it again takes the sentence out.
  */
 export function PackageCompareList({
   vendorName,
@@ -58,11 +59,10 @@ export function PackageCompareList({
               <button
                 type="button"
                 aria-pressed={asked}
-                disabled={asked}
                 onClick={() => onAsk(p)}
                 className={cn("mt-2 h-8 rounded-full px-3 text-[13px] font-medium", asked ? "surface-pressed ring-1 ring-primary/40" : "btn-raised")}
               >
-                {asked ? `Asking about ${p.name}` : `Ask about ${p.name}`}
+                {asked ? `Asking about ${p.name} (tap to undo)` : `Ask about ${p.name}`}
               </button>
             </li>
           );

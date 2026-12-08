@@ -369,8 +369,8 @@ export default async function VendorDetailPage({
                       {p.description && <p className="mt-3 text-sm leading-relaxed text-foreground/90">{p.description}</p>}
                       {p.inclusions.length > 0 && (
                         <ul className="mt-3 space-y-1.5 text-sm">
-                          {p.inclusions.map((item) => (
-                            <li key={item} className="flex gap-2">
+                          {p.inclusions.map((item, i) => (
+                            <li key={`${i}-${item}`} className="flex gap-2">
                               <Check className="mt-0.5 size-4 shrink-0 text-success-text" aria-hidden />
                               <span>{item}</span>
                             </li>

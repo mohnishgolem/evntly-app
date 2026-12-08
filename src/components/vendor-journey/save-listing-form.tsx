@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ABN_INVALID, ABN_OPTIONAL_HELP, abnBlankOrValid } from "@/lib/abn";
+import { ABN_INVALID, ABN_OPTIONAL_HELP, abnBlankOrValid, abnLooksWrong } from "@/lib/abn";
 import { saveDraftAsListing } from "@/lib/actions/vendor-journey";
 import { FEE_CHANGE_PROMISE, FEE_SUMMARY } from "@/lib/vendor-terms";
 
@@ -75,11 +75,11 @@ export function SaveListingForm({
           placeholder="11 digits"
           value={abn}
           onChange={(e) => setAbn(e.target.value)}
-          aria-invalid={!abnOk}
+          aria-invalid={abnLooksWrong(abn)}
           aria-describedby="save-abn-help"
         />
         <p id="save-abn-help" className="text-xs text-muted-foreground">
-          {!abnOk ? ABN_INVALID : ABN_OPTIONAL_HELP}
+          {abnLooksWrong(abn) ? ABN_INVALID : ABN_OPTIONAL_HELP}
         </p>
       </div>
       <label className="flex items-start gap-2 text-sm">

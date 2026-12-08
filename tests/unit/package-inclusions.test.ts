@@ -59,7 +59,7 @@ describe("package inclusions", () => {
     expect(html).toContain("$3,200");
     expect(html).toMatch(/8 hrs included/);
     // The one already asked about shows as chosen; the other can be asked about.
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Asking about Full day</);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Asking about Full day \(tap to undo\)</);
     expect(html).toMatch(/aria-pressed="false"[^>]*>Ask about Elopement</);
     expect(renderToStaticMarkup(createElement(PackageCompareList, { vendorName: "X", packages: [], details: "", onAsk: () => {} }))).toBe("");
   });

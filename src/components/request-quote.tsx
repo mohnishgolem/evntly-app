@@ -624,7 +624,8 @@ function BookingFlow({
             setDraft((d) => {
               const line = packageInterestLine(p.name);
               const current = d.details ?? "";
-              return current.includes(line) ? d : { ...d, details: current.trim() ? `${line}\n${current}` : line };
+              if (current.includes(line)) return { ...d, details: current.replace(`${line}\n`, "").replace(line, "").trim() };
+              return { ...d, details: current.trim() ? `${line}\n${current}` : line };
             })
           }
         />
@@ -658,6 +659,7 @@ function BookingFlow({
             id="qr-details"
             className="rounded-xl"
             rows={3}
+            maxLength={5000}
             value={draft.details}
             onChange={(e) => setDraft((d) => ({ ...d, details: e.target.value }))}
           />
