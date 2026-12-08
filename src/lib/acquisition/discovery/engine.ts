@@ -188,7 +188,16 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
   if (classification.category && classification.matched.length) {
     evidence.push({ field: "category", value: `${classification.category} (${classification.matched.join(", ")})`, source_url: pages[0]?.url ?? c.sourceUrl ?? null, fetched_at: at, method: "derived" });
   }
-  const area = serviceArea([pageText, heads, c.suburb ?? "", abnArea ? `NSW ${abnArea.replace(/^NSW\s*/, "")}` : ""]);
+  // Phase 4c: what a person researched from public pages, as evidence with its URL.
+  const research = c.research ?? null;
+  const researchUrl = research?.sources[0] ?? null;
+  if (research) {
+    if (research.about) evidence.push({ field: "bio", value: "Description prepared from public pages (research notes)", source_url: researchUrl, fetched_at: at, method: "research_notes" });
+    for (const a of research.serviceAreas) evidence.push({ field: "serviceArea", value: a, source_url: researchUrl, fetched_at: at, method: "research_notes" });
+    if (research.abn) evidence.push({ field: "abn", value: research.abn.abn, source_url: /^https:\/\//.test(research.abn.foundAt) ? research.abn.foundAt : researchUrl, fetched_at: at, method: "research_notes" });
+    for (const p of research.packages) evidence.push({ field: "package", value: p.name, source_url: researchUrl, fetched_at: at, method: "research_notes" });
+  }
+  const area = serviceArea([pageText, heads, c.suburb ?? "", abnArea ? `NSW ${abnArea.replace(/^NSW\s*/, "")}` : "", ...(research?.serviceAreas ?? [])]);
   if (area.verdict !== "unknown") evidence.push({ field: "serviceArea", value: area.note, source_url: pages[0]?.url ?? c.sourceUrl ?? null, fetched_at: at, method: pages.length ? "page_text" : recordMethod });
   const act = activity(pages.map((p) => p.text), now());
 
@@ -225,10 +234,10 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
       : null;
   if (siteName) warnings.push(`Their site calls the business "${siteName}" (researched as "${c.businessName}").`);
   const writerFacts = { businessName: siteName ?? c.businessName, category, place, serviceArea: area.verdict, eventTypes: [...new Set([...(c.eventTypesHint ?? []), ...facts.eventTypes])] };
-  let bio = deterministicDescription(writerFacts);
-  let writer: ResearchPreview["writer"] = "deterministic";
+  let bio = research?.about ?? deterministicDescription(writerFacts);
+  let writer: ResearchPreview["writer"] = research?.about ? "research" : "deterministic";
   let costCents = 0;
-  if (deps.llmWriter && budget.spentCents + deps.llmWriter.maxCostCents <= cfg.spendCapCents) {
+  if (!research?.about && deps.llmWriter && budget.spentCents + deps.llmWriter.maxCostCents <= cfg.spendCapCents) {
     const r = await deps.llmWriter.write(writerFacts);
     if (r) {
       budget.spentCents += r.costCents;
@@ -257,7 +266,12 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
     // Phase 4a: every Sydney place their own pages name, and the ABN their
     // site prints (with the registered name when ABN Lookup answered). The
     // owner confirms both; nothing here is saved as theirs until they do.
-    serviceAreas: area.verdict === "sydney" ? [...new Set(area.matched.filter((m) => !m.startsWith("NSW")).map(titleCasePlace))].slice(0, 12) : [],
+    serviceAreas:
+      area.verdict === "sydney"
+        ? [...new Set([...(research?.serviceAreas ?? []), ...area.matched.filter((m) => !m.startsWith("NSW")).map(titleCasePlace)])].slice(0, 12)
+        : (research?.serviceAreas ?? []).slice(0, 12),
+    ...(research?.packages.length ? { preparedPackages: research.packages } : {}),
+    ...(!abn && research?.abn ? { abnCandidate: research.abn } : {}),
     ...(abn
       ? {
           abnCandidate: {

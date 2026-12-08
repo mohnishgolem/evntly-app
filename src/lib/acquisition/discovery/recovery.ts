@@ -1,3 +1,5 @@
+import { isValidAbn } from "@/lib/abn";
+import { parsePreparedPackages, type PreparedPackage } from "@/lib/vendor-journey/draft";
 import { parseCsv } from "@/lib/founding/csv";
 import { isVendorCategory } from "@/lib/config";
 import { categoryFromHint } from "./classify";
@@ -43,6 +45,13 @@ export type QueueRow = {
   messages: string[];
   sai_minutes: number | null;
   status: "open" | "held" | "done";
+  /**
+   * Phase 4c: research a person did from PUBLIC sources (their Instagram bio,
+   * their own site, ABN Lookup), each with where it came from. Feeds the
+   * research preview as evidence; an admin reviews it before any draft.
+   * Never prices: parsed through the same rules as prepared packages.
+   */
+  research: PackResearch | null;
 };
 
 const CLASS_RANK: Record<PermissionClass, number> = { A1: 0, A2: 1, B: 2, C: 3, "-": 4 };
@@ -80,9 +89,11 @@ export function packEmail(path: string | undefined): { email: string; source: "o
   // "…draft: info@x.com.au" or "…draft on admin@x.com.au (ask…)": the first address after it.
   const m = (path ?? "").match(/email-matched draft\b[^@]{0,40}?([^\s,;():]+@[^\s,;()]+\.[a-z]{2,})/i);
   if (!m) return null;
-  // An Evntly account's sign-up email was given by the owner; anything else
-  // (their website, the address we wrote to) was found published.
-  return { email: m[1].toLowerCase(), source: /^account exists/i.test((path ?? "").trim()) ? "owner_provided" : "published" };
+  // An Evntly account's sign-up email, or one the owner sent us ("(owner gave
+  // it)"), was given by the owner; anything else (their website, the address
+  // we wrote to) was found published.
+  const given = /^account exists/i.test((path ?? "").trim()) || /\(owner gave it\)/i.test(path ?? "");
+  return { email: m[1].toLowerCase(), source: given ? "owner_provided" : "published" };
 }
 
 function kindOf(prospectId: string | null, path: string, business: string): QueueKind {
@@ -146,6 +157,7 @@ export function parseRecoveryPack(text: string): { rows: QueueRow[]; errors: str
       owner_words: clip(get("owner_words"), 1000),
       messages: ["message_1", "message_2", "message_3"].map((m) => clip(get(m), 1000)).filter((m): m is string => !!m),
       sai_minutes: Number.isFinite(Number.parseInt(get("sai_minutes") ?? "", 10)) ? Number.parseInt(get("sai_minutes")!, 10) : null,
+      research: parsePackResearch(get, (m) => errors.push(`Row ${i + 2}: ${m}`)),
       status: /^8\.|done/i.test(section ?? "") ? "done" : /^7\.|hold/i.test(section ?? "") ? "held" : "open",
     });
   });
@@ -174,6 +186,7 @@ export function candidateFromQueue(r: QueueRow & { id?: string }, prospect?: Can
     website,
     instagram,
     eventTypesHint: r.event_types,
+    research: r.research ?? null,
     ownerEmail: r.owner_email,
     ownerEmailSource: r.owner_email_source,
     // Only an explicit yes to us setting it up is proposed as permission;
@@ -184,3 +197,45 @@ export function candidateFromQueue(r: QueueRow & { id?: string }, prospect?: Can
     sourceUrl: null,
   };
 }
+
+// ── Phase 4c: researched columns (all optional) ─────────────────────────────
+//   about            a short description written in OUR words from public facts
+//   service_areas    places they name, separated by ";"
+//   abn, abn_name,   an ABN they publish or ABN Lookup shows for them, its
+//   abn_source       registered name, and where it was seen (URL or "ABN Lookup")
+//   packages         "Name: inclusion, inclusion" separated by " | " (no prices)
+//   sources          the public pages used, separated by ";" (https only)
+export type PackResearch = {
+  about: string | null;
+  serviceAreas: string[];
+  abn: { abn: string; entityName: string; foundAt: string } | null;
+  packages: PreparedPackage[];
+  sources: string[];
+};
+
+export function parsePackResearch(get: (name: string) => string | undefined, warn: (m: string) => void): PackResearch | null {
+  const about = clip(get("about"), 1200);
+  const serviceAreas = (get("service_areas") ?? "").split(";").map((a) => a.trim()).filter((a) => a.length >= 2).slice(0, 12);
+  const abnRaw = (get("abn") ?? "").replace(/\D/g, "");
+  let abn: PackResearch["abn"] = null;
+  if (abnRaw) {
+    if (isValidAbn(abnRaw)) abn = { abn: abnRaw, entityName: clip(get("abn_name"), 200) ?? "", foundAt: clip(get("abn_source"), 300) ?? "" };
+    else warn(`ABN "${get("abn")}" isn't a valid ABN; left out.`);
+  }
+  const packagesText = (get("packages") ?? "").split("|").map((p) => p.trim()).filter(Boolean).join("\n");
+  const packages = parsePreparedPackages(packagesText);
+  if (packagesText && packages.length < packagesText.split("\n").length) warn("a package with a price (or no name) was left out: prices only come from the owner.");
+  const sources = (get("sources") ?? "")
+    .split(";")
+    .map((u) => u.trim())
+    .filter((u) => /^https:\/\/[^\s]+$/i.test(u))
+    .slice(0, 10);
+  if (about && PRICE_IN_TEXT.test(about)) {
+    warn("the description mentions a price; left out (prices only come from the owner).");
+  }
+  const cleanAbout = about && !PRICE_IN_TEXT.test(about) ? about : null;
+  if (!cleanAbout && !serviceAreas.length && !abn && !packages.length) return null;
+  if (!sources.length) warn("research without a source URL: add the public pages you used (sources column).");
+  return { about: cleanAbout, serviceAreas, abn, packages, sources };
+}
+const PRICE_IN_TEXT = /\$\s*\d|\bfrom\s+\$?\d{2,}|\bper\s+(hour|hr|person|head)\b/i;

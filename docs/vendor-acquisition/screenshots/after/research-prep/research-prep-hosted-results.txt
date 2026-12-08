@@ -1,0 +1,23 @@
+PASS  admin side: import → preview → confirm → link  (2.7 s machine time)
+PASS  research saved on the queue row
+PASS  the priced package was refused at import
+PASS  preview description is the researched one
+PASS  preview carries ABN, areas and packages
+PASS  every research fact has an https source  (7 facts)
+PASS  no price anywhere in the preview
+PASS  messages carry the claim link
+PASS  draft is unclaimed, on the email the owner gave  (rp-d65955@example.com|owner_provided|true)
+PASS  claim page shows the researched description
+PASS  owner claimed it
+PASS  listing service areas are the researched ones  (Parramatta;Penrith;Hills District)
+PASS  ABN not saved until the owner confirms it
+PASS  no package created without the owner's price
+PASS  ownership verified by email match
+PASS  ABN field pre-filled with the researched ABN
+PASS  ABN note names the registered name and asks them to check  (Your ABN Every Evntly vendor needs one before their listing is reviewed. It's shown on your listing and invoices. We found this ABN registered to LUMEN LENS PTY)
+PASS  checklist says Confirm your ABN, not Add your ABN
+PASS  intro says Confirm your ABN, then add
+PASS  researched packages offered, no price, priced one absent  (Packages (optional) Packages Without packages, customers see "Contact for pricing" and you quote each event. Add package We've prepared these from your page. Open one, check it and add your price: Wed)
+
+20/20 passed
+run d65955, preview https://evntly-6mev92uc2-mohnishgolems-projects.vercel.app
