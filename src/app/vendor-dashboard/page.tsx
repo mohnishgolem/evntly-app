@@ -29,6 +29,7 @@ import { sydneyDate } from "@/lib/event-dates";
 import { quoteExpiresSoon, quoteTimeLeft, effectiveQuoteStatus } from "@/lib/quote-expiry";
 import { cn } from "@/lib/utils";
 import { completenessPercent, profileChecklist, type ChecklistItem } from "@/lib/profile-completeness";
+import { packagesWithoutInclusions } from "@/lib/package-inclusions";
 import { getMyFoundingStatus } from "@/lib/data/founding";
 import { CLAIM_PATH } from "@/lib/founding/sources";
 
@@ -209,10 +210,10 @@ export default async function VendorHomePage() {
     .filter((b) => b.status === "confirmed" && b.event_date >= today)
     .reduce((t, b) => t + Number(b.total_price ?? 0), 0);
 
-  const [{ data: details }, { count: photoCount }, { count: packageCount }] = await Promise.all([
+  const [{ data: details }, { count: photoCount }, { count: packageCount, data: activePackages }] = await Promise.all([
     supabase.rpc("my_service_providers").select("bio, abn, locations_serviced, event_types").eq("id", listings[0].id).maybeSingle(),
     supabase.from("portfolio_items").select("id", { count: "exact", head: true }).eq("provider_id", listings[0].id),
-    supabase.from("vendor_packages").select("id", { count: "exact", head: true }).eq("provider_id", listings[0].id).eq("active", true),
+    supabase.from("vendor_packages").select("active, inclusions", { count: "exact" }).eq("provider_id", listings[0].id).eq("active", true),
   ]);
   // Profile views, last 30 days: real visits to this vendor's own listings
   // (page_views is service-role only; bots are dropped when recorded), not
@@ -220,7 +221,13 @@ export default async function VendorHomePage() {
   const views30 = await profileViews(listings.map((l) => l.id), session.user.id);
 
   const checklist = details
-    ? profileChecklist({ id: listings[0].id, ...details, photoCount: photoCount ?? 0, packageCount: packageCount ?? 0 })
+    ? profileChecklist({
+        id: listings[0].id,
+        ...details,
+        photoCount: photoCount ?? 0,
+        packageCount: packageCount ?? 0,
+        packagesWithoutInclusions: packagesWithoutInclusions(activePackages ?? []),
+      })
     : [];
 
   const awaitingCustomer = quotes.filter((q) => effectiveQuoteStatus(q) === "quoted");

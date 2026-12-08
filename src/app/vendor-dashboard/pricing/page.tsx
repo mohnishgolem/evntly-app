@@ -63,6 +63,7 @@ export default async function VendorPricingPage() {
               listingId={l.id}
               listing={l}
               packages={(packages ?? []).filter((p) => p.provider_id === l.id)}
+              category={l.service_type}
             />
           </section>
         ))}
