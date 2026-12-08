@@ -31,7 +31,8 @@ describe("draft handoff through the sign-in email", () => {
 
   it("rejects tampering, another key, junk, and is off without a key", () => {
     const h = sealHandoff({ token: "tok_123", email: "jo@studio.example" }, T0, env)!;
-    const flipped = h.slice(0, -2) + (h.endsWith("A") ? "B" : "A") + h.slice(-1);
+    const flipped = h.slice(0, -2) + (h.at(-2) === "A" ? "B" : "A") + h.slice(-1);
+    expect(flipped).not.toBe(h);
     expect(openHandoff(flipped, "jo@studio.example", T0, env)).toBeNull();
     expect(openHandoff(h, "jo@studio.example", T0, { DRAFT_HANDOFF_SECRET: "a-different-secret-entirely" } as unknown as NodeJS.ProcessEnv)).toBeNull();
     for (const junk of ["", "1", "2abc", "1" + "A".repeat(500), 42, null]) expect(openHandoff(junk, "jo@studio.example", T0, env)).toBeNull();

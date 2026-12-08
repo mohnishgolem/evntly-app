@@ -21,7 +21,7 @@ const admin = await createUser("probe-admin@example.test", { full_name: "Probe A
 ok("Sign-up trigger creates the public profile (real auth.users trigger)", !!vendor?.id && (await req("GET", `/rest/v1/users?id=eq.${admin.id}&select=id`, SERVICE, null, SERVICE)).data?.length === 1);
 // Make the admin an admin (service role, like production's admin setup).
 const { execSync } = await import("node:child_process");
-const viaApi = await req("PATCH", `/rest/v1/users?id=eq.${admin.id}`, SERVICE, { role: "admin" }, SERVICE);
+await req("PATCH", `/rest/v1/users?id=eq.${admin.id}`, SERVICE, { role: "admin" }, SERVICE);
 const stillCustomer = execSync(`docker exec supabase_db_evntly-qa psql -U postgres -d postgres -At -c "select role from public.users where id = '${admin.id}'"`).toString().trim();
 ok("Existing guard: role can't be changed to admin through the API", stillCustomer !== "admin", stillCustomer);
 execSync(`docker exec supabase_db_evntly-qa psql -U postgres -d postgres -q -c "set session_replication_role = replica; update public.users set role = 'admin' where id = '${admin.id}'"`);

@@ -368,7 +368,6 @@ if (live.length) try {
   ok("Anonymous upload into a vendor's folder is refused", upAnon.status >= 400, String(upAnon.status));
   if (other) {
     // Another vendor, signed in, tries to delete and to write into the owner's folder.
-    const token = sql(`select 1`) && null; // tokens come from the UI session below
     const { ctx: c2, p: p2 } = await device("android-chrome");
     const em = `release-other-${run}@${DOMAIN}`;
     const d2 = prepare(`QA Other ${run}`);
