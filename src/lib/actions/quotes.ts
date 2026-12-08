@@ -13,6 +13,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { friendlyLegalError } from "@/lib/legal/status";
 import { cookies } from "next/headers";
 import { isShareSource, SHARE_SOURCE_COOKIE } from "@/lib/share-profile";
+import { customerTagFromCookie } from "@/lib/customer-attribution";
 import { recordPlannerEvent } from "@/lib/planner/analytics";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
 
@@ -125,16 +126,23 @@ export async function requestQuote(
     origin,
     event_id: eventId ?? null,
   };
-  const insert = (withShare: boolean) =>
+  // The post that first brought this customer to Evntly (evntly_cust_src),
+  // whichever way they ask for the quote. Attribution only.
+  const customerTag = await customerTagFromCookie();
+  const tagColumns = customerTag ? { source: customerTag.source, ...(customerTag.campaign ? { campaign: customerTag.campaign } : {}) } : {};
+
+  const insert = (withShare: boolean, withTag: boolean) =>
     supabase
       .from("quote_requests")
-      .insert({ ...row, ...(withShare && shareSource ? { share_source: shareSource } : {}) })
+      .insert({ ...row, ...(withShare && shareSource ? { share_source: shareSource } : {}), ...(withTag ? tagColumns : {}) })
       .select("id, service_type")
       .single();
-  let { data: quote, error } = await insert(true);
+  let { data: quote, error } = await insert(true, true);
   // Attribution must never cost a quote request: if this code is live before
-  // the share_source migration, send it again without the column.
-  if (error && shareSource && /share_source/.test(error.message)) ({ data: quote, error } = await insert(false));
+  // the customer_post_attribution migration, send it again without those
+  // columns; before the share_source migration, without that one too.
+  if (error && customerTag && /'(source|campaign)' column/.test(error.message)) ({ data: quote, error } = await insert(true, false));
+  if (error && shareSource && /share_source/.test(error.message)) ({ data: quote, error } = await insert(false, false));
 
   if (error || !quote) {
     if (!error) return { error: "Something went wrong. Please try again." };

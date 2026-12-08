@@ -219,7 +219,7 @@ describe("tracking", () => {
   it("keeps the migration's allowed events in step with the code", () => {
     const sql = read("supabase/migrations/20261130090000_vendor_listing_drafts.sql");
     // The newest migration that redefines funnel_events_event_check lists every event.
-    const events = read("supabase/migrations/20261208090000_claim_first.sql");
+    const events = read("supabase/migrations/20261218090000_customer_post_attribution.sql");
     for (const e of FUNNEL_EVENTS) expect(events).toContain(`'${e}'`);
     for (const k of PAGE_VIEW_KINDS) expect(sql).toContain(`'${k}'`);
   });

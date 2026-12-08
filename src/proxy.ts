@@ -6,6 +6,7 @@ import { isUnknownCategoryPage } from "@/lib/category-page-paths";
 import { BOOK_INTENT_COOKIE, BOOK_INTENT_MAX_AGE_SECONDS, bookIntentPath, bookIntentRedirect } from "@/lib/booking-intent";
 import { SHARE_SOURCE_COOKIE, SHARE_SOURCE_MAX_AGE_SECONDS, shareSourceFromUrl } from "@/lib/share-profile";
 import { MODE_COOKIE, MODE_MAX_AGE_SECONDS, modeForPath } from "@/lib/account-mode";
+import { CUSTOMER_SOURCE_COOKIE, CUSTOMER_SOURCE_MAX_AGE_SECONDS, customerCookieValueToSet, customerTagFromUrl, trackingOptOut } from "@/lib/customer-source";
 
 // Next.js 16 renamed Middleware to Proxy (same runtime semantics).
 // This refreshes the Supabase session cookie. Public pages (home, explore,
@@ -45,6 +46,22 @@ export async function proxy(request: NextRequest) {
   const { response, signedIn, supabase } = await updateSession(request, requestHeaders);
 
   const { pathname, search } = request.nextUrl;
+  // A customer page opened from a tagged post (?src=facebook_group&
+  // utm_content=c1): remember the first one for 30 days (first-party, the tag
+  // only), so the account and quote request that follow are credited to it.
+  // Set before any redirect below, which copies these cookies.
+  if (request.method === "GET") {
+    const value = customerCookieValueToSet(request.cookies.get(CUSTOMER_SOURCE_COOKIE)?.value, customerTagFromUrl(request.nextUrl), trackingOptOut(request.headers));
+    if (value) {
+      response.cookies.set(CUSTOMER_SOURCE_COOKIE, value, {
+        path: "/",
+        maxAge: CUSTOMER_SOURCE_MAX_AGE_SECONDS,
+        sameSite: "lax",
+        httpOnly: true,
+        secure: request.nextUrl.protocol === "https:",
+      });
+    }
+  }
   const intent = request.method === "GET" || request.method === "HEAD" ? bookIntentRedirect(request.nextUrl) : null;
   if (intent) {
     const redirect = NextResponse.redirect(intent.clean, 307);

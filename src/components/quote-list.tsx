@@ -22,7 +22,7 @@ import { vendorPrice } from "@/lib/pricing-model";
 // shows (and the my_quote_requests RPC doesn't return them).
 type Quote = Omit<
   Database["public"]["Tables"]["quote_requests"]["Row"],
-  "vendor_reminder_sent_at" | "client_reminder_sent_at" | "expiry_notice_sent_at" | "share_source"
+  "vendor_reminder_sent_at" | "client_reminder_sent_at" | "expiry_notice_sent_at" | "share_source" | "source" | "campaign"
 >;
 
 const STATUS_META: Record<string, { label: string; tone: "waiting" | "action" | "good" | "muted" | "bad" }> = {

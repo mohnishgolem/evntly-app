@@ -1974,6 +1974,7 @@ export type Database = {
           event: string
           id: number
           source: string | null
+          user_id: string | null
           visitor_id: string | null
         }
         Insert: {
@@ -1983,6 +1984,7 @@ export type Database = {
           event: string
           id?: number
           source?: string | null
+          user_id?: string | null
           visitor_id?: string | null
         }
         Update: {
@@ -1992,12 +1994,14 @@ export type Database = {
           event?: string
           id?: number
           source?: string | null
+          user_id?: string | null
           visitor_id?: string | null
         }
         Relationships: []
       }
       page_views: {
         Row: {
+          campaign: string | null
           created_at: string
           id: number
           kind: string
@@ -2007,6 +2011,7 @@ export type Database = {
           visitor_id: string
         }
         Insert: {
+          campaign?: string | null
           created_at?: string
           id?: never
           kind: string
@@ -2016,6 +2021,7 @@ export type Database = {
           visitor_id: string
         }
         Update: {
+          campaign?: string | null
           created_at?: string
           id?: never
           kind?: string
@@ -2369,6 +2375,7 @@ export type Database = {
         Row: {
           booking_id: string | null
           budget_range: string
+          campaign: string | null
           call_time_window: string | null
           cancellation_terms: string | null
           client_email: string
@@ -2400,6 +2407,7 @@ export type Database = {
           service_description: string | null
           service_type: string | null
           share_source: string | null
+          source: string | null
           status: string
           stripe_session_id: string | null
           travel_fee_cents: number | null
@@ -2414,6 +2422,7 @@ export type Database = {
         Insert: {
           booking_id?: string | null
           budget_range: string
+          campaign?: string | null
           call_time_window?: string | null
           cancellation_terms?: string | null
           client_email: string
@@ -2445,6 +2454,7 @@ export type Database = {
           service_description?: string | null
           service_type?: string | null
           share_source?: string | null
+          source?: string | null
           status: string
           stripe_session_id?: string | null
           travel_fee_cents?: number | null
@@ -2459,6 +2469,7 @@ export type Database = {
         Update: {
           booking_id?: string | null
           budget_range?: string
+          campaign?: string | null
           call_time_window?: string | null
           cancellation_terms?: string | null
           client_email?: string
@@ -2490,6 +2501,7 @@ export type Database = {
           service_description?: string | null
           service_type?: string | null
           share_source?: string | null
+          source?: string | null
           status?: string
           stripe_session_id?: string | null
           travel_fee_cents?: number | null

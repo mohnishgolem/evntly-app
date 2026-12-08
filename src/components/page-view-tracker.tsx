@@ -22,9 +22,20 @@ export function PageViewTracker() {
     // landing view is credited to the link that brought the visitor even
     // before <SourceCookie> has stored it.
     // Vendor pages send theirs too, so visits from a vendor's Share profile
-    // link or QR code (?src=share_*) are told apart.
+    // link or QR code (?src=share_*) are told apart, and so do the customer
+    // pages (home, Explore, planner), so a visit is credited to the post that
+    // brought it (?src=facebook_group&utm_content=c1).
     const params =
-      view.kind === "founding" || view.kind === "founding_claim" || view.kind === "vendor_landing" || view.kind === "vendor_builder" || view.kind === "vendor" ? sourceParamsFrom(window.location.search) : undefined;
+      view.kind === "founding" ||
+      view.kind === "founding_claim" ||
+      view.kind === "vendor_landing" ||
+      view.kind === "vendor_builder" ||
+      view.kind === "vendor" ||
+      view.kind === "home" ||
+      view.kind === "explore" ||
+      view.kind === "plan"
+        ? sourceParamsFrom(window.location.search)
+        : undefined;
     sendTrack({ kind: view.kind, vendorId: view.vendorId, visitorId: id, ...(params ? { params } : {}) });
   }, [pathname]);
 

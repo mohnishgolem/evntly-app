@@ -5,6 +5,7 @@ import { isFoundingPath } from "@/lib/founding/sources";
 import { isVendorJourneyPath } from "@/lib/vendor-journey/paths";
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { recordShareAccount } from "@/lib/share-funnel";
+import { recordCustomerAccountStep } from "@/lib/customer-attribution";
 import { recordVendorRegistration } from "@/lib/meta-capi";
 import { linkCookieDraftToAccount } from "@/lib/vendor-journey/server";
 import type { AuthNoticeKey } from "@/lib/auth-notices";
@@ -49,6 +50,10 @@ export async function GET(request: Request) {
           await recordFunnelEvent("email_confirmed", { detail: "link" });
           // Meta measurement (only with this browser's consent; see lib/meta-capi.ts).
           await recordVendorRegistration(user, `${origin}${safeNextPath(next, "/vendor-signup")}`);
+        } else if (user) {
+          // A customer: the post tag rides in `next` (see signup), as this
+          // link often opens in another browser.
+          await recordCustomerAccountStep("customer_email_confirmed", { userId: user.id, next, detail: "link" });
         }
       }
       if (role === "vendor") {
@@ -84,6 +89,19 @@ export async function GET(request: Request) {
         } = await supabase.auth.getUser();
         if (user && user.user_metadata?.role !== "vendor" && Date.now() - new Date(user.created_at).getTime() < 10 * 60 * 1000) {
           await recordShareAccount(user.id, next, user.app_metadata?.provider === "apple" ? "apple" : "google");
+        }
+      }
+      // Every brand-new customer account made with Google/Apple, with the
+      // post that brought them. OAuth emails arrive verified, so it's also a
+      // confirmed email. (Email sign-ups are recorded by the signup action.)
+      if (!flow && next !== "/reset-password") {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const provider = user?.app_metadata?.provider;
+        if (user && (provider === "google" || provider === "apple") && user.user_metadata?.role !== "vendor" && Date.now() - new Date(user.created_at).getTime() < 10 * 60 * 1000) {
+          await recordCustomerAccountStep("customer_account_created", { userId: user.id, next, detail: provider });
+          if (user.email_confirmed_at) await recordCustomerAccountStep("customer_email_confirmed", { userId: user.id, next, detail: provider });
         }
       }
       if (next) {
