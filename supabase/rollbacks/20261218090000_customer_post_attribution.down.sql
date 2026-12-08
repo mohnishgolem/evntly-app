@@ -6,19 +6,29 @@
 -- requests retry without them, customer funnel events fail to record).
 -- Quote requests and page views themselves are kept.
 
+-- Column revokes only while the columns exist, so this file can run twice.
 do $$
+declare
+  has_ro boolean := exists (select 1 from pg_roles where rolname = 'evntly_agent_ro');
+  col_exists boolean;
 begin
-  if exists (select 1 from pg_roles where rolname = 'evntly_agent_ro') then
-    revoke select (campaign, user_id) on public.page_views from evntly_agent_ro;
-    revoke select (user_id) on public.funnel_events from evntly_agent_ro;
-    revoke select (source, campaign) on public.quote_requests from evntly_agent_ro;
+  select exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'quote_requests' and column_name = 'source') into col_exists;
+  if col_exists then
+    revoke insert (source, campaign) on public.quote_requests from authenticated;
+    if has_ro then revoke select (source, campaign) on public.quote_requests from evntly_agent_ro; end if;
   end if;
+  select exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'page_views' and column_name = 'campaign') into col_exists;
+  if col_exists and has_ro then revoke select (campaign, user_id) on public.page_views from evntly_agent_ro; end if;
+  select exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'funnel_events' and column_name = 'user_id') into col_exists;
+  if col_exists and has_ro then revoke select (user_id) on public.funnel_events from evntly_agent_ro; end if;
 end
 $$;
 
 drop trigger if exists trg_quote_requests_customer_tag_locked on public.quote_requests;
 drop function if exists public.lock_quote_customer_tag();
-revoke insert (source, campaign) on public.quote_requests from authenticated;
 alter table public.quote_requests drop constraint if exists quote_requests_campaign_check;
 alter table public.quote_requests drop constraint if exists quote_requests_source_check;
 alter table public.quote_requests drop column if exists campaign;

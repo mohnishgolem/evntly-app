@@ -2,7 +2,7 @@
 -- Read-only. Runs as evntly_agent_ro (mcp__evntly-ro-db__execute_sql or
 -- .claude/bin/ro-sql) once migration 20261218090000_customer_post_attribution
 -- is applied (it adds the columns and the role's column grants).
--- Intended home: .claude/skills/evntly-acquisition-truth/sql/customer_post_funnel.sql
+-- Also copied to: .claude/skills/evntly-acquisition-truth/sql/customer_post_funnel.sql
 --
 -- A post's link: https://evntlyapp.com/plan?src=facebook_group&utm_content=c1
 -- (also /, /explore, /vendor/<id>). The first tagged post a browser arrives
