@@ -10,7 +10,7 @@ export const vendorAgreement: LegalDocument = {
   keyPoints: [
     "You're an independent business. Your contract for event services is directly with your customer.",
     "Listing on Evntly is currently free: no subscription, no commission and no booking fees. See Schedule 1.",
-    "You need a valid ABN. You're responsible for your own licences, permits, insurance, tax and GST. We strongly recommend public liability insurance.",
+    "An ABN is optional. If you give one, it must be valid and yours. You're responsible for your own licences, permits, insurance, tax and GST. We strongly recommend public liability insurance.",
     "Customers pay you directly. Evntly doesn't collect or hold booking payments.",
     "Use customer details only for their enquiry or booking, keep them secure, and don't add customers to marketing lists without their consent.",
   ],
@@ -37,7 +37,8 @@ export const vendorAgreement: LegalDocument = {
       id: "eligibility",
       title: "3. Eligibility, ABN, licences and insurance",
       blocks: [
-        "To list on Evntly you must be at least 18, carry on a genuine event-services business in Australia, and have a **valid Australian Business Number (ABN)** that belongs to you or the business you represent.",
+        "To list on Evntly you must be at least 18 and carry on a genuine event-services business in Australia.",
+        "An Australian Business Number (**ABN**) is optional. If you give us one, it must be valid and belong to you or the business you represent, and you must update or remove it if it changes or is cancelled. Without an ABN, you're responsible for any tax consequences; some customers, such as businesses, may ask you for one or may be required to withhold tax from what they pay you.",
         "You must hold, and keep current, every licence, permit, registration, check and qualification required by law for your services, for example (where relevant) liquor or responsible service of alcohol approvals, food business notification or registration, working with children checks for events involving children, electrical test-and-tag of equipment, council or venue permits, CASA approval for drone photography, and authorisation as a marriage celebrant.",
         "**Insurance.** We strongly recommend that you hold public liability insurance appropriate to your services (many venues require at least $10 million cover), and professional indemnity or equipment insurance where relevant. Evntly does not currently require or verify insurance. If you state on your listing that you are insured, that statement must be true and current, and you must provide evidence to us or a customer on request.",
         "You must tell us promptly if you stop meeting these requirements.",
@@ -47,7 +48,7 @@ export const vendorAgreement: LegalDocument = {
       id: "verification",
       title: "4. Listing review and verification",
       blocks: [
-        "We review new listings before they appear in search. We check that your ABN has a valid format, and we may check it against the Australian Business Register (ABN Lookup). We may ask you for further information or evidence (such as identity, licences or insurance) at any time. We may decline or remove a listing that doesn't meet this Agreement.",
+        "We review new listings before they appear in search. If you give an ABN, we check that it has a valid format, and we may check it against the Australian Business Register (ABN Lookup). We may ask you for further information or evidence (such as identity, licences or insurance) at any time. We may decline or remove a listing that doesn't meet this Agreement.",
         "Our review is not a guarantee of your services, and you must not suggest that Evntly endorses, certifies or guarantees you. Badges such as \"Founding vendor\" are given at our discretion.",
       ],
     },
@@ -116,7 +117,7 @@ export const vendorAgreement: LegalDocument = {
       title: "10. GST, tax and invoices",
       blocks: [
         "You're responsible for your own tax obligations, including income tax, GST registration and GST on your services. Evntly doesn't give tax advice.",
-        "Evntly can generate a booking invoice for you using the details you provide (such as your business name, ABN and GST status). The invoice is issued by you, in your name. You're responsible for making sure it is accurate and, if you're registered for GST, that it meets the requirements for a tax invoice.",
+        "Evntly can generate a booking invoice for you using the details you provide (such as your business name and, if you have them, your ABN and GST status). The invoice is issued by you, in your name. You're responsible for making sure it is accurate and, if you're registered for GST, that it meets the requirements for a tax invoice.",
       ],
     },
     {
@@ -164,7 +165,7 @@ export const vendorAgreement: LegalDocument = {
         {
           list: [
             "you have seriously or repeatedly breached this Agreement or the Terms;",
-            "you no longer meet the eligibility requirements in section 3 (for example your ABN is cancelled);",
+            "you no longer meet the eligibility requirements in section 3, or your listing shows an ABN that has been cancelled or isn't yours;",
             "your listing is misleading, or customers are at risk of harm, fraud or loss;",
             "you have repeatedly cancelled bookings, failed to deliver booked services, or had substantiated complaints against you; or",
             "we are required to by law or a regulator.",

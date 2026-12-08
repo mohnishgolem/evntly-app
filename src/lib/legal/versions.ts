@@ -9,7 +9,9 @@ export const LEGAL_VERSIONS = {
   customer_terms: "2026-10-24",
   privacy_policy: "2026-10-24",
   cancellation_policy: "2026-10-24",
-  vendor_agreement: "2026-10-24",
+  // 2026-12-08: the ABN became optional (s3, s4, s8, s14; vendor feedback).
+  // DRAFT for Sai's approval: 20261219090100 makes every vendor accept again.
+  vendor_agreement: "2026-12-08",
   vendor_fee_schedule: "2026-10-24",
   // Version of the marketing-consent wording people agree to.
   marketing_emails: "2026-10-24",
