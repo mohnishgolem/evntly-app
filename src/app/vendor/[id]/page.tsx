@@ -615,6 +615,13 @@ export default async function VendorDetailPage({
                   priceLabel={priceLabel}
                   paymentsEnabled={payments.enabled}
                   hasTabBar={hasPhoneTabBar(role)}
+                  packages={packages.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    priceCents: p.price_cents,
+                    includedHours: p.included_hours,
+                    inclusions: p.inclusions ?? [],
+                  }))}
                 />
                 {!vendor.is_demo && !isOwnListing && (
                   <ContactVendor isAuthenticated={!!session} vendorId={vendor.id} vendorName={vendor.name} />

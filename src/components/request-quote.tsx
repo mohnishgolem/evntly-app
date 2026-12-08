@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useSheetSide } from "@/lib/use-sheet-side";
 import { requestQuote, type QuoteRequestDraft } from "@/lib/actions/quotes";
+import { PackageCompareList, type ComparePackage } from "@/components/package-compare-list";
+import { packageInterestLine } from "@/lib/package-inclusions";
 import { BOOK_INTENT_COOKIE, bookIntentPath } from "@/lib/booking-intent";
 import { EVENT_TYPES } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -121,6 +123,7 @@ export function BookVendor({
   priceLabel,
   paymentsEnabled,
   hasTabBar,
+  packages = [],
 }: {
   isAuthenticated: boolean;
   isOwnListing: boolean;
@@ -137,6 +140,8 @@ export function BookVendor({
   paymentsEnabled: boolean;
   /** Signed-in phones show the app's bottom tab bar; sit the sticky bar above it. */
   hasTabBar: boolean;
+  /** Active packages with what's included, to compare in the form. */
+  packages?: ComparePackage[];
 }) {
   const state: BookState = isSample
     ? { kind: "sample" }
@@ -275,6 +280,7 @@ export function BookVendor({
               availability={availability}
               paymentsEnabled={paymentsEnabled}
               guestSignupHref={state.kind === "guest" ? signupHref : undefined}
+              packages={packages}
               onClose={() => setOpen(false)}
             />
           </SheetContent>
@@ -361,6 +367,7 @@ function BookingFlow({
   availability,
   paymentsEnabled,
   guestSignupHref,
+  packages,
   onClose,
 }: {
   vendorId: string;
@@ -370,6 +377,7 @@ function BookingFlow({
   paymentsEnabled: boolean;
   /** Signed out: sending saves the draft and goes to sign-up, which returns here. */
   guestSignupHref?: string;
+  packages: ComparePackage[];
   onClose: () => void;
 }) {
   const [today] = useState(() => earliestEventDate());
@@ -608,6 +616,18 @@ function BookingFlow({
             />
           </div>
         </div>
+        <PackageCompareList
+          vendorName={vendorName}
+          packages={packages}
+          details={draft.details ?? ""}
+          onAsk={(p) =>
+            setDraft((d) => {
+              const line = packageInterestLine(p.name);
+              const current = d.details ?? "";
+              return current.includes(line) ? d : { ...d, details: current.trim() ? `${line}\n${current}` : line };
+            })
+          }
+        />
         <div className="space-y-1.5">
           <Label htmlFor="qr-budget">Budget</Label>
           <Input
