@@ -39,24 +39,26 @@ export function packageInterestLine(name: string) {
   return `I'm interested in your ${name.trim()} package.`;
 }
 
-// One-tap suggestions for "What's included", per category (8 Dec 2026). Same
-// rules as the starter packages (package-templates.ts): no prices, no numbers
-// a vendor would have to correct, and nothing stated as fact until the vendor
-// taps it into their own package, where they can edit it.
+// One-tap suggestions for "What's included", per category (8 Dec 2026). A tap
+// puts the line in the package, which tells customers it comes at that price,
+// so (QA, ACL s18/s29): only things usually part of the service, no paid
+// extras (second shooter, albums, hire items), no travel (the Pricing page
+// sets travel fees), no accessibility claims, no prices or numbers. The
+// vendor still taps each one deliberately and can edit it.
 const EXTRA_SUGGESTIONS: Record<VendorCategory, string[]> = {
-  photographer: ["Pre-event planning call", "Travel within Sydney", "Second photographer", "Sneak-peek photos the next day", "Printed album"],
-  videographer: ["Pre-event planning call", "Full ceremony and speeches edit", "Drone footage", "Travel within Sydney", "Raw footage on request"],
-  dj: ["Dance-floor lighting", "Wireless microphones", "Ceremony music", "Setup and pack-down", "Travel within Sydney"],
-  mc: ["Pre-event planning meeting", "Liaising with your venue and vendors", "Announcements and games", "Wireless microphone"],
-  decorator: ["Setup and styling on the day", "Pack-down afterwards", "Table centrepieces", "Backdrop", "Delivery and collection"],
-  florist: ["Bridal or feature bouquet", "Table arrangements", "Setup at your venue", "Delivery and collection", "Seasonal flowers chosen with you"],
-  celebrant: ["Personalised ceremony script", "Rehearsal", "Lodging your marriage paperwork", "PA system for the ceremony"],
-  caterer: ["Dietary options", "Serving staff", "Plates, cutlery and napkins", "Setup and clean-up", "Tasting before the event"],
-  cakes_desserts: ["Tasting before the event", "Delivery and setup", "Cake stand hire", "Custom design and toppers", "Dietary options"],
-  makeup_artist: ["Trial before the day", "Lashes", "Touch-up kit", "Travel to your location", "Hair styling"],
-  av_lighting: ["Technician on the day", "Wireless microphones", "Projector and screen", "Delivery and setup", "Uplighting"],
-  event_planner: ["Planning meetings", "Budget planning", "Vendor recommendations and bookings", "On-the-day coordination", "Timeline and running sheet"],
-  venue: ["Tables and chairs", "In-house catering options", "Parking for guests", "Accessible access", "Event coordinator on the day"],
+  photographer: ["Pre-event planning call", "Shot list planned with you", "Sneak-peek photos after the event"],
+  videographer: ["Pre-event planning call", "Ceremony and speeches filmed", "Licensed music in your film"],
+  dj: ["Music requests on the night", "Setup and pack-down", "Sound check before guests arrive"],
+  mc: ["Pre-event planning meeting", "Liaising with your venue and vendors", "Announcements and introductions"],
+  decorator: ["Setup and styling on the day", "Pack-down afterwards", "Delivery and collection"],
+  florist: ["Flowers chosen with you", "Delivery to your venue", "Setup at your venue"],
+  celebrant: ["Personalised ceremony script", "Lodging your marriage paperwork", "Meeting before the day"],
+  caterer: ["Menu planned with you", "Setup and clean-up", "Dietary options on request"],
+  cakes_desserts: ["Custom design chosen with you", "Delivery and setup", "Dietary options on request"],
+  makeup_artist: ["Skin prep before makeup", "Look planned with you"],
+  av_lighting: ["Technician on the day", "Delivery and setup", "Sound check before the event"],
+  event_planner: ["Planning meetings", "Timeline and running sheet", "On-the-day coordination", "Vendor recommendations"],
+  venue: ["Tables and chairs", "Cleaning after the event"],
 };
 
 const MAX_SUGGESTIONS = 10;

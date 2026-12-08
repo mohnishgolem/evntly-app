@@ -381,6 +381,7 @@ function PackageEditor({
             <Textarea id={id("incl")} rows={4} placeholder={"Edited online gallery\n200+ photos"} {...field("inclusions")} />
             <InclusionSuggestions
               category={category}
+              fallbackFocusId={id("incl")}
               current={inclusionsFromText(form.inclusions)}
               onAdd={(item) => setForm((f) => ({ ...f, inclusions: addInclusionLine(f.inclusions, item) }))}
             />

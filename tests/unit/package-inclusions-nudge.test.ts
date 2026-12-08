@@ -13,10 +13,14 @@ describe("inclusion suggestions", () => {
   it("has suggestions for every category, never a price or a number to get wrong", () => {
     for (const c of VENDOR_CATEGORIES) {
       const s = inclusionSuggestionsFor(c.value);
-      expect(s.length, c.value).toBeGreaterThanOrEqual(4);
+      expect(s.length, c.value).toBeGreaterThanOrEqual(3);
       expect(s.length, c.value).toBeLessThanOrEqual(10);
       expect(new Set(s.map((x) => x.toLowerCase())).size, c.value).toBe(s.length);
-      for (const item of s) expect(item, `${c.value}: ${item}`).not.toMatch(/\$|\d/);
+      for (const item of s) {
+        expect(item, `${c.value}: ${item}`).not.toMatch(/\$|\d/);
+        // QA (ACL s18/s29): no paid extras, travel or accessibility claims a tap would make "included".
+        expect(item, `${c.value}: ${item}`).not.toMatch(/\bsecond\b|album|drone|raw footage|lashes|\bhair\b|\bhire\b|travel|accessib|uplighting|projector|serving staff|tasting|rehearsal/i);
+      }
       // The starter packages' own inclusions are offered too.
       for (const t of packageTemplatesFor(c.value)) for (const inc of t.inclusions) expect(s).toContain(inc);
     }
@@ -37,7 +41,12 @@ describe("inclusion suggestions", () => {
     );
     expect(html).toContain("Edited high-resolution photos");
     expect(html).not.toContain("Online gallery to download and share");
-    expect(html).toMatch(/aria-label="Suggestions for what&#x27;s included"/);
+    expect(html).toMatch(/role="group" aria-labelledby="[^"]+"/);
+    expect(html).toContain("tap only what this price includes");
+    expect(html).toContain('aria-label="Add &quot;Edited high-resolution photos&quot;"');
+    // Full list (20): nothing more can be added, so no chips.
+    const full = Array.from({ length: 20 }, (_, i) => `Item ${i}`);
+    expect(renderToStaticMarkup(createElement(InclusionSuggestions, { category: "photographer", current: full, onAdd: () => {} }))).toBe("");
     expect(renderToStaticMarkup(createElement(InclusionSuggestions, { category: null, current: [], onAdd: () => {} }))).toBe("");
   });
 });

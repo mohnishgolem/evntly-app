@@ -51,6 +51,7 @@ export function InclusionsField({
       <InclusionSuggestions
         category={category}
         current={value}
+        fallbackFocusId={`${id}-incl`}
         onAdd={(item) => {
           const next = addInclusionLine(text, item);
           setText(next);
