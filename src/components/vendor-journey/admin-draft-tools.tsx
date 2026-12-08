@@ -23,7 +23,8 @@ import {
   adminVerifyOwnership,
   type AdminDraftState,
 } from "@/lib/actions/admin-vendor-drafts";
-import { EMPTY_DRAFT, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { EMPTY_DRAFT, parsePreparedPackages, type ListingDraft } from "@/lib/vendor-journey/draft";
+import { isValidAbn } from "@/lib/abn";
 import { maskEmail } from "@/lib/vendor-journey/mask";
 
 const categories = VENDOR_CATEGORIES.filter((c) => LAUNCH_CATEGORIES.includes(c.value));
@@ -64,6 +65,20 @@ function OneTimeLink({ link }: { link: string }) {
 
 export function AdminDraftForm() {
   const [draft, setDraft] = useState<ListingDraft>(EMPTY_DRAFT);
+  const [abnInput, setAbnInput] = useState("");
+  const [abnName, setAbnName] = useState("");
+  const [abnFrom, setAbnFrom] = useState("");
+  const [packagesText, setPackagesText] = useState("");
+  // The prepared extras ride on the draft; the server parses them again (parseDraft).
+  const withPrepared = (d: ListingDraft): ListingDraft => {
+    const digits = abnInput.replace(/\D/g, "");
+    const preparedPackages = parsePreparedPackages(packagesText);
+    return {
+      ...d,
+      ...(digits && isValidAbn(digits) ? { abnCandidate: { abn: digits, entityName: abnName.trim(), foundAt: abnFrom.trim() } } : { abnCandidate: undefined }),
+      preparedPackages: preparedPackages.length ? preparedPackages : undefined,
+    };
+  };
   const [email, setEmail] = useState("");
   const [prospectId, setProspectId] = useState("");
   const [emailSource, setEmailSource] = useState<"owner_provided" | "published" | "">("");
@@ -108,7 +123,7 @@ export function AdminDraftForm() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setState(await adminCreateAssistedDraft({ draft, email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm, pilot })));
+          start(async () => setState(await adminCreateAssistedDraft({ draft: withPrepared(draft), email, emailSource: emailSource || undefined, prospectId, businessEmail, businessEmailEvidenceUrl: evidenceUrl, permissionNote, permissionDate, confirmPermission: confirm, pilot })));
         }}
       >
         <fieldset className="space-y-3 rounded-2xl border border-border p-4">
@@ -248,6 +263,57 @@ export function AdminDraftForm() {
             </div>
           </div>
         )}
+        <div className="space-y-3 rounded-xl border border-border p-3">
+          <p className="text-sm font-medium">Prepared for the owner to confirm (all optional)</p>
+          <div className="space-y-1.5">
+            <Label htmlFor="ad-areas">Service areas they name (comma-separated)</Label>
+            <Input
+              id="ad-areas"
+              className="h-10 rounded-xl"
+              placeholder="Parramatta, Hills District, Western Sydney"
+              value={(draft.serviceAreas ?? []).join(", ")}
+              onChange={(e) => update({ serviceAreas: e.target.value.split(",").map((a) => a.trim()).filter(Boolean) })}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-abn">ABN found (11 digits)</Label>
+              <Input
+                id="ad-abn"
+                inputMode="numeric"
+                className="h-10 rounded-xl"
+                value={abnInput}
+                onChange={(e) => setAbnInput(e.target.value)}
+                aria-describedby="ad-abn-help"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-abn-name">Registered name (ABN Lookup)</Label>
+              <Input id="ad-abn-name" className="h-10 rounded-xl" value={abnName} onChange={(e) => setAbnName(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ad-abn-src">Where found</Label>
+              <Input id="ad-abn-src" className="h-10 rounded-xl" placeholder="https://their-site/contact or ABN Lookup" value={abnFrom} onChange={(e) => setAbnFrom(e.target.value)} />
+            </div>
+          </div>
+          <p id="ad-abn-help" className="text-xs text-muted-foreground">
+            {abnInput && !isValidAbn(abnInput.replace(/\D/g, ""))
+              ? "Not a valid ABN: it won't be included. Check it on abr.business.gov.au."
+              : "Only from their own site or ABN Lookup. The owner sees it filled in and saves it themselves."}
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="ad-packages">Packages they describe, without prices (one per line: Name: inclusion, inclusion)</Label>
+            <Textarea
+              id="ad-packages"
+              rows={3}
+              className="rounded-xl"
+              placeholder={"Wedding day: 8 hours, online gallery\nEngagement shoot: 1 hour, 30 edited photos"}
+              value={packagesText}
+              onChange={(e) => setPackagesText(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Never a price: the owner adds their own to each one.</p>
+          </div>
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="ad-bio">About (their words; the owner reviews it)</Label>
           <Textarea id="ad-bio" rows={5} className="rounded-xl" value={draft.bio} onChange={(e) => update({ bio: e.target.value, bioSource: "assisted" })} />

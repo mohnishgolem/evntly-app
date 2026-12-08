@@ -1,0 +1,16 @@
+PASS  claimed and saved  (13.0 s, automated)
+PASS  the listing's service areas are the prepared ones  (Parramatta;Penrith;Hills District)
+PASS  the ABN is NOT saved before the owner confirms it
+PASS  no package was created without the owner's price
+PASS  the ABN field is filled in with the prepared ABN
+PASS  it says where we found it and asks them to check it's theirs  (Your ABN Every Evntly vendor needs one before their listing is reviewed. It's shown on your listing and invoices. We found this ABN registered to AP STUDIO PTY )
+PASS  their own Save ABN stores it
+PASS  prepared packages are offered as starting points  (Packages Packages Without packages, customers see "From $1,500" and you quote each event. Add package We've prepared these from your page. Open one, check it and add your price: Wedding day Engagement)
+PASS  no generic template is shown instead
+PASS  the package opens with its name filled in and no price  (Wedding day)
+PASS  the price is empty until they type it
+PASS  saved with the owner's own price  (Wedding day|240000)
+PASS  submitted with prepared ABN, areas and package
+PASS  whole journey automated time  (29 s (automated, not a vendor time))
+
+14/14 passed

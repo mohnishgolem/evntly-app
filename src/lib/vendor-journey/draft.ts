@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, type VendorCategory } from "@/lib/config";
 import { pricingComplete, type PricingDraft } from "@/lib/pricing-model";
 import { descriptionMinFor } from "@/lib/listing-completion";
+import { isValidAbn } from "@/lib/abn";
 
 // The private listing a vendor (or our team, with the owner's permission)
 // builds before an Evntly account exists. Shared by the browser builder, the
@@ -45,7 +46,24 @@ export type ListingDraft = PricingDraft & {
    */
   quoteServices?: string[];
   quoteNeeds?: string;
+  /**
+   * Fully assisted onboarding (Phase 4a, approved 2 Dec 2026). Prepared by our
+   * team or the research step from the owner's words and public records;
+   * every one is shown to the owner, who confirms or changes it.
+   *  - serviceAreas: places their own pages or messages name (copied to the
+   *    listing's service areas when it's saved).
+   *  - abnCandidate: an ABN printed on their own site or found on ABN Lookup,
+   *    with where it came from. Never saved as their ABN until THEY save it.
+   *  - preparedPackages: package names and inclusions they describe, with NO
+   *    price. Offered as starting points; the owner sets every price.
+   */
+  serviceAreas?: string[];
+  abnCandidate?: AbnCandidate;
+  preparedPackages?: PreparedPackage[];
 };
+
+export type AbnCandidate = { abn: string; entityName: string; foundAt: string };
+export type PreparedPackage = { name: string; description: string; includedHours: number | null; inclusions: string[] };
 
 export const EMPTY_DRAFT: ListingDraft = {
   serviceType: "",
@@ -130,7 +148,85 @@ export const listingDraftSchema = z.object({
     .optional()
     .catch(undefined)
     .transform((v) => (v === undefined ? undefined : v.trim().slice(0, 300))),
+  serviceAreas: z
+    .array(z.string())
+    .optional()
+    .catch(undefined)
+    .transform((v) =>
+      v === undefined ? undefined : [...new Set(v.map((a) => a.trim().slice(0, 60)).filter((a) => a.length >= 2))].slice(0, MAX_SERVICE_AREAS)
+    ),
+  // Only a checksum-valid ABN survives; anything else is dropped, never "fixed".
+  abnCandidate: z
+    .object({ abn: z.string(), entityName: z.string().catch(""), foundAt: z.string().catch("") })
+    .optional()
+    .catch(undefined)
+    .transform((v) => {
+      if (!v) return undefined;
+      const abn = v.abn.replace(/\D/g, "");
+      if (!isValidAbn(abn)) return undefined;
+      return { abn, entityName: v.entityName.trim().slice(0, 200), foundAt: v.foundAt.trim().slice(0, 300) };
+    }),
+  // No price field at all: a prepared package can't carry one.
+  preparedPackages: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((list) =>
+      list === undefined
+        ? undefined
+        : list
+            .map((p) => preparedPackageSchema.safeParse(p))
+            .filter((r) => r.success)
+            .map((r) => r.data as PreparedPackage)
+            .slice(0, MAX_PACKAGES)
+    ),
 });
+
+const preparedPackageSchema = z.object({
+  name: z
+    .string()
+    .transform((v) => v.trim().slice(0, 80))
+    .pipe(z.string().min(2))
+    .refine((v) => !PRICE_LIKE.test(v), "No prices in prepared packages"),
+  description: z
+    .string()
+    .catch("")
+    .transform((v) => (PRICE_LIKE.test(v) ? "" : v.trim().slice(0, 600))),
+  includedHours: z.number().min(0.5).max(72).nullable().catch(null),
+  inclusions: z
+    .array(z.string())
+    .catch([])
+    .transform((v) => v.map((i) => i.trim().slice(0, 120)).filter((i) => i && !PRICE_LIKE.test(i)).slice(0, 10)),
+});
+
+export const MAX_SERVICE_AREAS = 12;
+/**
+ * Admin text, one package per line: "Name: inclusion, inclusion". Anything
+ * that looks like a price ($, "from 300", "per hour") is refused: the owner
+ * always sets prices.
+ */
+export function parsePreparedPackages(text: string): PreparedPackage[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => !PRICE_LIKE.test(line))
+    .map((line) => {
+      const i = line.indexOf(":");
+      const name = i >= 0 ? line.slice(0, i) : line;
+      const rest = i >= 0 ? line.slice(i + 1) : "";
+      return { name: name.trim().slice(0, 80), description: "", includedHours: null, inclusions: rest.split(",").map((i) => i.trim()).filter(Boolean).slice(0, 10) };
+    })
+    .filter((p) => p.name.length >= 2)
+    .slice(0, MAX_PACKAGES);
+}
+const PRICE_LIKE = /\$\s*\d|\b\d+(\.\d+)?\s*(aud|dollars?)\b|\bfrom\s+\$?\d{2,}|\bper\s+(hour|hr|person|head)\b/i;
+/** Where the listing says it works: the prepared areas, else the base suburb. */
+export function serviceAreasFor(d: ListingDraft): string[] {
+  const areas = d.serviceAreas ?? [];
+  if (areas.length) return areas;
+  return d.city ? [d.city] : [];
+}
 
 /** Same limits as save_quote_profile (20261206090000): 12 services, 2–60 characters each. */
 export const MAX_QUOTE_SERVICES = 12;

@@ -159,10 +159,12 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
 
   // 2. ABN Lookup (only when configured).
   let abnArea: string | null = null;
+  let abnEntity: string | null = null;
   if (abn && deps.abn && cfg.sources.includes("abn_lookup")) {
     try {
       const d = await deps.abn.lookup(abn);
       if (d) {
+        abnEntity = d.entityName || null;
         evidence.push(...deps.abn.evidence(d, at));
         if (!/active/i.test(d.status)) warnings.push(`ABN ${abn} is ${d.status}.`);
         abnArea = d.state && d.postcode ? `${d.state} ${d.postcode}` : null;
@@ -252,6 +254,19 @@ export async function prepareOne(c: Candidate, cfg: RunConfig, deps: RunDeps, bu
     instagram: instagram ? `@${instagram}` : "",
     website: site ? site.slice(0, 200) : "",
     packages: [],
+    // Phase 4a: every Sydney place their own pages name, and the ABN their
+    // site prints (with the registered name when ABN Lookup answered). The
+    // owner confirms both; nothing here is saved as theirs until they do.
+    serviceAreas: area.verdict === "sydney" ? [...new Set(area.matched.filter((m) => !m.startsWith("NSW")).map(titleCasePlace))].slice(0, 12) : [],
+    ...(abn
+      ? {
+          abnCandidate: {
+            abn,
+            entityName: abnEntity ?? "",
+            foundAt: evidence.find((e) => e.field === "abn" && e.source_url)?.source_url ?? (abnEntity ? "ABN Lookup" : ""),
+          },
+        }
+      : {}),
   };
 
   const missingFields = [
@@ -367,4 +382,9 @@ export async function runDiscovery(candidates: Candidate[], cfg: RunConfig, deps
     fetches: previews.reduce((s, p) => s + p.fetches, 0),
     stopped,
   };
+}
+
+/** "parramatta" -> "Parramatta", "sydney cbd" -> "Sydney CBD" (same as primaryPlace). */
+function titleCasePlace(p: string) {
+  return p.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\bCbd\b/, "CBD");
 }
