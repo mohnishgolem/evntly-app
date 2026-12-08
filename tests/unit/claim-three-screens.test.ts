@@ -88,8 +88,10 @@ describe("ABN on the finish page", () => {
     expect((await saveListingAbn("sp-1", { abn: "53004085616", gstRegistered: false }))?.error).toMatch(/Log in/);
     expect(updates).toEqual([]);
   });
-  it("the checklist asks for the ABN only when it's missing", () => {
-    expect(completionSteps({ photos: 3, packages: 1, status: "draft", hasAbn: false })[0]).toMatchObject({ label: "Add your ABN", done: false });
+  it("the checklist never blocks on the ABN: it's optional and can be added later", () => {
+    const missing = completionSteps({ photos: 3, packages: 1, status: "draft", hasAbn: false })[0];
+    expect(missing).toMatchObject({ key: "details", done: true });
+    expect(missing.detail).toMatch(/ABN optional/);
     expect(completionSteps({ photos: 3, packages: 1, status: "draft" })[0]).toMatchObject({ key: "details", done: true });
   });
 });

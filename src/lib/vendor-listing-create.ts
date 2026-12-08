@@ -2,7 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { geocodeSuburb, isInAustralia } from "@/lib/geocode";
-import { isValidAbn, normalizeAbn } from "@/lib/abn";
+import { ABN_INVALID, isValidAbn, normalizeAbn } from "@/lib/abn";
 import { isLaunchCategory } from "@/lib/config";
 import { VENDOR_DOCUMENTS } from "@/lib/legal/versions";
 import { friendlyLegalError } from "@/lib/legal/status";
@@ -13,9 +13,9 @@ import { pricingColumns, type PricingDraft } from "@/lib/pricing-model";
 // always had stays here, in one place:
 //   * signed in;
 //   * a launch category;
-//   * a valid ABN (Vendor Service Agreement s3), unless the caller defers
-//     it (claim flow, CLAIM_SAVE_BEFORE_ABN): the database then refuses to
-//     submit or approve the listing until it has one (20261203090000);
+//   * an ABN is optional (vendor feedback, 8 Dec 2026): one that is given
+//     must be valid, and the database checks it again on submit and
+//     approval (20261219090000);
 //   * the Vendor Service Agreement accepted, recorded before the listing
 //     exists (the database refuses new listings without it);
 //   * one listing per account;
@@ -84,13 +84,12 @@ export async function createVendorListing(
   user: { id: string; email?: string | null },
   draft: NewListing,
   // agreementOnFile: accepted earlier (current version, server-checked): don't record it again.
-  agreement: { acceptedVendorAgreement: boolean; agreementOnFile?: boolean; deferAbn?: boolean }
+  agreement: { acceptedVendorAgreement: boolean; agreementOnFile?: boolean }
 ): Promise<CreateListingResult> {
   if (!user.email) return { error: "You need to be logged in to list a business." };
   if (!isLaunchCategory(draft.serviceType)) return { error: "Pick one of the listed categories." };
   const abn = normalizeAbn(draft.abn);
-  const abnMissingOk = agreement.deferAbn === true && !abn;
-  if (!abnMissingOk && (!abn || !isValidAbn(abn))) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
+  if (abn && !isValidAbn(abn)) return { error: ABN_INVALID };
   if (agreement.acceptedVendorAgreement !== true) {
     return { error: "Please agree to the Vendor Service Agreement to submit your listing." };
   }

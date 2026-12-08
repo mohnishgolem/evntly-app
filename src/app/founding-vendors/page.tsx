@@ -46,7 +46,7 @@ const PERKS: Point[] = [
 
 const STEPS: Point[] = [
   { icon: Users, title: "Claim your account", body: "Sign up, or log in if you already have an Evntly account. You'll confirm your email with a code." },
-  { icon: FileText, title: "Create your listing", body: `${SETUP_TIME[0].toUpperCase()}${SETUP_TIME.slice(1)}: business name, category, your ABN, a starting rate and the Sydney areas you service. ${PHOTO_RULE}` },
+  { icon: FileText, title: "Create your listing", body: `${SETUP_TIME[0].toUpperCase()}${SETUP_TIME.slice(1)}: business name, category, a starting rate and the Sydney areas you service (your ABN is optional). ${PHOTO_RULE}` },
   { icon: CalendarCheck, title: "We review it", body: "Our team checks every listing. You'll see your status (Pending, Approved or Needs changes) and we'll email you." },
   { icon: MessageCircle, title: "Go live", body: "Once approved, your listing goes live with the Founding Vendor badge. Tell us what works and what doesn't from your dashboard." },
 ];
@@ -54,7 +54,7 @@ const STEPS: Point[] = [
 const FAQ = [
   {
     q: "Who can join?",
-    a: `Event vendors based in ${LAUNCH_CITY} with an ABN: photographers, decorators, DJs, celebrants, florists, caterers, cake and dessert makers, videographers, MCs, makeup artists, event planners and AV & lighting companies.`,
+    a: `Event vendors based in ${LAUNCH_CITY}: photographers, decorators, DJs, celebrants, florists, caterers, cake and dessert makers, videographers, MCs, makeup artists, event planners and AV & lighting companies.`,
   },
   {
     q: "Does it cost anything?",
@@ -119,7 +119,7 @@ const STAGE_NOTE =
   "We're listing Sydney vendors first, so customer enquiries are only just starting. Founding Vendors are shown first as more customers arrive.";
 
 // What a vendor needs before starting, said before they tap Claim.
-const SETUP_NOTE = `Takes ${SETUP_TIME}. You'll need your ABN; you can save first and add photos after.`;
+const SETUP_NOTE = `Takes ${SETUP_TIME}. No ABN needed to start; you can save first and add photos after.`;
 
 // The Vendor Service Agreement, Schedule 1 (fees). Keep in step with it.
 const DEAL_TERMS = `${FEE_SUMMARY} ${FEE_CHANGE_PROMISE}`;

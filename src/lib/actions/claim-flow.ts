@@ -42,10 +42,10 @@ export async function confirmClaimLink(token: string) {
 export type BusinessDetailsState = { error?: string; ok?: boolean } | null;
 
 /**
- * Finish page: the ABN (and GST, phone) for a listing saved without one.
+ * Finish page: the optional ABN (and GST, phone) for a listing saved without one.
  * The listing must be the caller's own (RLS on service_providers, and the
  * my_service_providers check). Submitting and approval are refused by the
- * database until a valid ABN is there (20261203090000).
+ * database while an invalid ABN is there (20261203090000, 20261219090000).
  */
 export async function saveListingAbn(providerId: string, input: { abn: string; gstRegistered: boolean; phone?: string }): Promise<BusinessDetailsState> {
   if (typeof providerId !== "string" || !providerId) return { error: "Listing not found." };

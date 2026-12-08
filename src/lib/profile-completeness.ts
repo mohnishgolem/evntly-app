@@ -33,7 +33,7 @@ export function profileChecklist(l: CompletenessInput): ChecklistItem[] {
     { key: "bio", label: "Write a short description of your business", done: (l.bio?.trim().length ?? 0) >= MIN_BIO_LENGTH, href: edit },
     { key: "areas", label: "List the areas you service", done: !!l.locations_serviced?.length, href: edit },
     { key: "events", label: "Choose the events you cover", done: !!l.event_types?.length, href: edit },
-    { key: "abn", label: "Add your ABN", done: !!l.abn, href: edit },
+    { key: "abn", label: "Add your ABN (optional)", done: !!l.abn, href: edit },
   ];
 }
 

@@ -80,7 +80,7 @@ export function ApplicationStatusView({
         <div className="mb-6 rounded-2xl border border-primary/40 bg-primary/5 p-5">
           <p className="font-semibold">Your place is saved. One step left: your listing</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Business name, ABN, a short bio, your rate and the Sydney areas you cover, then 3 photos and a package. It all saves as you go.
+            Business name, a short bio, your rate and the Sydney areas you cover, then 3 photos and a package. It all saves as you go.
           </p>
           <Button
             className="mt-4 w-full sm:w-auto"

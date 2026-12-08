@@ -42,7 +42,7 @@ const VALUE: Point[] = [
 
 const STEPS: Point[] = [
   { icon: Sparkles, title: "Build your preview", body: "Answer a few quick questions, one at a time. No account needed, and it saves as you go." },
-  { icon: FileCheck2, title: "Save it as your listing", body: "Create a free account, confirm your email, add your ABN and accept the vendor agreement." },
+  { icon: FileCheck2, title: "Save it as your listing", body: "Create a free account, confirm your email and accept the vendor agreement. Your ABN is optional." },
   { icon: BadgeCheck, title: "We check it, you go live", body: "Add 3 photos and a package, then submit. A real person reviews every listing, usually within 48 hours." },
 ];
 
@@ -51,7 +51,7 @@ const FAQ = [
   { q: "Will my listing go live straight away?", a: "No. Nothing is public until you've saved it, added photos and a package, submitted it, and we've approved it." },
   { q: "Does it cost anything?", a: `${FEE_SUMMARY} ${FEE_CHANGE_PROMISE}` },
   { q: "How many enquiries will I get?", a: "We can't promise any. Evntly is new in Sydney and customer enquiries are only just starting. Founding Vendors are shown first as more customers arrive, and we'll tell you honestly how it's going." },
-  { q: "Who can join?", a: `${LAUNCH_CITY}-based event businesses with an ABN: photographers, videographers, DJs, MCs, celebrants, decorators, florists, caterers, cake and dessert makers, makeup artists, event planners and AV & lighting companies.` },
+  { q: "Who can join?", a: `${LAUNCH_CITY}-based event businesses: photographers, videographers, DJs, MCs, celebrants, decorators, florists, caterers, cake and dessert makers, makeup artists, event planners and AV & lighting companies.` },
   { q: "Can you set it up for me?", a: "Yes, for free. Leave your Instagram or website below, or reply to our message, and we'll draft it with you. You check and approve everything before it's saved, and it only goes live after you submit it." },
 ];
 
@@ -209,12 +209,12 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
           </TermsCard>
           <TermsCard title="Who can list" icon={CalendarHeart}>
             <p>Businesses based in {LAUNCH_CITY} that provide event services in one of our categories.</p>
-            <p>An ABN (applying is free at abr.gov.au).</p>
+            <p>An ABN is optional: add it now or later.</p>
             <p>Photos of your own work, and at least one package with a price.</p>
           </TermsCard>
           <TermsCard title="How we check" icon={ShieldCheck}>
             <p>You confirm your email with a one-time code.</p>
-            <p>Your ABN must be valid, and a person reviews every listing before it goes live.</p>
+            <p>If you add an ABN it must be valid, and a person reviews every listing before it goes live.</p>
             <p>We never publish a listing without the owner submitting it. You can close it at any time.</p>
           </TermsCard>
         </div>

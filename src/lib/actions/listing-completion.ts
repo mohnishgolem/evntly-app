@@ -29,10 +29,6 @@ export async function submitListingForReview(providerId: string): Promise<Comple
     data: { user },
   } = await supabase.auth.getUser();
   if (!user?.email) return { error: "Log in first." };
-  // Listings saved from a claim before their ABN: the database refuses them
-  // too (20261203090000); this also holds before that migration is applied.
-  const { data: own } = await supabase.rpc("my_service_providers").select("id, abn").eq("id", providerId).maybeSingle();
-  if (own && !own.abn) return { error: "Add your ABN first." };
 
   const { data, error } = await supabase.rpc("submit_listing_for_review", { p_provider_id: providerId });
   if (error) return { error: vendorMessage(error) };

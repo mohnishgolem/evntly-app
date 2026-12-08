@@ -125,7 +125,7 @@ export default async function FinishListingPage() {
       <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {isDraft
-          ? `${listing.name} is saved. Add ${hasAbn ? "" : "your ABN, "}${isServiceLed(category) ? "a photo of you at work" : "a photo of your work"}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
+          ? `${listing.name} is saved. Add ${isServiceLed(category) ? "a photo of you at work" : "a photo of your work"}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
           : `${listing.name}: photos and packages are what customers look at first.`}
       </p>
 
@@ -175,8 +175,6 @@ export default async function FinishListingPage() {
 
       <div className="space-y-6">
         <CompletionChecklist steps={isDraft ? steps : steps.filter((s) => s.key !== "submit")} />
-
-        {!hasAbn && <AbnCard providerId={listing.id} />}
 
         {isDraft && descriptionStep && !descriptionStep.done && (
           <section id="description" aria-labelledby="description-heading" className="space-y-3">
@@ -250,12 +248,14 @@ export default async function FinishListingPage() {
           />
         </section>
 
+        {/* Optional (8 Dec 2026): never holds the listing back. */}
+        {!hasAbn && <AbnCard providerId={listing.id} />}
+
         {isDraft && (
           <>
             <SubmitForReviewButton
               providerId={listing.id}
               ready={complete}
-              needsAbn={!hasAbn}
               todo={steps.filter((x) => !x.done && x.key !== "submit").map((x) => x.label.charAt(0).toLowerCase() + x.label.slice(1))}
             />
             {setupRequest?.status === "open" ? (

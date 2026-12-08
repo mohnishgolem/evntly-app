@@ -49,9 +49,15 @@ describe("vendor approval emails", () => {
     expect(notified[0]).toMatchObject({ to: "vendor@realdomain.com.au", category: "bookings", cta: { path: "/vendor-dashboard" } });
   });
 
-  it("refuses to approve a listing saved without an ABN (claim saved before ABN)", async () => {
+  it("approves a listing without an ABN (the ABN is optional, 8 Dec 2026)", async () => {
     vendorRow = { name: "Lens & Light", owner_email: "vendor@realdomain.com.au", is_demo: false, abn: null };
-    expect((await setVendorStatus("v1", "approved"))?.error).toMatch(/no ABN/);
+    expect(await setVendorStatus("v1", "approved")).toEqual({ success: true });
+    expect(notified).toHaveLength(1);
+  });
+
+  it("refuses to approve a listing whose ABN fails the check digits", async () => {
+    vendorRow = { name: "Lens & Light", owner_email: "vendor@realdomain.com.au", is_demo: false, abn: "12345678901" };
+    expect((await setVendorStatus("v1", "approved"))?.error).toMatch(/ABN isn't valid/);
     expect(notified).toHaveLength(0);
   });
 
@@ -72,5 +78,16 @@ describe("vendor approval emails", () => {
     );
     expect(result).toBeUndefined();
     expect(notified).toHaveLength(0);
+  });
+
+  it("saves a listing with no ABN, and refuses one that fails the check digits", async () => {
+    const draft = {
+      businessName: "Lens & Light", bio: "", serviceType: "photographer", hourlyRate: 150, city: "Parramatta",
+      locationsServiced: [], eventTypes: ["wedding"],
+    };
+    expect(await submitVendorListing({ ...draft, abn: "" }, { acceptedVendorAgreement: true })).toBeUndefined();
+    const insert = current.writes.find((w) => w.table === "service_providers" && w.op === "insert");
+    expect(insert?.payload).toMatchObject({ abn: null, gst_registered: false });
+    expect((await submitVendorListing({ ...draft, abn: "12345678901" }, { acceptedVendorAgreement: true }))?.error).toMatch(/ABN isn't valid/);
   });
 });

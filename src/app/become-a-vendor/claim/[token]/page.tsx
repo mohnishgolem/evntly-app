@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 // see the draft we prepared with their permission (assisted; only their own
 // verified email can save it), or the listing they started themselves that
 // got stuck on another browser (self). Either way they choose to review it;
-// nothing is public, and saving still needs a verified account, an ABN and
+// nothing is public, and saving still needs a verified account and
 // the vendor agreement.
 export default async function ClaimDraftPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -142,8 +142,8 @@ export default async function ClaimDraftPage({ params }: { params: Promise<{ tok
               <span>
                 <span className="font-semibold">You&apos;re in control.</span>{" "}
                 {abnLater
-                  ? "Saving it takes a minute: sign in with your email and accept the vendor agreement. Your ABN and photos come next, before anything goes live."
-                  : "To save it you'll sign in with your email, add your ABN and accept the vendor agreement, the same as every Evntly vendor."}
+                  ? "Saving it takes a minute: sign in with your email and accept the vendor agreement. Your photos come next, before anything goes live."
+                  : "To save it you'll sign in with your email and accept the vendor agreement, the same as every Evntly vendor. Your ABN is optional."}
                 {!found.row.email && (
                   <> Then we&apos;ll send a short code to your business&apos;s Instagram, Facebook or website email for you to type in, so we know it&apos;s really you.</>
                 )}
@@ -215,8 +215,8 @@ function OwnDraft({ token, draft }: { token: string; draft: ListingDraft }) {
             <li className="flex gap-3">
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
               <span>
-                <span className="font-semibold">You&apos;re in control.</span> To save it you&apos;ll log in with a confirmed email, add your ABN and
-                accept the vendor agreement.
+                <span className="font-semibold">You&apos;re in control.</span> To save it you&apos;ll log in with a confirmed email and accept the
+                vendor agreement. Your ABN is optional.
               </span>
             </li>
           </ul>

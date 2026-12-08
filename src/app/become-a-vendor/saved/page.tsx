@@ -37,7 +37,7 @@ export default async function ClaimSavedPage() {
           : "Business ownership: we're checking your email belongs to the business",
       state: verified ? "done" : "wait",
     },
-    { label: listing.abn ? "ABN added" : "Add your ABN", state: listing.abn ? "done" : "todo" },
+    { label: listing.abn ? "ABN added" : "Add your ABN (optional, any time)", state: listing.abn ? "done" : "todo" },
     { label: "Add a photo of your work", state: "todo" },
     { label: "Check your description and quote details", state: "todo" },
     { label: "Submit for review: we check every listing before it goes live", state: "todo" },

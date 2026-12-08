@@ -76,7 +76,7 @@ export default async function SignupPage({
       />
       {founding && (
         <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
-          For your listing you&apos;ll need your business name, ABN, the Sydney areas you cover and a starting rate.{" "}
+          For your listing you&apos;ll need your business name, the Sydney areas you cover and a starting rate (your ABN is optional).{" "}
           {PHOTO_RULE} {FEE_SUMMARY}
         </p>
       )}
