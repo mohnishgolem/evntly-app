@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { geocodeSuburb, isInAustralia } from "@/lib/geocode";
-import { isValidAbn, normalizeAbn } from "@/lib/abn";
+import { ABN_INVALID, isValidAbn, normalizeAbn } from "@/lib/abn";
 import { isVendorCategory } from "@/lib/config";
 import { pricingColumns } from "@/lib/pricing-model";
 import { FINISH_PATH } from "@/lib/listing-completion";
@@ -94,7 +94,7 @@ export async function updateVendorListing(
 
   const abn = normalizeAbn(draft.abn);
   if (abn && !isValidAbn(abn)) {
-    return { error: "That ABN isn't valid. Check the 11 digits on abr.business.gov.au." };
+    return { error: ABN_INVALID };
   }
   const pricing = pricingColumns(draft);
   if ("error" in pricing) return { error: pricing.error };

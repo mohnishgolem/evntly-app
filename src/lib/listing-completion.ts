@@ -107,15 +107,18 @@ export function completionSteps(c: {
   description?: string | null;
 }): CompletionStep[] {
   const submitted = c.status !== null && c.status !== "draft";
-  // A listing saved from a claim before its ABN (20261203090000) still needs it.
+  // The ABN is optional (8 Dec 2026): it never holds a listing back.
   const hasAbn = c.hasAbn !== false;
   const minPhotos = minPhotosFor(c.category);
   const descLen = (c.description ?? "").trim().length;
   const descMin = descriptionMinFor(c.category);
   return [
-    hasAbn
-      ? { key: "details", label: "Business details", detail: "Name, category, pricing, areas and ABN", done: true }
-      : { key: "details", label: "Add your ABN", detail: "Needed before you submit. Applying is free at abr.gov.au", done: false },
+    {
+      key: "details",
+      label: "Business details",
+      detail: hasAbn ? "Name, category, pricing, areas and ABN" : "Name, category, pricing and areas · ABN optional, add it any time",
+      done: true,
+    },
     {
       key: "photos",
       label: isServiceLed(c.category) ? "Add a photo of you at work or your setup" : "Add a photo of your work",

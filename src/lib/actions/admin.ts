@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminSession } from "@/lib/data/user";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isValidAbn } from "@/lib/abn";
 import { notify } from "@/lib/email";
 import { quoteLinksDb } from "@/lib/data/quote-links";
 
@@ -28,11 +29,11 @@ export async function setVendorStatus(
 ): Promise<ActionState> {
   if (!(await requireAdmin())) return { error: "Not authorized." };
   if (!VENDOR_STATUSES.includes(status)) return { error: "Invalid status." };
-  // No approval without an ABN (claims can save before it). The database
-  // enforces this too once 20261203090000 is applied.
+  // The ABN is optional (8 Dec 2026), but one that's there must be valid.
+  // The database checks it too (20261219090000).
   if (status === "approved") {
     const { data: v } = (await createAdminClient()?.from("service_providers").select("abn, is_demo").eq("id", vendorId).maybeSingle()) ?? { data: null };
-    if (v && !v.is_demo && !v.abn) return { error: "This listing has no ABN yet. The vendor adds it on their finish page before it can be approved." };
+    if (v && !v.is_demo && v.abn && !isValidAbn(v.abn)) return { error: "This listing's ABN isn't valid. Ask the vendor to fix it or remove it before approving." };
   }
 
   const supabase = await createClient();

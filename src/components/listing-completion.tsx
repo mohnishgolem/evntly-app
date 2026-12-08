@@ -46,13 +46,11 @@ export function CompletionChecklist({ steps }: { steps: CompletionStep[] }) {
 export function SubmitForReviewButton({
   providerId,
   ready,
-  needsAbn = false,
   todo,
 }: {
   providerId: string;
   ready: boolean;
-  needsAbn?: boolean;
-  /** What's still missing, in the checklist's words (the per-category rule, ABN included). */
+  /** What's still missing, in the checklist's words (the per-category rule). The ABN is optional. */
   todo?: string[];
 }) {
   const [pending, startTransition] = useTransition();
@@ -62,7 +60,7 @@ export function SubmitForReviewButton({
       <Button
         size="lg"
         className="w-full"
-        disabled={!ready || needsAbn || pending}
+        disabled={!ready || pending}
         onClick={() => {
           setError(null);
           startTransition(async () => {
@@ -73,13 +71,9 @@ export function SubmitForReviewButton({
       >
         <Send aria-hidden /> {pending ? "Submitting…" : "Submit for review"}
       </Button>
-      {(!ready || needsAbn) && (
+      {!ready && (
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          {todo?.length
-            ? `Still to do: ${todo.join("; ")}.`
-            : needsAbn
-              ? "Add your ABN, 3 photos and a package to submit."
-              : "Add 3 photos and a package to submit."}{" "}
+          {todo?.length ? `Still to do: ${todo.join("; ")}.` : "Add 3 photos and a package to submit."}{" "}
           Everything you add is saved, so you can finish later.
         </p>
       )}

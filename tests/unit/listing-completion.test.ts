@@ -9,6 +9,7 @@ type Call = { method: string; url: string; body: unknown };
 const calls: Call[] = [];
 let rpcResponse: { status: number; body: unknown } = { status: 200, body: "pending_review" };
 let insertResponse: { status: number; body: unknown } = { status: 201, body: null };
+let ownListings: unknown[] = [];
 
 const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
@@ -17,6 +18,7 @@ const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   const json = (data: unknown, status = 200) =>
     new Response(data === null ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
   if (url.includes("rpc/submit_listing_for_review")) return json(rpcResponse.body, rpcResponse.status);
+  if (url.includes("rpc/my_service_providers")) return json(ownListings);
   if (url.includes("/listing_setup_requests") && method === "POST") return json(insertResponse.body, insertResponse.status);
   return json([]);
 });
@@ -60,6 +62,7 @@ beforeEach(() => {
   emailAdmins.mockClear();
   rpcResponse = { status: 200, body: "pending_review" };
   insertResponse = { status: 201, body: null };
+  ownListings = [];
 });
 
 describe("completion rules", () => {
@@ -136,6 +139,13 @@ describe("submitListingForReview", () => {
     expect(emailAdmins).toHaveBeenCalledTimes(1);
     expect(emailAdmins.mock.calls[0][2]).toEqual({ label: "Review approvals", path: "/admin/approvals" });
     expect(emailApplicationReceived).not.toHaveBeenCalled();
+  });
+
+  it("sends a listing without an ABN to review: the ABN is optional", async () => {
+    ownListings = [{ id: "sp-1", abn: null }];
+    const res = await run(() => submitListingForReview("sp-1"));
+    expect(res).toEqual({ redirected: "REDIRECT:/vendor-dashboard/finish" });
+    expect(calls.some((c) => c.url.includes("rpc/submit_listing_for_review"))).toBe(true);
   });
 
   it("sends founding applicants back to their application", async () => {

@@ -152,7 +152,7 @@ function WhatYouNeed() {
   // Matches the listing form: phone is optional, photos come after submitting.
   const items = [
     "Your business name and category",
-    "Your ABN (don't have one? Applying is free at abr.gov.au)",
+    "Your ABN if you have one (optional, you can add it later)",
     "A short description, your starting rate and the Sydney areas you service",
     "A photo of your work (3 or more recommended; DJs, MCs, celebrants and event planners: a photo and a short description of how you run the day). You add these after you submit, before we approve your listing",
   ];

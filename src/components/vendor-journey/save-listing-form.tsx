@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { isValidAbn } from "@/lib/abn";
+import { ABN_INVALID, ABN_OPTIONAL_HELP, abnBlankOrValid, abnLooksWrong } from "@/lib/abn";
 import { saveDraftAsListing } from "@/lib/actions/vendor-journey";
 import { FEE_CHANGE_PROMISE, FEE_SUMMARY } from "@/lib/vendor-terms";
 
@@ -35,7 +35,7 @@ export function SaveListingForm({
   const [photoHelp, setPhotoHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const abnOk = isValidAbn(abn);
+  const abnOk = abnBlankOrValid(abn);
   const canSave = (deferAbn || abnOk) && (agreed || agreementOnFile);
 
   return (
@@ -66,7 +66,7 @@ export function SaveListingForm({
       {!deferAbn && (
         <>
       <div className="space-y-1.5">
-        <Label htmlFor="save-abn">ABN</Label>
+        <Label htmlFor="save-abn">ABN (optional)</Label>
         <Input
           id="save-abn"
           className="h-12 rounded-xl text-[17px]"
@@ -75,13 +75,11 @@ export function SaveListingForm({
           placeholder="11 digits"
           value={abn}
           onChange={(e) => setAbn(e.target.value)}
-          aria-invalid={!!abn && !abnOk}
+          aria-invalid={abnLooksWrong(abn)}
           aria-describedby="save-abn-help"
         />
         <p id="save-abn-help" className="text-xs text-muted-foreground">
-          {abn && !abnOk
-            ? "That doesn't look like a valid ABN. Check it at abr.business.gov.au."
-            : "Every Evntly vendor needs one. It's shown on your listing and invoices. Applying is free at abr.gov.au."}
+          {abnLooksWrong(abn) ? ABN_INVALID : ABN_OPTIONAL_HELP}
         </p>
       </div>
       <label className="flex items-start gap-2 text-sm">
@@ -149,7 +147,7 @@ export function SaveListingForm({
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <CheckCircle2 aria-hidden />} Save my listing
       </Button>
       <p className="text-sm text-muted-foreground">
-        {deferAbn ? "Saved privately. Next: your ABN and 3 photos, then submit it for review." : "Saved privately. Next: add 3 photos and submit it for review."}
+        Saved privately. Next: add your photos and submit it for review.
       </p>
     </form>
   );

@@ -369,8 +369,8 @@ export default async function VendorDetailPage({
                       {p.description && <p className="mt-3 text-sm leading-relaxed text-foreground/90">{p.description}</p>}
                       {p.inclusions.length > 0 && (
                         <ul className="mt-3 space-y-1.5 text-sm">
-                          {p.inclusions.map((item) => (
-                            <li key={item} className="flex gap-2">
+                          {p.inclusions.map((item, i) => (
+                            <li key={`${i}-${item}`} className="flex gap-2">
                               <Check className="mt-0.5 size-4 shrink-0 text-success-text" aria-hidden />
                               <span>{item}</span>
                             </li>
@@ -615,6 +615,13 @@ export default async function VendorDetailPage({
                   priceLabel={priceLabel}
                   paymentsEnabled={payments.enabled}
                   hasTabBar={hasPhoneTabBar(role)}
+                  packages={packages.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    priceCents: p.price_cents,
+                    includedHours: p.included_hours,
+                    inclusions: p.inclusions ?? [],
+                  }))}
                 />
                 {!vendor.is_demo && !isOwnListing && (
                   <ContactVendor isAuthenticated={!!session} vendorId={vendor.id} vendorName={vendor.name} />

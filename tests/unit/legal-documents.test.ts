@@ -11,10 +11,22 @@ const allText = (doc: (typeof LEGAL_DOCUMENTS)[number]) =>
 describe("legal documents", () => {
   it("each page shows the version the database requires acceptance of", () => {
     for (const doc of LEGAL_DOCUMENTS) expect(doc.version).toBe(LEGAL_VERSIONS[doc.key]);
-    const sql = readFileSync("supabase/migrations/20261029090000_legal_consents.sql", "utf8");
+    // The first versions, then any later bump (one migration per change).
+    const sql = [
+      "supabase/migrations/20261029090000_legal_consents.sql",
+      "supabase/migrations/20261219090100_vendor_agreement_abn_optional.sql",
+    ]
+      .map((f) => readFileSync(f, "utf8"))
+      .join("\n");
     for (const [doc, version] of Object.entries(LEGAL_VERSIONS)) {
       expect(sql).toContain(`('${doc}', '${version}')`);
     }
+  });
+
+  it("the Vendor Service Agreement doesn't require an ABN (optional since 8 Dec 2026)", () => {
+    const text = allText(LEGAL_DOCUMENTS.find((d) => d.key === "vendor_agreement")!);
+    expect(text).toMatch(/ABN\*\*\) is optional/);
+    expect(text).not.toMatch(/need a valid ABN|have a \*\*valid Australian Business Number/);
   });
 
   it("names the sole trader correctly and never as a company", () => {

@@ -20,6 +20,7 @@ import { descriptionMinFor } from "@/lib/listing-completion";
 import { plainDescription } from "@/lib/vendor-journey/plain-description";
 import { analyticsVisitorId, trackVendorJourney } from "@/lib/track-client";
 import { funnelParamsFrom } from "@/lib/page-views";
+import { InclusionsField } from "@/components/vendor-journey/inclusions-field";
 import { emailDraftLink, forgetDraft, saveListingDraft, suggestListingCopy } from "@/lib/actions/vendor-journey";
 import {
   BIO_MAX,
@@ -511,7 +512,8 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
   return (
     <div className="max-w-xl space-y-4">
       <p className="text-[15px] text-muted-foreground">
-        Customers book packages. We&apos;ve suggested common ones for your category: set your own price and tick the ones you offer.
+        Customers book packages. We&apos;ve suggested common ones for your category: set your own price, say what&apos;s included and tick the
+        ones you offer.
       </p>
       {packages.map((p, i) => {
         const priced = p.price != null && p.price >= 1;
@@ -535,13 +537,7 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
               </button>
             </div>
             {p.description && <p className="mt-2 text-sm text-muted-foreground">{p.description}</p>}
-            {p.inclusions.length > 0 && (
-              <ul className="mt-1 list-disc pl-5 text-sm text-muted-foreground">
-                {p.inclusions.map((inc) => (
-                  <li key={inc}>{inc}</li>
-                ))}
-              </ul>
-            )}
+            <InclusionsField id={`vj-pkg-${i}`} value={p.inclusions} onChange={(inclusions) => set(i, { inclusions })} />
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <Label htmlFor={`vj-pkg-${i}`} className="text-xs">
@@ -627,14 +623,14 @@ function ReviewStep({
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">1</span>
             {signedIn
-              ? "You're signed in: next we'll ask for your ABN."
+              ? "You're signed in: next you'll accept the vendor agreement."
               : passwordless
                 ? "Sign in with your email (we'll send a code, no password) or Google."
                 : "Create a free account. We'll email you a code to confirm it's you."}
           </li>
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">2</span>
-            Add your ABN and accept the vendor agreement.
+            Accept the vendor agreement. Your ABN is optional: add it now or later.
           </li>
           <li className="flex gap-2.5">
             <span className="font-semibold text-primary-text tabular-nums">3</span>

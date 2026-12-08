@@ -272,6 +272,19 @@ describe("draft saved in browser A, account made there, first login in browser B
     expect(events("listing_created")[0]).toMatchObject({ source: "facebook_group", campaign: "grp1130_swf" });
   });
 
+  it("saves the draft without an ABN: it's optional and can be added later", async () => {
+    browser("A");
+    await journey.saveListingDraft(complete, "visitor-abcdef12");
+    await signUpHere(U1, "jess@harbourlight.com.au");
+    currentUser = verified(U1, "jess@harbourlight.com.au");
+    // A wrong one is still refused before anything is saved.
+    expect(await journey.saveDraftAsListing({ ...saveForm, abn: "12345678901" })).toEqual({ error: expect.stringMatching(/ABN isn't valid/) });
+    expect(createVendorListing).not.toHaveBeenCalled();
+    // Blank is fine.
+    expect(await redirectedTo(journey.saveDraftAsListing({ ...saveForm, abn: "" }))).toBe("/vendor-dashboard/finish");
+    expect((createVendorListing.mock.calls[0] as unknown[])[2]).toMatchObject({ abn: "" });
+  });
+
   it("needs a verified email before the draft opens on another browser", async () => {
     browser("A");
     await journey.saveListingDraft(complete, "visitor-abcdef12");

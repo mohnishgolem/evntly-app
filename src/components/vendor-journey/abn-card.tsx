@@ -39,11 +39,14 @@ export function AbnCard({ providerId }: { providerId: string }) {
   }, [ok, digits]);
 
   return (
-    <section id="abn" aria-labelledby="abn-heading" className="scroll-mt-24 rounded-2xl border-2 border-primary/30 p-4 sm:p-5">
+    <section id="abn" aria-labelledby="abn-heading" className="scroll-mt-24 rounded-2xl surface-raised p-4 sm:p-5">
       <h2 id="abn-heading" className="text-lg font-semibold">
-        Your ABN
+        Your ABN <span className="text-sm font-normal text-muted-foreground">(optional)</span>
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">Every Evntly vendor needs one before their listing is reviewed. It&apos;s shown on your listing and invoices.</p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        You can submit your listing without one and add it any time from Edit listing. If you add it, it&apos;s shown on your listing and invoices, so
+        business customers can claim the cost.
+      </p>
       <form
         className="mt-4 space-y-4"
         onSubmit={(e) => {
@@ -69,7 +72,7 @@ export function AbnCard({ providerId }: { providerId: string }) {
             aria-describedby="finish-abn-help"
           />
           <p id="finish-abn-help" className="text-xs text-muted-foreground">
-            {digits.length >= 11 && !ok ? "That doesn't look like a valid ABN. Check it at abr.business.gov.au." : "No ABN yet? Applying is free at abr.gov.au."}
+            {digits.length >= 11 && !ok ? "That doesn't look like a valid ABN. Check it at abr.business.gov.au." : "No ABN? Skip this. You can add one later."}
           </p>
           {found && (
             <p role="status" className={`rounded-xl p-3 text-sm ${found.active ? "bg-secondary" : "bg-destructive/10 text-destructive-text"}`}>

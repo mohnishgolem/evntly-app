@@ -87,15 +87,15 @@ export default async function SaveListingPage() {
               {claimThreeScreens() && <ClaimSteps current={3} />}
               <h1 className="text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Confirm and save</h1>
               <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
-                It stays private. Next you&apos;ll add your ABN and a few photos, and a person checks every listing before it goes live.
+                It stays private. Next you&apos;ll add a few photos, and a person checks every listing before it goes live.
               </p>
             </>
           ) : (
             <>
               <p className="text-eyebrow text-primary-text">Last step</p>
-              <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Your ABN and our agreement</h1>
+              <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-tight sm:text-[34px]">Our agreement and your ABN</h1>
               <p className="mt-3 mb-6 text-[15px] text-muted-foreground">
-                Your ABN must be valid, and a person reviews every listing before anything goes live.
+                Your ABN is optional: add it now or later from Edit listing. A person reviews every listing before anything goes live.
               </p>
             </>
           )}

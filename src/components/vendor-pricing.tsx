@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { inclusionsFromText } from "@/lib/package-inclusions";
 import { vendorPrice, type PricedListing } from "@/lib/pricing-model";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
@@ -295,10 +296,7 @@ function PackageEditor({ listingId, pkg, template }: { listingId: string; pkg?: 
       price,
       includedHours: includedHours ?? null,
       extraHourPrice: extraHourPrice ?? null,
-      inclusions: form.inclusions
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
+      inclusions: inclusionsFromText(form.inclusions),
       deliveryDays: deliveryDays == null ? null : Math.round(deliveryDays),
       depositPercent: depositPercent == null ? null : Math.round(depositPercent),
       active: form.active,

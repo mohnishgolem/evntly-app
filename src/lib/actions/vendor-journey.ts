@@ -15,10 +15,9 @@ import { recordApplicationCampaign } from "@/lib/founding/record-campaign";
 import { FINISH_PATH, quoteProfileEnabled } from "@/lib/listing-completion";
 import { packageRow, packageSchema } from "@/lib/package-schema";
 import { createVendorListing } from "@/lib/vendor-listing-create";
-import { claimSaveBeforeAbn } from "@/lib/vendor-journey/paths";
 import { markClaimLinkOpened } from "@/lib/vendor-journey/claim-open";
 import { assistListing } from "@/lib/vendor-journey/assist";
-import { isValidAbn } from "@/lib/abn";
+import { ABN_INVALID, isValidAbn } from "@/lib/abn";
 import { businessEmailVerifyEnabled, EMAIL_CODE_PATTERN, hashEmailCode, maskEmail, newEmailCode } from "@/lib/vendor-journey/business-email";
 import { normaliseCode, newOwnershipCode, OWNERSHIP_CODE_PATTERN } from "@/lib/vendor-journey/ownership";
 import { approvedPackages, instagramHandle, parseDraft, preparedQuoteProfile, readyToSave, websiteUrl, worthSaving, type ListingDraft } from "@/lib/vendor-journey/draft";
@@ -153,7 +152,7 @@ export async function emailDraftLink(input: { email: string; consent: boolean })
     subject: `Finish your ${name} listing on Evntly`,
     heading: "Your listing is saved",
     lines: [
-      `Here's your private link to keep building the ${name} listing you started on Evntly. It's not public, and nothing goes live until you create an account, add your ABN and submit it for review.`,
+      `Here's your private link to keep building the ${name} listing you started on Evntly. It's not public, and nothing goes live until you create an account and submit it for review.`,
       "The link works for 30 days. Don't forward it: anyone with it can edit your draft.",
     ],
     cta: { label: "Continue my listing", path: resumePath(token) },
@@ -180,7 +179,7 @@ export async function suggestListingCopy(input: unknown, notes: string) {
  * we prepared with the owner's permission (assisted), or the owner's own
  * draft that was stranded on another browser (self), re-linked by an admin.
  * Opening it only puts it on this browser; saving still needs a verified
- * account, an ABN and the agreement.
+ * account and the agreement (the ABN is optional).
  */
 export async function openClaimLink(token: string) {
   // Same bookkeeping as the three-screen claim's confirmClaimLink.
@@ -220,8 +219,8 @@ function socialLink(d: ListingDraft) {
 
 /**
  * The owner turns their draft into their listing. Requires a signed-in
- * account with a VERIFIED email, a valid ABN and the Vendor Service
- * Agreement (createVendorListing). The listing is saved as a private draft;
+ * account with a VERIFIED email and the Vendor Service Agreement
+ * (createVendorListing). The ABN is optional; one that's given must be valid. The listing is saved as a private draft;
  * the owner then adds photos and submits it for review on the finish page,
  * and an admin approves it before anyone can see it.
  */
@@ -253,9 +252,8 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
   const draftSource = isFoundingSource(row.source) ? row.source : null;
 
   // Check what we can BEFORE claiming, so a typo doesn't hold the claim.
-  // (Workstream B: an empty ABN is allowed when it's deferred to the finish page.)
-  const abnDeferred = claimSaveBeforeAbn() && !parsed.data.abn.replace(/\s/g, "");
-  if (!abnDeferred && !isValidAbn(parsed.data.abn)) return { error: "Enter a valid 11-digit ABN. You can check it at abr.business.gov.au." };
+  // The ABN is optional (8 Dec 2026); one that's entered must be valid.
+  if (parsed.data.abn.replace(/\s/g, "") && !isValidAbn(parsed.data.abn)) return { error: ABN_INVALID };
   // A fresh tick, or the current version already on file (checked here, on
   // the server). Never asked twice for the same version.
   const agreementOnFile = parsed.data.acceptedVendorAgreement !== true && (await vendorAgreementOnFile(supabase));
@@ -318,8 +316,7 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
       gstRegistered: parsed.data.gstRegistered,
       socialLink: socialLink(draft),
     },
-    // Workstream B: the ABN can wait for the finish page (DB-gated on submit/approval).
-    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement || agreementOnFile, agreementOnFile, deferAbn: claimSaveBeforeAbn() }
+    { acceptedVendorAgreement: parsed.data.acceptedVendorAgreement || agreementOnFile, agreementOnFile }
   );
   if ("error" in result) return { error: result.error };
   if ("existing" in result) return { to: "/vendor-dashboard" };

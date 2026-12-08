@@ -2,14 +2,15 @@ import { z } from "zod";
 import { EVENT_TYPES, LAUNCH_CATEGORIES, type VendorCategory } from "@/lib/config";
 import { pricingComplete, type PricingDraft } from "@/lib/pricing-model";
 import { descriptionMinFor } from "@/lib/listing-completion";
+import { cleanInclusions } from "@/lib/package-inclusions";
 
 // The private listing a vendor (or our team, with the owner's permission)
 // builds before an Evntly account exists. Shared by the browser builder, the
 // server actions that save it and the admin "prepare a draft" form.
 //
 // Nothing here is public. A draft becomes a service_providers row only when
-// the owner is signed in with a verified email, gives their ABN and accepts
-// the Vendor Service Agreement (saveDraftAsListing); it goes live only after
+// the owner is signed in with a verified email and accepts the Vendor
+// Service Agreement (saveDraftAsListing; the ABN is optional); it goes live only after
 // they submit it for review and an admin approves it. Same gates as before.
 
 export type DraftPackage = {
@@ -80,7 +81,7 @@ const packageSchema = z.object({
   inclusions: z
     .array(z.string())
     .catch([])
-    .transform((v) => v.map((i) => i.trim().slice(0, 120)).filter(Boolean).slice(0, 10)),
+    .transform((v) => cleanInclusions(v)),
   approved: z.boolean().catch(false),
 });
 

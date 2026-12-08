@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { FEE_CHANGE_PROMISE, FEE_SUMMARY, SETUP_TIME } from "@/lib/vendor-terms";
 
 const WHAT_YOU_NEED = [
-  "Your business name, a short description and your ABN",
+  "Your business name and a short description (your ABN is optional)",
   "Your pricing and the suburbs you service",
   "3 photos of your work and one package (what's included and the price) before you submit for review",
   "Everything saves as you go, so you can finish later",
