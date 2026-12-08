@@ -47,7 +47,7 @@ function staff() {
 function prepare() {
   const admin = staff();
   sql(`update public.vendor_listing_drafts set revoked_at = now() where data->>'businessName' like '${PREFIX}%' and revoked_at is null and claimed_at is null`);
-  const drafts = CHECKS.map((c, i) => {
+  const drafts = CHECKS.map((c) => {
     const token = randomBytes(32).toString("base64url");
     const data = JSON.stringify({ serviceType: c.cat, businessName: c.biz, city: "Parramatta", eventTypes: ["Wedding", "Corporate"], pricingModel: "quote", instagram: `qa_phone_${c.key}_${Date.now() % 100000}`, bio: "", bioSource: "assisted" });
     const email = OWNER_EMAIL ? `'${esc(OWNER_EMAIL)}'` : "null";

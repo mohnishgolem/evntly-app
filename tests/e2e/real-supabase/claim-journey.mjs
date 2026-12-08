@@ -104,7 +104,7 @@ async function signUp(p, email) {
   await p.locator('form button[type="submit"]').last().click();
   try {
     await p.locator("#signup-code").waitFor({ timeout: 20000 });
-  } catch (e) {
+  } catch {
     await p.screenshot({ path: `${out}/error-signup-${email.split("@")[0]}.png`, fullPage: true });
     const alert = await p.locator('[role="alert"]').allInnerTexts().catch(() => []);
     throw new Error(`sign-up stalled at ${p.url()}; alerts: ${alert.join(" / ") || "none"}`);
@@ -315,7 +315,11 @@ try { // scenario c
   ok("After a failed save (offline), the form stays with a retry message", (await N.p.getByText(/tap Save again/).count()) > 0);
   ok("After a failed save (offline), Save can be tapped again", canRetry, canRetry ? "" : `button: ${await N.p.locator("form button[type=submit]").last().innerText().catch(() => "missing")}`);
   if (canRetry) await retry.click();
-  else await N.p.reload({ waitUntil: "networkidle" }), await fillSave(N.p), await N.p.getByRole("button", { name: /Save my listing/ }).click();
+  else {
+    await N.p.reload({ waitUntil: "networkidle" });
+    await fillSave(N.p);
+    await N.p.getByRole("button", { name: /Save my listing/ }).click();
+  }
   await N.p.waitForURL("**/vendor-dashboard/finish", { timeout: 25000 }).catch(() => {});
   const r = sql(`select count(*), bool_and(d.provider_id = sp.id) from public.service_providers sp join public.vendor_listing_drafts d on d.claimed_by = sp.owner_user_id where d.id='${d.id}'`).split("|");
   ok("Offline then retry: exactly one listing, linked to the claim", r[0] === "1" && r[1] === "t" && N.p.url().includes("/vendor-dashboard/finish"), r.join("|"));
