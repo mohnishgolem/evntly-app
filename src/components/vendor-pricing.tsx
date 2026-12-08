@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { inclusionsFromText } from "@/lib/package-inclusions";
+import { addInclusionLine, inclusionsFromText } from "@/lib/package-inclusions";
+import { InclusionSuggestions } from "@/components/vendor-journey/inclusion-suggestions";
 import { vendorPrice, type PricedListing } from "@/lib/pricing-model";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
@@ -200,7 +201,7 @@ export function PackageList({
   listingId: string;
   listing: PricedListing;
   packages: VendorPackageRow[];
-  /** The listing's category, for starter packages while it has none. */
+  /** The listing's category: starter packages while it has none, and "What's included" suggestions. */
   category?: string | null;
 }) {
   const price = vendorPrice(listing);
@@ -218,14 +219,14 @@ export function PackageList({
                 : `Without packages, customers see "${price.label}" and you quote each event.`}
           </p>
         </div>
-        {packages.length < 12 && <PackageEditor listingId={listingId} />}
+        {packages.length < 12 && <PackageEditor listingId={listingId} category={category} />}
       </div>
       {templates.length > 0 && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">Or start from a typical package and set your own price:</p>
           <div className="flex flex-wrap gap-2">
             {templates.map((t) => (
-              <PackageEditor key={t.label} listingId={listingId} template={t} />
+              <PackageEditor key={t.label} listingId={listingId} template={t} category={category} />
             ))}
           </div>
         </div>
@@ -243,11 +244,13 @@ export function PackageList({
                   {p.included_hours ? ` · ${Number(p.included_hours)} hrs` : " · flat price"}
                   {p.extra_hour_cents ? ` · extra hours ${dollars(p.extra_hour_cents)}` : ""}
                 </p>
-                {p.inclusions.length > 0 && (
+                {p.inclusions.length > 0 ? (
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">{p.inclusions.join(" · ")}</p>
+                ) : (
+                  p.active && <p className="mt-0.5 text-xs font-medium text-warning-text">Add what&apos;s included so customers can compare</p>
                 )}
               </div>
-              <PackageEditor listingId={listingId} pkg={p} />
+              <PackageEditor listingId={listingId} pkg={p} category={category} />
             </li>
           ))}
         </ul>
@@ -256,7 +259,17 @@ export function PackageList({
   );
 }
 
-function PackageEditor({ listingId, pkg, template }: { listingId: string; pkg?: VendorPackageRow; template?: PackageTemplate }) {
+function PackageEditor({
+  listingId,
+  pkg,
+  template,
+  category,
+}: {
+  listingId: string;
+  pkg?: VendorPackageRow;
+  template?: PackageTemplate;
+  category?: string | null;
+}) {
   const side = useSheetSide();
   const [open, setOpen] = useState(false);
   const { pending, error, setError, run } = useSaver();
@@ -366,6 +379,12 @@ function PackageEditor({ listingId, pkg, template }: { listingId: string; pkg?: 
           <div className="space-y-1.5">
             <Label htmlFor={id("incl")}>What&apos;s included (one per line)</Label>
             <Textarea id={id("incl")} rows={4} placeholder={"Edited online gallery\n200+ photos"} {...field("inclusions")} />
+            <InclusionSuggestions
+              category={category}
+              fallbackFocusId={id("incl")}
+              current={inclusionsFromText(form.inclusions)}
+              onAdd={(item) => setForm((f) => ({ ...f, inclusions: addInclusionLine(f.inclusions, item) }))}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={id("desc")}>Description (optional)</Label>

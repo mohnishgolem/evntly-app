@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { cleanInclusions, inclusionsFromText } from "@/lib/package-inclusions";
+import { addInclusionLine, cleanInclusions, inclusionsFromText } from "@/lib/package-inclusions";
+import { InclusionSuggestions } from "@/components/vendor-journey/inclusion-suggestions";
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -13,7 +14,18 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
  * the cleaned list. If the list changes from outside (a package removed
  * above it), the text follows.
  */
-export function InclusionsField({ id, value, onChange }: { id: string; value: string[]; onChange: (next: string[]) => void }) {
+export function InclusionsField({
+  id,
+  value,
+  onChange,
+  category,
+}: {
+  id: string;
+  value: string[];
+  onChange: (next: string[]) => void;
+  /** The listing's category, for one-tap suggestions. */
+  category?: string | null;
+}) {
   const [text, setText] = useState(() => value.join("\n"));
   const [shown, setShown] = useState(value);
   if (shown !== value) {
@@ -34,6 +46,16 @@ export function InclusionsField({ id, value, onChange }: { id: string; value: st
         onChange={(e) => {
           setText(e.target.value);
           onChange(inclusionsFromText(e.target.value));
+        }}
+      />
+      <InclusionSuggestions
+        category={category}
+        current={value}
+        fallbackFocusId={`${id}-incl`}
+        onAdd={(item) => {
+          const next = addInclusionLine(text, item);
+          setText(next);
+          onChange(inclusionsFromText(next));
         }}
       />
       <p className="text-xs text-muted-foreground">Customers compare packages by this. You can change it later in Pricing &amp; packages.</p>

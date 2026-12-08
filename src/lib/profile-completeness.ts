@@ -11,6 +11,8 @@ export type CompletenessInput = {
   packageCount: number;
   /** Quote-priced with complete quote details: stands in for a package. */
   quoteProfile?: boolean;
+  /** Shown packages with nothing under "What's included". Left out where unknown (admin views). */
+  packagesWithoutInclusions?: number;
 };
 
 export type ChecklistItem = { key: string; label: string; done: boolean; href: string };
@@ -30,6 +32,9 @@ export function profileChecklist(l: CompletenessInput): ChecklistItem[] {
     l.quoteProfile
       ? { key: "packages", label: "Your quote details", done: true, href: "/vendor-dashboard/finish#quote" }
       : { key: "packages", label: "Add a package so customers see what's included", done: l.packageCount > 0, href: "/vendor-dashboard/finish#packages" },
+    ...(l.packageCount > 0 && l.packagesWithoutInclusions !== undefined
+      ? [{ key: "inclusions", label: "Say what's included in each package", done: l.packagesWithoutInclusions === 0, href: "/vendor-dashboard/pricing" }]
+      : []),
     { key: "bio", label: "Write a short description of your business", done: (l.bio?.trim().length ?? 0) >= MIN_BIO_LENGTH, href: edit },
     { key: "areas", label: "List the areas you service", done: !!l.locations_serviced?.length, href: edit },
     { key: "events", label: "Choose the events you cover", done: !!l.event_types?.length, href: edit },

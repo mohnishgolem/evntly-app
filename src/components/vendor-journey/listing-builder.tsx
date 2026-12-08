@@ -537,7 +537,7 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
               </button>
             </div>
             {p.description && <p className="mt-2 text-sm text-muted-foreground">{p.description}</p>}
-            <InclusionsField id={`vj-pkg-${i}`} value={p.inclusions} onChange={(inclusions) => set(i, { inclusions })} />
+            <InclusionsField id={`vj-pkg-${i}`} category={draft.serviceType} value={p.inclusions} onChange={(inclusions) => set(i, { inclusions })} />
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <Label htmlFor={`vj-pkg-${i}`} className="text-xs">
