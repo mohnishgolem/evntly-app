@@ -11,6 +11,7 @@ import {
   portfolioMediaType,
   portfolioPathFromUrl,
 } from "@/lib/portfolio-media";
+import { isSameItemSet } from "@/lib/portfolio-order";
 
 export type ActionState = { error?: string; success?: boolean } | null;
 
@@ -82,6 +83,54 @@ export async function addPortfolioItem(
   revalidatePath("/vendor-dashboard/portfolio");
   revalidatePath("/vendor-dashboard/finish");
   revalidatePath("/vendor-dashboard");
+  revalidatePath(`/vendor/${providerId}`);
+  return { success: true };
+}
+
+/**
+ * Saves the vendor's photo order (`orderedIds`, first = cover). Only the
+ * signed-in vendor's own listing, and only when the list is exactly that
+ * listing's photos, so a stale page can't drop or duplicate one.
+ */
+export async function reorderPortfolio(providerId: string, orderedIds: string[]): Promise<ActionState> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Not logged in." };
+  if (!Array.isArray(orderedIds) || orderedIds.length > 200 || !orderedIds.every((id) => typeof id === "string")) {
+    return { error: "That order can't be saved." };
+  }
+
+  const { data: ownListing } = await supabase
+    .rpc("my_service_providers")
+    .select("id")
+    .eq("id", providerId)
+    .maybeSingle();
+  if (!ownListing) return { error: "You can only reorder photos on your own listing." };
+
+  const { data: existing, error: readError } = await supabase
+    .from("portfolio_items")
+    .select("id")
+    .eq("provider_id", providerId)
+    .eq("owner_user_id", user.id);
+  if (readError) return { error: "Couldn't save the order. Try again." };
+  if (!isSameItemSet(orderedIds, (existing ?? []).map((r) => r.id))) {
+    return { error: "Your photos changed since this page loaded. Refresh and try again." };
+  }
+
+  for (const [index, id] of orderedIds.entries()) {
+    const { error } = await supabase
+      .from("portfolio_items")
+      .update({ sort_order: index })
+      .eq("id", id)
+      .eq("provider_id", providerId)
+      .eq("owner_user_id", user.id);
+    if (error) return { error: "Couldn't save the order. Try again." };
+  }
+
+  revalidatePath("/vendor-dashboard/portfolio");
+  revalidatePath("/vendor-dashboard/finish");
   revalidatePath(`/vendor/${providerId}`);
   return { success: true };
 }

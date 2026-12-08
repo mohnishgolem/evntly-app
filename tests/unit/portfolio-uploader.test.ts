@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 // easy to miss. Choosing files now uploads them; the obvious control is one
 // full-width "Add photos or videos" button, and several files can be chosen.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/lib/actions/portfolio", () => ({ addPortfolioItem: vi.fn(), deletePortfolioItem: vi.fn() }));
+vi.mock("@/lib/actions/portfolio", () => ({ addPortfolioItem: vi.fn(), deletePortfolioItem: vi.fn(), reorderPortfolio: vi.fn() }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: vi.fn() }));
 
 const { PortfolioUploader } = await import("@/components/portfolio-uploader");
@@ -27,5 +27,29 @@ describe("PortfolioUploader", () => {
 
   it("announces results to screen readers", () => {
     expect(html).toContain('aria-live="polite"');
+  });
+});
+
+describe("PortfolioUploader photo order", () => {
+  const item = (id: string, media_type: "image" | "video") =>
+    ({ id, media_type, media_url: `https://x.test/${id}.jpg`, caption: null, sort_order: null }) as never;
+  const html = renderToStaticMarkup(
+    h(PortfolioUploader, { providerId: "p1", userId: "u1", items: [item("v1", "video"), item("a", "image"), item("b", "image")] })
+  );
+
+  it("marks the first photo (not a video) as the cover", () => {
+    expect(html.match(/> Cover</g)).toHaveLength(1);
+    expect(html).not.toContain("Make photo 2 your cover");
+    expect(html).toContain("Make photo 3 your cover");
+  });
+
+  it("lets vendors move each photo earlier or later, but not past the ends", () => {
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Move video 1 earlier"/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Move photo 3 later"/);
+    expect(html).toContain('aria-label="Move photo 2 later"');
+  });
+
+  it("explains that the first photo is the cover", () => {
+    expect(html).toContain("Your first photo is your cover");
   });
 });

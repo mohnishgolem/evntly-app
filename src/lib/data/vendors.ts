@@ -93,7 +93,10 @@ export async function getVendorPortfolio(providerId: string) {
     .from("portfolio_items")
     .select(PORTFOLIO_COLUMNS)
     .eq("provider_id", providerId)
-    .order("sort_order", { ascending: true, nullsFirst: false });
+    .order("sort_order", { ascending: true, nullsFirst: false })
+    // Same tie-break as the listing cover (listing_portfolio_cover_urls).
+    .order("created_at")
+    .order("id");
 
   return data ?? [];
 }
