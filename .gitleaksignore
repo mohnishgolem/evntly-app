@@ -14,3 +14,17 @@
 # in a test form (placeholder letters and digits, never a real token). The
 # test now builds a low-entropy placeholder instead.
 8836d8b1852205b8f681ad0e84caaef99a1d3495:tests/unit/share-funnel-auth.test.ts:generic-api-key:109
+
+# RELEASE-HANDOVER.md: generic-api-key took the Supabase publishable key in a
+# documented release command. Publishable keys are public by design (they ship
+# in the browser bundle) and are gated by RLS. No secret.
+243e735c2b7c4fb8d00eb13a55edda2ef1c5d2a6:docs/vendor-acquisition/RELEASE-HANDOVER.md:generic-api-key:61
+
+# quote-journey.mjs: jwt took the well-known anon key that the Supabase CLI
+# issues to every local stack (issuer supabase-demo, 127.0.0.1 only). No secret.
+043047b04fee53dfd921a54ed890b2d55b1cb0fe:tests/e2e/real-supabase/quote-journey.mjs:jwt:166
+
+# real-postgres/results.json: generic-api-key took a one-time email confirmation
+# hash from a local test inbox (localhost link, long expired). The file has since
+# been removed from the tree.
+451ae926d8e0e4ab43102c3d57b9974334763364:real-postgres/results.json:generic-api-key:40
