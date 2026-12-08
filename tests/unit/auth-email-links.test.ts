@@ -108,6 +108,7 @@ describe("sign-up errors", () => {
     expect(funnel.map((e) => e.event)).not.toContain("account_created");
     expect(funnel).toEqual([{ event: "customer_account_created", detail: "email" }]);
 
+    funnel.length = 0;
     newUserIdentities = []; // email already registered
     await signup(null, form("vendor"));
     expect(funnel).toEqual([{ event: "signup_error", detail: "existing_account" }]);
