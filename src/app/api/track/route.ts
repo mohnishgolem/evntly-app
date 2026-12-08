@@ -9,6 +9,11 @@ import { recordSharePrepared } from "@/lib/share-funnel";
 import { QUOTE_LINK_SOURCE } from "@/lib/quote-links";
 import { CLIENT_FUNNEL_EVENTS, foundingSourceFromCookie, funnelDetail, isFunnelEvent, recordFunnelEvent } from "@/lib/funnel-events";
 import { CLIENT_PLANNER_EVENTS, GUEST_PLANNER_EVENTS, isPlannerEvent, plannerDetail, recordPlannerEvent } from "@/lib/planner/analytics";
+import { customerTagFromParams } from "@/lib/customer-source";
+import { customerTagFromCookie } from "@/lib/customer-attribution";
+
+/** Page views on customer pages, which record the customer post tag. */
+const CUSTOMER_KINDS: readonly PageViewKind[] = ["home", "explore", "plan", "vendor"];
 
 // Anonymous page-view counts for the admin funnel (see <PageViewTracker>).
 // Same-origin, tiny allow-listed payload, rate-limited per IP; always 204.
@@ -122,20 +127,27 @@ export async function POST(request: NextRequest) {
   // cookie may still hold an earlier visit's source. Without tags, the cookie
   // (the same one funnel events use) carries the source between pages.
   let source: string | null = null;
+  let campaign: string | null = null;
   if (kind === "founding" || kind === "founding_claim" || kind === "vendor_landing" || kind === "vendor_builder") {
     const params = parseSourceParams(body.params);
     source = (params && sourceFromParams(params)) || (await foundingSourceFromCookie());
   } else if (kind === "vendor") {
     // A vendor's Share profile link or QR code (?src=share_*), or the
-    // profile link on a quote they sent (?src=quote_link); other vendor page
-    // views keep no source.
+    // profile link on a quote they sent (?src=quote_link); those win.
     const src = parseSourceParams(body.params)?.src;
     if (isShareSource(src) || src === QUOTE_LINK_SOURCE) source = src;
   }
+  // Customer pages: the post that brought this visit (the page's own link
+  // tags), else the first post this browser arrived from (evntly_cust_src).
+  if (!source && CUSTOMER_KINDS.includes(kind)) {
+    const tag = customerTagFromParams(parseSourceParams(body.params)) ?? (await customerTagFromCookie());
+    source = tag?.source ?? null;
+    campaign = tag?.campaign ?? null;
+  }
   // Only sent when there is one, so other page views keep working if this
-  // code is ever live before the page_views.source migration.
-  await admin
-    .from("page_views")
-    .insert({ kind, visitor_id: visitorId, vendor_id: vendorId, user_id: user?.id ?? null, ...(source ? { source } : {}) });
+  // code is ever live before the page_views.source / campaign migrations.
+  const row = { kind, visitor_id: visitorId, vendor_id: vendorId, user_id: user?.id ?? null, ...(source ? { source } : {}) };
+  const { error } = await admin.from("page_views").insert({ ...row, ...(campaign ? { campaign } : {}) });
+  if (error && campaign && /campaign/.test(error.message)) await admin.from("page_views").insert(row);
   return done;
 }

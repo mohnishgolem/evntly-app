@@ -2,6 +2,8 @@
 
 import { recordFunnelEvent } from "@/lib/funnel-events";
 import { recordShareAccount } from "@/lib/share-funnel";
+import { customerTagFromCookie, recordCustomerAccountStep } from "@/lib/customer-attribution";
+import { customerTagFromNext, withCustomerTag } from "@/lib/customer-source";
 import { EXISTING_ACCOUNT_MESSAGE } from "@/lib/auth-notices";
 import { recordVendorRegistration } from "@/lib/meta-capi";
 
@@ -107,7 +109,10 @@ export async function signup(
   // confirmed but signed out, with no message.
   const confirmUrl = new URL("/auth/callback", await appOrigin());
   confirmUrl.searchParams.set("flow", "signup");
-  confirmUrl.searchParams.set("next", next);
+  // Customers: the post that brought them rides along in the return path, so
+  // a confirmation opened in another browser is still credited to it.
+  const customerTag = role === "customer" ? ((await customerTagFromCookie()) ?? customerTagFromNext(next)) : null;
+  confirmUrl.searchParams.set("next", withCustomerTag(next, customerTag));
 
   // full_name lives in Supabase Auth's user_metadata — the existing `users`
   // table (inherited from the prior schema) has no name column of its own.
@@ -153,6 +158,8 @@ export async function signup(
   }
   // A customer signing up to request a quote from a shared vendor profile.
   if (role === "customer" && data.user) await recordShareAccount(data.user.id, next, "email");
+  // Every new customer account, with the post that brought them (if any).
+  if (role === "customer" && data.user) await recordCustomerAccountStep("customer_account_created", { userId: data.user.id, next, detail: "email" });
 
   // When email confirmation is required, signUp succeeds but returns no
   // session — redirecting to a protected page would just bounce the user
@@ -193,6 +200,12 @@ const codeSchema = z.object({
 const CODE_FAILED =
   "That code didn't work or has expired. If you already tapped the link in the email, your email is confirmed: log in instead. Otherwise check the newest email, or send a new code below.";
 
+/** The email was confirmed in the last 10 minutes (by this link or code, not long ago). */
+function justConfirmed(user: { email_confirmed_at?: string | null }): boolean {
+  const at = user.email_confirmed_at ? Date.parse(user.email_confirmed_at) : NaN;
+  return Number.isFinite(at) && Date.now() - at < 10 * 60 * 1000;
+}
+
 /** Where a newly confirmed account goes: their founding claim page, the listing set-up, or `next`. */
 function afterConfirmPath(rawNext: string | undefined, role: unknown): string {
   const requested = safeNextPath(rawNext, "/");
@@ -228,6 +241,8 @@ export async function verifySignupCode(_prevState: AuthFormState, formData: Form
     await recordFunnelEvent("email_confirmed", { detail: "code" });
     // Meta measurement (only with this browser's consent; see lib/meta-capi.ts).
     if (data.user) await recordVendorRegistration(data.user, new URL(destination, SITE_URL).toString());
+  } else if (data.user) {
+    await recordCustomerAccountStep("customer_email_confirmed", { userId: data.user.id, next, detail: "code" });
   }
   redirect(destination);
 }
@@ -467,6 +482,10 @@ export async function confirmEmailLinkDestination(formData: FormData): Promise<s
     await recordFunnelEvent("email_confirmed", { detail: "link" });
     // Meta measurement (only with this browser's consent; see lib/meta-capi.ts).
     await recordVendorRegistration(data.user, new URL(destination, SITE_URL).toString());
+  } else if (justConfirmed(data.user)) {
+    // Only a fresh confirmation (an "email" link can also sign in a
+    // returning customer, which isn't a new confirmed account).
+    await recordCustomerAccountStep("customer_email_confirmed", { userId: data.user.id, next: link.next, detail: "link" });
   }
   return destination;
 }

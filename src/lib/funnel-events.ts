@@ -8,7 +8,9 @@ export const VISITOR_COOKIE = "evntly_vid";
 // Founding Vendor conversion events (table public.funnel_events). Nothing
 // personal is stored: the event, which founding link the visitor came from,
 // a short error code, and at most the random per-browser visitor id that
-// page_views already uses. Recording must never break the flow it measures.
+// page_views already uses (customer account steps also keep the account id,
+// as page_views does, so test accounts can be excluded). Recording must
+// never break the flow it measures.
 
 export const FUNNEL_EVENTS = [
   "claim_click",
@@ -51,6 +53,10 @@ export const FUNNEL_EVENTS = [
   "photo_added",
   "photo_failed",
   "claim_declined",
+  // Customer accounts, per post (lib/customer-attribution.ts). Server-only.
+  // Needs migration 20261218090000_customer_post_attribution.
+  "customer_account_created",
+  "customer_email_confirmed",
 ] as const;
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];
 
@@ -145,7 +151,7 @@ export function claimFirstEventsOn(env: NodeJS.ProcessEnv = process.env): boolea
 
 export async function recordFunnelEvent(
   event: FunnelEvent,
-  opts: { source?: FoundingSource | null; campaign?: string | null; detail?: string | null; visitorId?: string | null } = {}
+  opts: { source?: FoundingSource | null; campaign?: string | null; detail?: string | null; visitorId?: string | null; userId?: string | null } = {}
 ): Promise<void> {
   if (CLAIM_FUNNEL_EVENTS.includes(event) && !claimFunnelEventsOn()) return;
   if (CLAIM_FIRST_EVENTS.includes(event) && !claimFirstEventsOn()) return;
@@ -163,6 +169,9 @@ export async function recordFunnelEvent(
       // Only sent when there is one, so events keep recording if this code is
       // ever live before the funnel_events.campaign migration.
       ...(campaign ? { campaign } : {}),
+      // Customer account steps only (so test accounts can be left out of the
+      // per-post report). Vendor steps stay anonymous.
+      ...(opts.userId && /^[0-9a-f-]{36}$/.test(opts.userId) ? { user_id: opts.userId } : {}),
       detail: funnelDetail(opts.detail),
       visitor_id: visitorId,
     });
