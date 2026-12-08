@@ -29,14 +29,16 @@ export function isCustomerPath(pathname: string): boolean {
 }
 
 /**
- * The tag from link params: a known source (same list and aliases as the
- * founding links, so ?src=facebook_group or utm_source=facebook&utm_medium=group)
- * plus an optional safe post tag. A vendor's share_* / quote_link sources
- * aren't founding sources, so they give null and share attribution keeps them.
+ * The tag from link params: ?src= naming a known source (the founding list,
+ * e.g. src=facebook_group) plus an optional safe post tag (?utm_content=).
+ * Only an explicit ?src= counts: utm_source/utm_medium and ?ref= stay
+ * founding-only, so untagged or ad-tagged customer pages aren't credited to
+ * a post. A vendor's share_* / quote_link sources aren't in the list, so
+ * they give null and share attribution keeps them.
  */
 export function customerTagFromParams(params: Record<string, string | string[] | undefined> | null | undefined): CustomerTag | null {
-  if (!params) return null;
-  const source = sourceFromParams(params);
+  if (!params?.src) return null;
+  const source = sourceFromParams({ src: params.src });
   if (!source) return null;
   return { source, campaign: campaignFromParams(params) };
 }

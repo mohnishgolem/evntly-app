@@ -49,6 +49,9 @@ describe("customer tag from a link", () => {
   it("ignores unknown sources, untagged links and non-customer pages", () => {
     expect(customerTagFromUrl(url("/plan?src=evil"))).toBeNull();
     expect(customerTagFromUrl(url("/plan?utm_content=c1"))).toBeNull();
+    // Only an explicit ?src= counts on customer pages (utm_source/medium and ?ref stay founding-only).
+    expect(customerTagFromUrl(url("/explore?utm_source=meta&utm_medium=paid&utm_content=c1"))).toBeNull();
+    expect(customerTagFromUrl(url("/?ref=abcd1234"))).toBeNull();
     expect(customerTagFromUrl(url("/plan"))).toBeNull();
     expect(customerTagFromUrl(url("/founding-vendors?src=facebook_group&utm_content=c1"))).toBeNull();
   });

@@ -134,13 +134,26 @@ describe("/api/track funnel events", () => {
     expect(inserts.map((r) => r.source)).toEqual(["meta_ads", "meta_ads"]);
   });
 
-  it("ignores tampered tags and never tags non-founding pages", async () => {
+  it("ignores tampered tags and never gives non-founding pages a founding tag", async () => {
     sourceCookie = undefined;
     await post({ kind: "founding", visitorId: "visitor-abc-123", params: { utm_source: "meta", evil: "x" } });
     await post({ kind: "founding", visitorId: "visitor-abc-123", params: { utm_source: "x".repeat(41) } });
     await post({ kind: "founding", visitorId: "visitor-abc-123", params: ["meta"] });
+    // Founding-style utm_source/utm_medium tags don't tag customer pages...
     await post({ kind: "explore", visitorId: "visitor-abc-123", params: { utm_source: "meta", utm_medium: "paid" } });
     expect(inserts.map((r) => r.source)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(inserts.map((r) => r.campaign)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("tags customer pages only from a customer post link (?src= + utm_content), never the founding cookie", async () => {
+    sourceCookie = "meta_ads";
+    campaignCookie = "reel-a-1117";
+    await post({ kind: "explore", visitorId: "visitor-abc-123", params: { src: "facebook_group", utm_content: "c1" } });
+    await post({ kind: "plan", visitorId: "visitor-abc-123" });
+    expect(inserts).toEqual([
+      { table: "page_views", kind: "explore", visitor_id: "visitor-abc-123", vendor_id: null, user_id: null, source: "facebook_group", campaign: "c1" },
+      { table: "page_views", kind: "plan", visitor_id: "visitor-abc-123", vendor_id: null, user_id: null },
+    ]);
   });
 
   it("leaves the source off other page views", async () => {

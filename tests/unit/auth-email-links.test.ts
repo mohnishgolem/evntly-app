@@ -101,9 +101,12 @@ describe("sign-up errors", () => {
     await signup(null, form("vendor"));
     expect(funnel).toEqual([{ event: "account_created", detail: "email" }]);
 
+    // A customer never creates a vendor account_created event; it's counted
+    // as its own customer step instead (per-post attribution).
     funnel.length = 0;
     await signup(null, form("customer"));
-    expect(funnel).toEqual([]);
+    expect(funnel.map((e) => e.event)).not.toContain("account_created");
+    expect(funnel).toEqual([{ event: "customer_account_created", detail: "email" }]);
 
     newUserIdentities = []; // email already registered
     await signup(null, form("vendor"));
