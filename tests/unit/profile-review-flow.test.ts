@@ -77,7 +77,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => true), clientIp: vi.fn(async () => "203.0.113.5"), RATE_LIMIT_ERROR: "Too many attempts." }));
 vi.mock("@/lib/email", () => ({ notify: vi.fn(), sendEmail: vi.fn() }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn() }));
+vi.mock("@/lib/signup-consents", () => ({ recordSignupConsents: vi.fn() }));
 vi.mock("@/lib/funnel-events", () => ({ recordFunnelEvent: vi.fn() }));
 vi.mock("@/lib/meta-capi", () => ({ recordVendorRegistration: vi.fn() }));
 vi.mock("@/lib/data/user", () => ({ getAdminSession: vi.fn(async () => ({ admin: false, mfa: "n/a" })) }));

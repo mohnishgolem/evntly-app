@@ -51,7 +51,7 @@ const funnel: { event: string; detail?: string | null }[] = [];
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client }));
 vi.mock("next/navigation", () => ({ redirect: (p: string) => redirect(p) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ origin: "https://evil.example" }) }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn() }));
+vi.mock("@/lib/signup-consents", () => ({ recordSignupConsents: vi.fn() }));
 vi.mock("@/lib/funnel-events", () => ({
   recordFunnelEvent: vi.fn(async (event: string, opts: { detail?: string | null } = {}) => {
     funnel.push({ event, detail: opts.detail });

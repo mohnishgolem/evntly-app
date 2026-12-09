@@ -52,7 +52,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === "evntly_cust_src" && cookieValue ? { name, value: cookieValue } : undefined) }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn() }));
+vi.mock("@/lib/signup-consents", () => ({ recordSignupConsents: vi.fn() }));
 const events: unknown[][] = [];
 vi.mock("@/lib/funnel-events", () => ({ recordFunnelEvent: vi.fn(async (...a: unknown[]) => void events.push(a)) }));
 vi.mock("@/lib/meta-capi", () => ({ recordVendorRegistration: vi.fn() }));

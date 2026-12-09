@@ -75,6 +75,11 @@ export const RATE_LIMITS = {
   emailCodeEmail: { max: 5, windowSeconds: 60 * 60 },
   emailCodeVerifyIp: { max: 30, windowSeconds: 15 * 60 },
   emailCodeVerifyEmail: { max: 8, windowSeconds: 15 * 60 },
+  // Guests sending a quote request from a vendor page get a sign-in code
+  // (resends included). Same limits as the vendor code above, kept separate
+  // so one form can't use up the other's.
+  guestQuoteIp: { max: 10, windowSeconds: 60 * 60 },
+  guestQuoteEmail: { max: 5, windowSeconds: 60 * 60 },
   // ABN Lookup from the finish page (per account).
   abnLookupUser: { max: 30, windowSeconds: 60 * 60 },
 } satisfies Record<string, RateLimitRule>;
@@ -103,9 +108,12 @@ export async function clientIp(): Promise<string> {
 /** Returns true when the action is allowed (and records the attempt). */
 export async function checkRateLimit(
   scope: keyof typeof RATE_LIMITS,
-  identifier: string
+  identifier: string,
+  /** Refuse (rather than allow) when the limiter itself fails: for limits that stop code guessing. */
+  opts: { failClosed?: boolean } = {}
 ): Promise<boolean> {
   const rule = RATE_LIMITS[scope];
+  const onFailure = !opts.failClosed;
   const admin = createAdminClient();
   if (!admin) return true;
 
@@ -127,12 +135,12 @@ export async function checkRateLimit(
       p_window_seconds: rule.windowSeconds,
     });
     if (error) {
-      console.warn(`rate limit check failed open (${scope}): ${error.message}`);
-      return true;
+      console.warn(`rate limit check failed ${onFailure ? "open" : "closed"} (${scope}): ${error.message}`);
+      return onFailure;
     }
     return data !== false;
   } catch (err) {
-    console.error(`rate limit check threw, failing open (${scope}):`, err);
-    return true;
+    console.error(`rate limit check threw, failing ${onFailure ? "open" : "closed"} (${scope}):`, err);
+    return onFailure;
   }
 }

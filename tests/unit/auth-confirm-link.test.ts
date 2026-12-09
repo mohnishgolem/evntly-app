@@ -84,7 +84,13 @@ describe("parseConfirmLink", () => {
         type: "signup",
         redirect_to: "https://evntlyapp.com/auth/callback?flow=signup&next=%2Ffounding-vendors%2Fclaim",
       }),
-    ).toEqual({ tokenHash: hash, type: "signup", next: "/founding-vendors/claim" });
+    ).toEqual({ tokenHash: hash, type: "signup", next: "/founding-vendors/claim", flow: "signup" });
+  });
+
+  it("keeps only a plain flow name", () => {
+    expect(parseConfirmLink({ token_hash: hash, type: "email", redirect_to: "https://evntlyapp.com/auth/callback?flow=quote" })?.flow).toBe("quote");
+    expect(parseConfirmLink({ token_hash: hash, type: "email", flow: "quote" })?.flow).toBe("quote");
+    expect(parseConfirmLink({ token_hash: hash, type: "email", flow: "<script>" })?.flow).toBeUndefined();
   });
 
   it("drops an off-site next", () => {

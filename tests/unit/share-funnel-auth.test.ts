@@ -52,7 +52,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn() }));
+vi.mock("@/lib/signup-consents", () => ({ recordSignupConsents: vi.fn() }));
 vi.mock("@/lib/funnel-events", () => ({ recordFunnelEvent: vi.fn() }));
 vi.mock("@/lib/meta-capi", () => ({ recordVendorRegistration: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => true), clientIp: vi.fn(async () => "1.2.3.4"), RATE_LIMIT_ERROR: "Too many attempts." }));

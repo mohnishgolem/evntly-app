@@ -47,6 +47,7 @@ export default async function ConfirmEmailLinkPage({
         <input type="hidden" name="token_hash" value={link.tokenHash} />
         <input type="hidden" name="type" value={link.type} />
         {link.next && <input type="hidden" name="next" value={link.next} />}
+        {link.flow && <input type="hidden" name="flow" value={link.flow} />}
         <Button type="submit" size="lg" className="w-full">
           Continue
         </Button>

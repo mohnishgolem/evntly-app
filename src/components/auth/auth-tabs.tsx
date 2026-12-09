@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { login, signup, signInWithOAuth, verifySignupCode, resendSignupCode, type AuthFormState } from "@/lib/actions/auth";
 import { GoogleIcon, AppleIcon } from "@/components/auth/social-icons";
+import { CustomerTermsText } from "@/components/auth/customer-terms";
 import { MARKETING_CONSENT_LABEL } from "@/lib/legal/versions";
 import { trackFunnelEvent } from "@/lib/track-client";
 
@@ -224,17 +225,7 @@ function SignupForm({ defaultRole, next, inAppBrowser }: { defaultRole: "custome
             onCheckedChange={(v) => setAgreedToTerms(v === true)}
           />
           <Label id="agreedToTerms-label" htmlFor="agreedToTerms" className="text-sm leading-snug font-normal text-muted-foreground">
-            <span>
-              I agree to Evntly&apos;s{" "}
-              <Link href="/terms" target="_blank" className="underline underline-offset-2 hover:text-foreground">
-                Terms &amp; Conditions
-              </Link>{" "}
-              and{" "}
-              <Link href="/cancellation-refund-dispute-policy" target="_blank" className="underline underline-offset-2 hover:text-foreground">
-                Cancellation, Refund &amp; Dispute Policy
-              </Link>
-              . I&apos;m 18 or older.
-            </span>
+            <CustomerTermsText />
           </Label>
         </div>
         {state?.fieldErrors?.agreedToTerms && (
