@@ -1,7 +1,9 @@
 # Evntly vendor acquisition skills
 
 Reusable Claude Code skills for getting **real Sydney event vendors** onto Evntly
-(goal: 200 genuine registered vendors; immediate goal: 20 completed listings).
+(goal since 1 Dec 2026: 40–50 genuine live vendors, about 3–5 per category,
+then real customer bookings; see `docs/strategy/2026-12-01-marketplace-first.md`.
+The Founding Vendor programme's 200 places are a separate programme, not a target).
 They sit on top of what Evntly already runs: `vendor_prospects` +
 `vendor_prospect_events` (pipeline with DB-enforced consent / do-not-contact /
 one-follow-up rules), Admin → Beta Vendors, `funnel_events`, `page_views`,

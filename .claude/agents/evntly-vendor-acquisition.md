@@ -51,11 +51,19 @@ where vendors stall most and one concrete fix or help offer each (for
 example: "4 vendors stuck on packages: offer to set up the package from
 their price list"). Product changes go to Sai as suggestions, not code.
 
-**Step 4, underserved categories.** Compare supply and demand per category
-(normalise categories the way `full_funnel.sql` does): completed listings
-per category vs `quote_requests` in the last 30 days by `service_type`, and
-prospects already in the queue. Rank categories by demand per completed
-listing, then by thinnest queue. Research the top 2–3 first.
+**Step 4, underserved categories.** Goal (1 Dec 2026): 40–50 genuine live
+vendors, about 3–5 per category; see
+`docs/strategy/2026-12-01-marketplace-first.md`. Run
+`evntly-acquisition-truth/sql/category_coverage.sql` (same rules as Admin →
+Vendor acquisition → Category coverage). Work in this order:
+1. existing interested prospects, in categories still under target;
+2. existing incomplete vendor accounts and listings (step 2);
+3. new research only for categories under 3 live, kids'-birthday
+   categories first: decorators, cakes & desserts, caterers, event planners,
+   then florists, celebrants, makeup artists, and other thin categories.
+Do not research categories already at their maximum (photographers today);
+park interested prospects there as "later" instead of nudging.
+Also compare demand: `quote_requests` in the last 30 days by `service_type`.
 
 **Step 5, research up to 50 new vendors** with `evntly-lead-finder` from
 permitted public sources only (own websites, public Instagram bios read
@@ -97,7 +105,8 @@ evidence line, the draft, the compliance line, and "AWAITING SAI'S APPROVAL".
 
 **Step 10, report.** Write `outreach/reports/YYYY-MM-DD-acquisition.md` with:
 1. Scoreboard: genuine accounts, verified, approved, completed, active;
-   progress to 200 vendors and to 20 completed listings; change since the
+   progress to 40–50 genuine live vendors and the category coverage table
+   (live vs target, under-3 categories); change since the
    previous report in `outreach/reports/` (say "no previous report" if none).
 2. Funnel table from `full_funnel.sql` (Discovered → Qualified → Contacted →
    Replied → Interested → Registered → Verified → Approved → Completed →

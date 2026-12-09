@@ -7,7 +7,11 @@ description: Judge Evntly's Meta (Instagram/Facebook) ads by verified vendor reg
 
 **Read-only. Never change, publish, restart or add budget to a campaign** —
 spend needs Sai's explicit approval, and Sai's rule (18 Nov) is no paid ads
-until onboarding is deployed AND tested.
+until onboarding is deployed AND tested. **Since 1 Dec 2026 paid vendor
+acquisition is not a priority at all** (vendors come from prepared listings
+and direct outreach); the next paid test is a customer campaign (kids'
+birthdays, Western Sydney) once inventory is ready, judged by quote requests
+and confirmed bookings per dollar, not vendor sign-ups.
 
 ## Data
 

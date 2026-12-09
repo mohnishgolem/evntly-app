@@ -25,9 +25,11 @@ Customer enquiries open more than 24h: draft replies yourself in the main
 session (no agent owns the inbox) and put them first in "Waiting for Sai".
 
 ## Priority order (Evntly first, by measurable impact)
-1. Completed vendor listings (closest to revenue and the 20-listing goal)
-2. Verified vendor registrations (200 Founding Vendors goal)
-3. Customer enquiries answered within 24h, then bookings
+1. Genuine live vendors in thin categories (goal: 40–50, about 3–5 per
+   category; kids'-birthday categories first)
+2. Customer enquiries answered within 24h, vendor responses chased, then
+   accepted quotes and confirmed bookings (each counted separately)
+3. Recovering interested prospects and incomplete listings
 4. Product work that unblocks 1–3 (engineering, UI, QA)
 5. Marketing that feeds 1–3
 6. Personal: job search, bills, legal questions (time-boxed)
@@ -37,7 +39,7 @@ session (no agent owns the inbox) and put them first in "Waiting for Sai".
    (daily vendor report, daily engagement, weekly performance, content
    production) and `evntly-acquisition-truth` numbers.
 2. Decide the 3 most important things today against the priority order and
-   the deadline (30 Nov 2026).
+   the 40–50 genuine live vendor milestone.
 3. Dispatch only the agents those 3 things need, in parallel where
    independent, with a self-contained brief each.
 4. Merge into one report:
