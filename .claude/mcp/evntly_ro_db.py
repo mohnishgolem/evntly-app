@@ -46,6 +46,10 @@ ROLE = os.environ.get("EVNTLY_RO_DB_ROLE", "evntly_agent_ro")
 IMAGE = os.environ.get("EVNTLY_RO_DB_IMAGE", "public.ecr.aws/supabase/postgres:17.12.0.002")
 SSL = os.environ.get("EVNTLY_RO_DB_SSL", "require")
 LOCAL_HOSTS = {"host.docker.internal", "localhost", "127.0.0.1"}
+# 9 Dec 2026: OrbStack stopped answering before the 07:30 run; `docker run`
+# hung, was reported as a query timeout, and left its psql container running.
+DOCKER_PING_TIMEOUT = 10
+QUERY_TIMEOUT = 60
 MAX_ROWS = 500
 MAX_CHARS = 200_000
 
@@ -108,17 +112,31 @@ def psql(sql):
          if os.path.exists(p)), None)
     if not docker:
         raise Refused("Docker is not installed or not found.")
-    cmd = [docker, "run", "--rm", "-i", "--entrypoint", "psql",
+    # A daemon that has stopped answering hangs `docker run`: find out first.
+    try:
+        ping = subprocess.run([docker, "info", "--format", "{{.ServerVersion}}"],
+                              capture_output=True, text=True, timeout=DOCKER_PING_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Refused("Docker (OrbStack) is not responding; restart OrbStack.")
+    if ping.returncode != 0:
+        raise Refused("Docker (OrbStack) is not running.")
+    # Named, so a timed-out container can be removed (killing the client doesn't stop it).
+    name = "evntly-ro-" + os.urandom(6).hex()
+    cmd = [docker, "run", "--rm", "--name", name, "-i", "--entrypoint", "psql",
            "-e", "PGPASSWORD", "--memory", "256m", "--pids-limit", "64",
            IMAGE, conninfo, "-X", "-q", "--csv", "-f", "-"]
     if HOST == "host.docker.internal":
-        cmd[3:3] = ["--add-host", "host.docker.internal:host-gateway"]
+        cmd[5:5] = ["--add-host", "host.docker.internal:host-gateway"]
     try:
         out = subprocess.run(cmd, input=script, capture_output=True, text=True,
-                             timeout=60, env=env)
+                             timeout=QUERY_TIMEOUT, env=env)
     except FileNotFoundError:
         raise Refused("Docker is not installed or not on PATH.")
     except subprocess.TimeoutExpired:
+        try:
+            subprocess.run([docker, "rm", "-f", name], capture_output=True, timeout=15)
+        except Exception:
+            pass  # best effort; the message below still reports the timeout
         raise Refused("the query timed out.")
     finally:
         env.pop("PGPASSWORD", None)
