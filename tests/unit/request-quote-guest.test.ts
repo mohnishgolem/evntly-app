@@ -10,6 +10,7 @@ vi.mock("@/lib/actions/guest-quote", () => ({ startGuestQuote: vi.fn(), verifyGu
 
 const { GuestContactForm, GuestCodeForm, QuoteSendActions, QuoteSentNote } = await import("@/components/guest-quote-send");
 const { BookVendor } = await import("@/components/request-quote");
+const { QUOTE_CODE_LENGTH } = await import("@/lib/guest-quote-flow");
 const noop = () => {};
 
 describe("guest contact step", () => {
@@ -56,6 +57,20 @@ describe("guest code step", () => {
     expect(html).toMatch(/autocomplete="one-time-code"/i);
     expect(html).toContain("Send a new code");
     expect(html).toContain("Change email");
+  });
+
+  it("can't ask for a new code while a code is being checked", () => {
+    const html = renderToStaticMarkup(h(GuestCodeForm, { ...props, code: "123456", pending: true }));
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Send a new code/);
+  });
+
+  it("the code length lives in one place (input, button and server check)", () => {
+    expect(QUOTE_CODE_LENGTH).toBe(6);
+    const short = renderToStaticMarkup(h(GuestCodeForm, { ...props, code: "1".repeat(QUOTE_CODE_LENGTH - 1) }));
+    expect(short).toMatch(/<button type="submit"[^>]*disabled=""/);
+    const full = renderToStaticMarkup(h(GuestCodeForm, { ...props, code: "1".repeat(QUOTE_CODE_LENGTH) }));
+    expect(full).not.toMatch(/<button type="submit"[^>]*disabled=""/);
+    expect(full).toContain(`placeholder="${"•".repeat(QUOTE_CODE_LENGTH)}"`);
   });
 
   it("shows a wrong-code message", () => {

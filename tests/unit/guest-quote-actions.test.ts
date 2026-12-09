@@ -52,8 +52,10 @@ const auth = createClient("https://example.supabase.co", "anon-test-key", {
   global: { fetch: fakeFetch as unknown as typeof fetch },
 }).auth;
 
-// The listing lookup (service_providers, readable by anyone when approved).
+// The listing lookup (service_providers, readable by anyone when approved)
+// and the account's own public.users row (its role).
 let listing: { is_demo: boolean } | null = { is_demo: false };
+let dbRole = "customer";
 const listingQueries: string[] = [];
 const client = {
   auth,
@@ -62,7 +64,7 @@ const client = {
     const chain = {
       select: () => chain,
       eq: () => chain,
-      maybeSingle: async () => ({ data: listing, error: null }),
+      maybeSingle: async () => ({ data: table === "users" ? { role: dbRole } : listing, error: null }),
     };
     return chain;
   },
@@ -81,7 +83,12 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (cookieJar[n] ? { value: cookieJar[n] } : undefined), set: vi.fn() }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => null }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn(async (...a: unknown[]) => void consents.push(a)) }));
+vi.mock("@/lib/actions/legal", () => ({
+  recordSignupConsents: vi.fn(async (...a: unknown[]) => {
+    consents.push(a);
+    return true;
+  }),
+}));
 vi.mock("@/lib/funnel-events", () => ({ recordFunnelEvent: vi.fn(async () => {}) }));
 vi.mock("@/lib/customer-attribution", async (orig) => ({
   ...(await orig<typeof import("@/lib/customer-attribution")>()),
@@ -129,19 +136,22 @@ beforeEach(() => {
   rateLimitOk = true;
   cookieJar = {};
   listing = { is_demo: false };
+  dbRole = "customer";
   otpReply = { status: 200, body: {} };
   verifyReply = { status: 200, body: session({}) };
 });
 
 describe("startGuestQuote", () => {
-  it("sends a code that makes a customer account if needed, with their first name", async () => {
+  it("sends a code that makes a customer account if needed, without a name (the inbox isn't proved yet)", async () => {
     const res = await startGuestQuote(VENDOR, draft(), contact({ email: " Sam@Example.com ", firstName: " Sam " }));
     expect(res).toEqual({ codeSent: true });
     expect(otpCall()?.body).toMatchObject({
       email: "Sam@Example.com",
       create_user: true,
-      data: { role: "customer", full_name: "Sam", signup_via: "quote_code" },
+      data: { role: "customer", signup_via: "quote_code" },
     });
+    // Anyone can start this for any address; a name set now would reach vendors.
+    expect((otpCall()?.body?.data as Record<string, unknown>).full_name).toBeUndefined();
     // The email's link comes back to this vendor's form (?book=1); no name or email in it.
     const redirectTo = new URL(new URL(String(otpCall()?.url)).searchParams.get("redirect_to")!);
     expect(redirectTo.pathname).toBe("/auth/callback");
@@ -244,9 +254,38 @@ describe("verifyGuestQuoteCode", () => {
     expect(steps[0].next).toBe(`/vendor/${VENDOR}?book=1&src=share_link`);
     expect(shareAccounts).toEqual([["u1", `/vendor/${VENDOR}?book=1&src=share_link`, "email"]]);
     expect(authCompleted).toEqual(["email_code"]);
-    // Marked as recorded, so a second sign-in doesn't count it again.
+    // Marked as recorded, so a second sign-in doesn't count it again, and
+    // named with what they typed.
     const update = calls.find((c) => c.url.includes("/auth/v1/user") && c.body);
-    expect(update?.body).toMatchObject({ data: { signup_recorded: true } });
+    expect(update?.body).toMatchObject({ data: { signup_recorded: true, full_name: "Sam" } });
+  });
+
+  it("replaces a name someone set before the inbox was proved", async () => {
+    verifyReply = { status: 200, body: session({ user_metadata: { role: "customer", full_name: "Squatter", signup_via: "quote_code" } }) };
+    await verify({ firstName: "Sam" });
+    const update = calls.find((c) => c.url.includes("/auth/v1/user") && c.body);
+    expect(update?.body).toMatchObject({ data: { full_name: "Sam" } });
+  });
+
+  it("metadata replayed onto an old account isn't counted again", async () => {
+    verifyReply = {
+      status: 200,
+      body: session({
+        created_at: "2026-10-01T00:00:00Z",
+        email_confirmed_at: "2026-10-01T00:05:00Z",
+        user_metadata: { role: "customer", full_name: "Sam", signup_via: "quote_code", signup_recorded: false },
+      }),
+    };
+    expect(await verify()).toMatchObject({ newAccount: false });
+    expect(consents).toHaveLength(0);
+    expect(steps).toHaveLength(0);
+  });
+
+  it("a vendor in public.users isn't counted as a customer, whatever its metadata says", async () => {
+    dbRole = "vendor";
+    expect(await verify()).toMatchObject({ signedIn: true, newAccount: false });
+    expect(consents).toHaveLength(0);
+    expect(steps).toHaveLength(0);
   });
 
   it("an existing account just signs in: no consents or sign-up steps", async () => {

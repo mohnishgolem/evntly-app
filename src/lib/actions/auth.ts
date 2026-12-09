@@ -14,6 +14,7 @@ import { claimConsent, claimEmail, claimFirstAutoSave } from "@/lib/vendor-journ
 import { createClient } from "@/lib/supabase/server";
 import { SITE_URL } from "@/lib/config";
 import { appOrigin } from "@/lib/app-origin";
+import { recordQuoteCodeAccount } from "@/lib/quote-code-account";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { parseConfirmLink } from "@/lib/auth-links";
 import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
@@ -461,6 +462,10 @@ export async function confirmEmailLinkDestination(formData: FormData): Promise<s
 
   const role = data.user.user_metadata?.role;
   const destination = afterConfirmPath(link.next ?? undefined, role);
+  // The guest quote code's email has this button too: a brand-new quote-code
+  // account gets the same bookkeeping as typing the code (no marketing
+  // choice is known here, so none is recorded; the helper checks the rest).
+  if (role !== "vendor") await recordQuoteCodeAccount(supabase, data.user, { next: link.next, marketing: false, detail: "link" });
   await recordAuthCompleted("link");
   if (role === "vendor") {
     await recordFunnelEvent("email_confirmed", { detail: "link" });

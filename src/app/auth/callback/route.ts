@@ -10,6 +10,7 @@ import { recordVendorRegistration } from "@/lib/meta-capi";
 import { linkCookieDraftToAccount } from "@/lib/vendor-journey/server";
 import type { AuthNoticeKey } from "@/lib/auth-notices";
 import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
+import { recordQuoteCodeAccount } from "@/lib/quote-code-account";
 
 // Supabase redirects here after a Google/Apple OAuth sign-in, or after a
 // password-recovery email link, with a one-time `code` to exchange for a
@@ -40,6 +41,16 @@ export async function GET(request: Request) {
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
         return NextResponse.redirect(`${origin}/login/mfa?next=${encodeURIComponent(safeNextPath(next))}`);
+      }
+      // A guest quote code's email link (older template links come here
+      // rather than /auth/confirm): a brand-new quote-code account gets the
+      // same bookkeeping as typing the code. The helper decides "new" from
+      // facts the person can't edit; no marketing choice is known here.
+      if (flow === "email") {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user && user.user_metadata?.role !== "vendor") await recordQuoteCodeAccount(supabase, user, { next, marketing: false, detail: "link" });
       }
       // A vendor confirming their email by link (the code path records its own).
       if (flow === "signup") {

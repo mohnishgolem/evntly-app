@@ -102,6 +102,7 @@ export function BookVendor({
   paymentsEnabled,
   hasTabBar,
   packages = [],
+  viewerEmailHash = null,
 }: {
   isAuthenticated: boolean;
   isOwnListing: boolean;
@@ -120,6 +121,8 @@ export function BookVendor({
   hasTabBar: boolean;
   /** Active packages with what's included, to compare in the form. */
   packages?: ComparePackage[];
+  /** emailHash of the signed-in viewer's address: a saved draft tied to another address isn't restored. */
+  viewerEmailHash?: string | null;
 }) {
   const state: BookState = isSample
     ? { kind: "sample" }
@@ -257,6 +260,7 @@ export function BookVendor({
               paymentsEnabled={paymentsEnabled}
               guestBookPath={state.kind === "guest" ? bookPath : undefined}
               packages={packages}
+              viewerEmailHash={viewerEmailHash}
               onClose={() => setOpen(false)}
             />
           </SheetContent>
@@ -344,6 +348,7 @@ function BookingFlow({
   paymentsEnabled,
   guestBookPath,
   packages,
+  viewerEmailHash,
   onClose,
 }: {
   vendorId: string;
@@ -354,6 +359,7 @@ function BookingFlow({
   /** Signed out: the review step asks for a name, email and code (guest-quote-send). */
   guestBookPath?: string;
   packages: ComparePackage[];
+  viewerEmailHash: string | null;
   onClose: () => void;
 }) {
   const [today] = useState(() => earliestEventDate());
@@ -368,8 +374,9 @@ function BookingFlow({
   const [guestMode, setGuestMode] = useState(!!guestBookPath);
   const [newAccount, setNewAccount] = useState(false);
   // Details a guest filled in before signing in come back with them, already
-  // on the review step, so sending is one tap (this browser only).
-  const [restored] = useState(() => (guestBookPath ? null : readQuoteDraft(vendorId)));
+  // on the review step, so sending is one tap (this browser, and only the
+  // account the draft was typed for).
+  const [restored] = useState(() => (guestBookPath ? null : readQuoteDraft(vendorId, viewerEmailHash)));
   const [step, setStep] = useState<0 | 1 | 2>(restored ? 1 : 0);
   const [draft, setDraft] = useState<QuoteRequestDraft>(
     () =>

@@ -23,6 +23,7 @@ import {
 import { CategoryArt } from "@/components/category-art";
 import { ContactVendor } from "@/components/contact-vendor";
 import { BookVendor, type OpenRequest } from "@/components/request-quote";
+import { emailHash } from "@/lib/quote-draft";
 import { getPaymentsStatus } from "@/lib/payments/server";
 import { hasPhoneTabBar } from "@/lib/nav";
 import { SaveVendorButton } from "@/components/save-vendor-button";
@@ -615,6 +616,7 @@ export default async function VendorDetailPage({
                   priceLabel={priceLabel}
                   paymentsEnabled={payments.enabled}
                   hasTabBar={hasPhoneTabBar(role)}
+                  viewerEmailHash={session?.user.email ? await emailHash(session.user.email) : null}
                   packages={packages.map((p) => ({
                     id: p.id,
                     name: p.name,

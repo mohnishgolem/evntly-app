@@ -29,7 +29,8 @@ describe("sendGuestCode", () => {
     });
     expect(await sendGuestCode(deps, VENDOR, draft, contact)).toEqual({ ok: true });
     expect(order).toEqual(["save", "start"]);
-    expect(deps.saveDraft).toHaveBeenCalledWith(VENDOR, draft);
+    // Tied to the address, so only that account gets it back.
+    expect(deps.saveDraft).toHaveBeenCalledWith(VENDOR, draft, "sam@example.com");
     expect(deps.startGuestQuote).toHaveBeenCalledWith(VENDOR, draft, contact);
   });
 

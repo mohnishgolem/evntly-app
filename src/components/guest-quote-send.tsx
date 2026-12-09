@@ -13,7 +13,7 @@ import { MARKETING_CONSENT_LABEL } from "@/lib/legal/versions";
 import { requestQuote, type QuoteRequestDraft } from "@/lib/actions/quotes";
 import { startGuestQuote, verifyGuestQuoteCode, type GuestContact } from "@/lib/actions/guest-quote";
 import { clearQuoteDraft, saveQuoteDraft } from "@/lib/quote-draft";
-import { confirmGuestCode, sendGuestCode, type GuestFieldErrors, type GuestQuoteDeps } from "@/lib/guest-quote-flow";
+import { confirmGuestCode, QUOTE_CODE_LENGTH, sendGuestCode, type GuestFieldErrors, type GuestQuoteDeps } from "@/lib/guest-quote-flow";
 
 // "Ask first, account after": a guest finishes the quote form here, in the
 // sheet, with a first name, email and a 6-digit code. No password and no
@@ -101,14 +101,20 @@ export function GuestQuoteSend({
     });
   }
 
-  async function resend() {
-    if (resending) return;
-    setResending(true);
-    setError(undefined);
-    const res = await sendGuestCode(deps, vendorId, draft, contact);
-    setResending(false);
-    if (res.ok) setResent(true);
-    else setError(res.error ?? res.fieldErrors?.email?.[0] ?? "We couldn't send a new code. Please try again.");
+  // Through the same guard as sending and checking, so a new code can't be
+  // asked for while one is being checked (or the other way round).
+  function resend() {
+    void run(async () => {
+      setResending(true);
+      setError(undefined);
+      try {
+        const res = await sendGuestCode(deps, vendorId, draft, contact);
+        if (res.ok) setResent(true);
+        else setError(res.error ?? res.fieldErrors?.email?.[0] ?? "We couldn't send a new code. Please try again.");
+      } finally {
+        setResending(false);
+      }
+    });
   }
 
   function verify() {
@@ -133,7 +139,7 @@ export function GuestQuoteSend({
           setError(undefined);
         }}
         onSubmit={verify}
-        onResend={() => void resend()}
+        onResend={resend}
         onChangeEmail={() => {
           setPhase("contact");
           setError(undefined);
@@ -286,9 +292,9 @@ export function GuestCodeForm({
   error?: string;
 }) {
   const digits = code.replace(/\D/g, "");
-  // Pasting or autofilling all six digits sends straight away.
+  // Pasting or autofilling the whole code sends straight away.
   useEffect(() => {
-    if (digits.length === 6 && !pending && !error) onSubmit();
+    if (digits.length === QUOTE_CODE_LENGTH && !pending && !error) onSubmit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [digits]);
 
@@ -301,20 +307,22 @@ export function GuestCodeForm({
       }}
     >
       <p className="text-sm">
-        We&apos;ve emailed a 6-digit code to <span className="font-medium break-all">{email}</span>. Enter it to send your request.
+        {`We've emailed a ${QUOTE_CODE_LENGTH}-digit code to `}
+        <span className="font-medium break-all">{email}</span>. Enter it to send your request.
       </p>
       <Label htmlFor="qr-code" className="sr-only">
-        6-digit code
+        {`${QUOTE_CODE_LENGTH}-digit code`}
       </Label>
       <Input
         id="qr-code"
         inputMode="numeric"
         autoComplete="one-time-code"
         pattern="[0-9 \-]*"
-        maxLength={12}
+        // Room for spaces or dashes pasted with the digits.
+        maxLength={QUOTE_CODE_LENGTH * 2}
         autoFocus
         required
-        placeholder="••••••"
+        placeholder={"•".repeat(QUOTE_CODE_LENGTH)}
         value={code}
         onChange={(e) => onCodeChange(e.target.value)}
         aria-invalid={!!error || undefined}
@@ -326,19 +334,20 @@ export function GuestCodeForm({
           {error}
         </p>
       )}
-      <Button type="submit" size="lg" className="w-full" disabled={pending || digits.length < 6}>
-        {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-        {pending ? "Sending…" : "Send request"}
+      <Button type="submit" size="lg" className="w-full" disabled={pending || digits.length < QUOTE_CODE_LENGTH}>
+        {pending && !resending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+        {pending && !resending ? "Sending…" : "Send request"}
       </Button>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         {resent ? (
           <span role="status">New code sent. Check your junk folder too.</span>
         ) : (
-          <button type="button" onClick={onResend} disabled={resending} className="font-medium text-foreground underline underline-offset-2">
+          // pending covers checking a code too: one request at a time.
+          <button type="button" onClick={onResend} disabled={pending} className="font-medium text-foreground underline underline-offset-2">
             {resending ? "Sending…" : "Send a new code"}
           </button>
         )}
-        <button type="button" onClick={onChangeEmail} className="font-medium text-foreground underline underline-offset-2">
+        <button type="button" onClick={onChangeEmail} disabled={pending} className="font-medium text-foreground underline underline-offset-2">
           Change email
         </button>
       </div>

@@ -11,10 +11,10 @@ import { SAMPLE_LISTING_CONTACT_ERROR } from "@/lib/sample-listings";
 import { isShareSource, SHARE_SOURCE_COOKIE } from "@/lib/share-profile";
 import { customerTagFromCookie, recordCustomerAccountStep } from "@/lib/customer-attribution";
 import { withCustomerTag } from "@/lib/customer-source";
-import { recordShareAccount } from "@/lib/share-funnel";
-import { recordSignupConsents } from "@/lib/actions/legal";
 import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
 import type { QuoteRequestDraft } from "@/lib/actions/quotes";
+import { QUOTE_CODE_LENGTH } from "@/lib/guest-quote-flow";
+import { accountRole, QUOTE_CODE_SIGNUP, recordQuoteCodeAccount } from "@/lib/quote-code-account";
 
 // ---------------------------------------------------------------------------
 // "Ask first, account after": a guest sends a quote request from a vendor
@@ -48,9 +48,6 @@ export type GuestContact = { firstName: string; email: string; agreedToTerms: bo
 const TERMS_ERROR = "Tick the box to agree to the Terms and continue";
 const VENDOR_GONE = "This vendor isn't taking requests right now.";
 const CODE_FAILED = "That code didn't work or has expired. Check the newest email from Evntly, or send a new code.";
-/** Marks accounts this flow made (user_metadata is only set when signInWithOtp creates the account). */
-const SIGNUP_VIA = "quote_code";
-
 const vendorIdSchema = z.uuid();
 const contactSchema = z.object({
   firstName: z.string().trim().min(1, "Enter your first name").max(CUSTOMER_FIRST_NAME_MAX, "Use a shorter name"),
@@ -60,11 +57,11 @@ const contactSchema = z.object({
 });
 const codeSchema = z.object({
   email: z.string().trim().pipe(z.email("Enter a valid email address").max(254)),
-  // Supabase sends 6 digits by default (configurable up to 10).
+  // Supabase Auth's "Email OTP length" (6); the form uses the same constant.
   code: z
     .string()
     .transform((v) => v.replace(/[\s-]/g, ""))
-    .refine((v) => /^\d{6,10}$/.test(v), "Enter the code from the email (numbers only)"),
+    .refine((v) => new RegExp(`^\\d{${QUOTE_CODE_LENGTH}}$`).test(v), `Enter the ${QUOTE_CODE_LENGTH}-digit code from the email`),
 });
 
 /**
@@ -93,7 +90,8 @@ export async function startGuestQuote(vendorId: string, draft: QuoteRequestDraft
   }
   const parsed = contactSchema.safeParse(contact ?? {});
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors as GuestQuoteState["fieldErrors"] };
-  const { firstName, email } = parsed.data;
+  // The first name is checked here but only saved after the code (verifyGuestQuoteCode).
+  const { email } = parsed.data;
 
   const [ipOk, emailOk] = await Promise.all([checkRateLimit("guestQuoteIp", await clientIp()), checkRateLimit("guestQuoteEmail", email)]);
   if (!ipOk || !emailOk) return { error: RATE_LIMIT_ERROR };
@@ -113,10 +111,12 @@ export async function startGuestQuote(vendorId: string, draft: QuoteRequestDraft
     options: {
       shouldCreateUser: true,
       emailRedirectTo: confirmUrl.toString(),
-      // Only used when this creates the account. Terms acceptance isn't sent
-      // here (the client controls auth metadata); it's recorded through the
-      // service role once the code is verified.
-      data: { role: "customer", full_name: firstName, signup_via: SIGNUP_VIA },
+      // Only used when this creates the account, which happens now, before
+      // the inbox is proved: so no name (it would reach vendors as the
+      // customer's name). The name typed here is set once the code is
+      // verified. Terms acceptance is recorded then too, through the service
+      // role (the client controls auth metadata).
+      data: { role: "customer", signup_via: QUOTE_CODE_SIGNUP },
     },
   });
   // An address the mail server won't take (a typo'd domain): say so, or they
@@ -155,28 +155,18 @@ export async function verifyGuestQuoteCode(
   if (error || !data.session || !data.user) return { fieldErrors: { code: [CODE_FAILED] } };
 
   const user = data.user;
-  const meta = user.user_metadata ?? {};
-  const isVendor = meta.role === "vendor";
-  // Made by this flow and not counted yet. An account made any other way
-  // (password sign-up, Google, the vendor code) recorded its own consents.
-  const isNew = !isVendor && meta.signup_via === SIGNUP_VIA && !meta.signup_recorded;
-  const confirmedNow = !!user.email_confirmed_at && Date.now() - new Date(user.email_confirmed_at).getTime() < 2 * 60 * 1000;
   const next = await bookPath(vendorId);
-
-  const update: Record<string, unknown> = {};
-  if (isNew) update.signup_recorded = true;
-  // The vendor sees the customer's name on the request.
-  if (!isVendor && !meta.full_name && firstName) update.full_name = firstName;
-  if (Object.keys(update).length) await supabase.auth.updateUser({ data: update });
-
-  if (isNew) {
-    await recordSignupConsents(user.id, "customer", marketing);
-    // The same steps the password sign-up records, with the post or shared
-    // profile that brought them.
-    await recordShareAccount(user.id, next, "email");
-    await recordCustomerAccountStep("customer_account_created", { userId: user.id, next, detail: "email_code" });
+  // A brand-new account made by this flow: consents, name, sign-up steps
+  // (decided from facts the person can't edit; see lib/quote-code-account).
+  const account = await recordQuoteCodeAccount(supabase, user, { next, marketing, firstName, detail: "email_code" });
+  const role = account.role ?? (await accountRole(supabase, user.id));
+  if (!account.isNew && role === "customer") {
+    // An existing account without a name gets the one typed (the vendor sees
+    // it on the request); a name it already has is kept.
+    if (!user.user_metadata?.full_name && firstName) await supabase.auth.updateUser({ data: { full_name: firstName } });
   }
-  if (!isVendor && confirmedNow) {
+  const confirmedNow = !!user.email_confirmed_at && Date.now() - new Date(user.email_confirmed_at).getTime() < 2 * 60 * 1000;
+  if (role === "customer" && confirmedNow) {
     await recordCustomerAccountStep("customer_email_confirmed", { userId: user.id, next, detail: "email_code" });
   }
   await recordAuthCompleted("email_code");
@@ -185,5 +175,5 @@ export async function verifyGuestQuoteCode(
   // form keeps the draft and /login/mfa brings them back to it.
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   const mfa = aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2";
-  return { signedIn: true, newAccount: isNew, ...(mfa ? { mfa: true } : {}) };
+  return { signedIn: true, newAccount: account.isNew, ...(mfa ? { mfa: true } : {}) };
 }

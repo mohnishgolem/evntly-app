@@ -9,7 +9,8 @@ export type GuestQuoteDeps = {
   startGuestQuote: (vendorId: string, draft: QuoteRequestDraft, contact: GuestContact) => Promise<GuestQuoteState>;
   verifyGuestQuoteCode: (vendorId: string, email: string, code: string, opts: { firstName?: string; marketingOptIn?: boolean }) => Promise<GuestQuoteState>;
   requestQuote: (vendorId: string, draft: QuoteRequestDraft, eventId?: string) => Promise<ActionState>;
-  saveDraft: (vendorId: string, draft: QuoteRequestDraft) => void;
+  /** Tied to the address, so on a shared device only that account gets it back. */
+  saveDraft: (vendorId: string, draft: QuoteRequestDraft, email: string) => void | Promise<void>;
   clearDraft: (vendorId: string) => void;
 };
 
@@ -23,14 +24,24 @@ export type ConfirmResult =
   /** Signed in, but the request itself didn't go: show it on the review step. */
   | { kind: "send-error"; error: string };
 
-const OFFLINE = "Something went wrong. Check your connection and try again.";
+/**
+ * Digits in the emailed code: Supabase Auth's "Email OTP length". The code
+ * input, its auto-send and the server's check all use this.
+ */
+export const QUOTE_CODE_LENGTH = 6;
+
+const OFFLINE ="Something went wrong. Check your connection and try again.";
 export const GUEST_TERMS_ERROR = "Tick the box to agree to the Terms and continue";
 
 /** Save the draft in this browser, then email a code. */
 export async function sendGuestCode(deps: GuestQuoteDeps, vendorId: string, draft: QuoteRequestDraft, contact: GuestContact): Promise<SendCodeResult> {
   if (!contact.agreedToTerms) return { ok: false, fieldErrors: { agreedToTerms: [GUEST_TERMS_ERROR] } };
   // Saved first, so nothing is lost if they leave to find the email.
-  deps.saveDraft(vendorId, draft);
+  try {
+    await deps.saveDraft(vendorId, draft, contact.email.trim());
+  } catch {
+    // Keeping a copy is a convenience; sending still works without it.
+  }
   try {
     const res = await deps.startGuestQuote(vendorId, draft, contact);
     if (res.codeSent) return { ok: true };
