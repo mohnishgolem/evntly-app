@@ -28,3 +28,7 @@
 # hash from a local test inbox (localhost link, long expired). The file has since
 # been removed from the tree.
 451ae926d8e0e4ab43102c3d57b9974334763364:real-postgres/results.json:generic-api-key:40
+# tests/unit/quote-code-link.test.ts: generic-api-key took the made-up
+# token_hash "pkce_abcdef123456" that the test posts to the confirm-link
+# action. It's a fixture, not a secret.
+75fef6c1d97b2a9d0eec2257547d456135783fba:tests/unit/quote-code-link.test.ts:generic-api-key:40
