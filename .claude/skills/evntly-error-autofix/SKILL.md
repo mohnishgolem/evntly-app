@@ -30,9 +30,14 @@ opens the PR and merges it once CI is green (see the `agents-never-push` memory)
 ## Run
 
 ### 0. Preflight
-`cd /Users/saigolem/evntly-app && .claude/bin/ro-sql preflight`. If it fails,
-write `READ-ONLY DATABASE CHECK FAILED: <message>` as the report's first line
-and stop. Don't fall back to any other credential. A failure that says
+`cd /Users/saigolem/evntly-app && .claude/bin/ro-sql preflight`.
+If it fails with "Docker (OrbStack) is not responding", "Docker (OrbStack) is
+not running" or "the query timed out", the Mac may have only just woken (this
+happened on 9 Dec). Wait 2 minutes, then retry the preflight once. Never
+restart OrbStack or Docker yourself.
+If it still fails, or fails for any other reason, write
+`READ-ONLY DATABASE CHECK FAILED: <message>` as the report's first line, say
+whether you retried, and stop. Don't fall back to any other credential. A failure that says
 "permission denied for table error_events" means migration
 `20261217090100_agent_readonly_error_grants` hasn't been applied yet. Say so.
 
