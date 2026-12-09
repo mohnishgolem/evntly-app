@@ -14,7 +14,7 @@ import { safeNextPath } from "@/lib/safe-redirect";
 export const CONFIRM_LINK_TYPES = ["signup", "email", "recovery"] as const;
 export type ConfirmLinkType = (typeof CONFIRM_LINK_TYPES)[number];
 
-export type ConfirmLink = { tokenHash: string; type: ConfirmLinkType; next: string | null };
+export type ConfirmLink = { tokenHash: string; type: ConfirmLinkType; next: string | null; flow?: string };
 
 /**
  * Reads the link's query string. The email template passes Supabase's
@@ -32,14 +32,18 @@ export function parseConfirmLink(params: Record<string, string | string[] | unde
   if (!type || !(CONFIRM_LINK_TYPES as readonly string[]).includes(type)) return null;
 
   let next = one("next") ?? null;
+  let flow = one("flow") ?? null;
   const redirectTo = one("redirect_to");
-  if (!next && redirectTo) {
+  if (redirectTo) {
     try {
-      next = new URL(redirectTo).searchParams.get("next");
+      const params = new URL(redirectTo).searchParams;
+      if (!next) next = params.get("next");
+      if (!flow) flow = params.get("flow");
     } catch {
-      next = null;
+      // Not a URL: no next or flow from it.
     }
   }
   const safe = next ? safeNextPath(next, "") : "";
-  return { tokenHash, type: type as ConfirmLinkType, next: safe || null };
+  // Only the flow names we use (it picks the bookkeeping, nothing else).
+  return { tokenHash, type: type as ConfirmLinkType, next: safe || null, ...(flow && /^[a-z]{1,20}$/.test(flow) ? { flow } : {}) };
 }

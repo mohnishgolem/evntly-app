@@ -83,7 +83,13 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (cookieJar[n] ? { value: cookieJar[n] } : undefined), set: vi.fn() }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => null }));
-vi.mock("@/lib/actions/legal", () => ({
+const secured: string[] = [];
+vi.mock("@/lib/quote-code-account", async (orig) => ({
+  ...(await orig<typeof import("@/lib/quote-code-account")>()),
+  secureQuoteCodeConfirmation: vi.fn(async (id: string) => (secured.push(id), true)),
+}));
+const limitOpts: { scope: string; failClosed?: boolean }[] = [];
+vi.mock("@/lib/signup-consents", () => ({
   recordSignupConsents: vi.fn(async (...a: unknown[]) => {
     consents.push(a);
     return true;
@@ -97,8 +103,9 @@ vi.mock("@/lib/customer-attribution", async (orig) => ({
 vi.mock("@/lib/share-funnel", () => ({ recordShareAccount: vi.fn(async (...a: unknown[]) => void shareAccounts.push(a)) }));
 vi.mock("@/lib/vendor-journey/claim-funnel", () => ({ recordAuthCompleted: vi.fn(async (m: string) => void authCompleted.push(m)) }));
 vi.mock("@/lib/rate-limit", () => ({
-  checkRateLimit: vi.fn(async (scope: string) => {
+  checkRateLimit: vi.fn(async (scope: string, _id: string, opts?: { failClosed?: boolean }) => {
     limited.push(scope);
+    limitOpts.push({ scope, failClosed: opts?.failClosed });
     return rateLimitOk;
   }),
   clientIp: vi.fn(async () => "1.2.3.4"),
@@ -127,6 +134,8 @@ const otpCall = () => calls.find((c) => c.url.includes("/auth/v1/otp"));
 
 beforeEach(() => {
   calls.length = 0;
+  secured.length = 0;
+  limitOpts.length = 0;
   consents.length = 0;
   steps.length = 0;
   shareAccounts.length = 0;
@@ -148,14 +157,16 @@ describe("startGuestQuote", () => {
     expect(otpCall()?.body).toMatchObject({
       email: "Sam@Example.com",
       create_user: true,
-      data: { role: "customer", signup_via: "quote_code" },
+      data: { signup_via: "quote_code" },
     });
-    // Anyone can start this for any address; a name set now would reach vendors.
+    // Anyone can start this for any address; a name set now would reach
+    // vendors, and a role could land on someone's unconfirmed vendor account.
     expect((otpCall()?.body?.data as Record<string, unknown>).full_name).toBeUndefined();
+    expect((otpCall()?.body?.data as Record<string, unknown>).role).toBeUndefined();
     // The email's link comes back to this vendor's form (?book=1); no name or email in it.
     const redirectTo = new URL(new URL(String(otpCall()?.url)).searchParams.get("redirect_to")!);
     expect(redirectTo.pathname).toBe("/auth/callback");
-    expect(redirectTo.searchParams.get("flow")).toBe("email");
+    expect(redirectTo.searchParams.get("flow")).toBe("quote");
     expect(redirectTo.searchParams.get("next")).toBe(`/vendor/${VENDOR}?book=1`);
     expect(redirectTo.toString()).not.toMatch(/sam/i);
   });
@@ -258,6 +269,25 @@ describe("verifyGuestQuoteCode", () => {
     // named with what they typed.
     const update = calls.find((c) => c.url.includes("/auth/v1/user") && c.body);
     expect(update?.body).toMatchObject({ data: { signup_recorded: true, full_name: "Sam" } });
+  });
+
+  it("replaces the password when the code confirms the address (someone may have set one without the inbox)", async () => {
+    await verify();
+    expect(secured).toEqual(["u1"]);
+  });
+
+  it("a returning account's password is left alone", async () => {
+    verifyReply = {
+      status: 200,
+      body: session({ created_at: "2026-10-01T00:00:00Z", email_confirmed_at: "2026-10-01T00:05:00Z", user_metadata: { role: "customer" } }),
+    };
+    await verify();
+    expect(secured).toEqual([]);
+  });
+
+  it("the per-address code limit refuses when the limiter fails", async () => {
+    await verify();
+    expect(limitOpts).toContainEqual({ scope: "emailCodeVerifyEmail", failClosed: true });
   });
 
   it("replaces a name someone set before the inbox was proved", async () => {

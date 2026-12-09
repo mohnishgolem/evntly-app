@@ -8,7 +8,7 @@ const consents: unknown[][] = [];
 const steps: { event: string; next: unknown; detail: string }[] = [];
 const shareAccounts: unknown[][] = [];
 let consentsOk = true;
-vi.mock("@/lib/actions/legal", () => ({
+vi.mock("@/lib/signup-consents", () => ({
   recordSignupConsents: vi.fn(async (...a: unknown[]) => {
     consents.push(a);
     return consentsOk;
@@ -18,8 +18,16 @@ vi.mock("@/lib/customer-attribution", () => ({
   recordCustomerAccountStep: vi.fn(async (event: string, o: { next: unknown; detail: string }) => void steps.push({ event, next: o.next, detail: o.detail })),
 }));
 vi.mock("@/lib/share-funnel", () => ({ recordShareAccount: vi.fn(async (...a: unknown[]) => void shareAccounts.push(a)) }));
+const passwordUpdates: { id: string; attrs: { password?: string } }[] = [];
+let adminAvailable = true;
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () =>
+    adminAvailable
+      ? { auth: { admin: { updateUserById: async (id: string, attrs: { password?: string }) => (passwordUpdates.push({ id, attrs }), { error: null }) } } }
+      : null,
+}));
 
-const { recordQuoteCodeAccount } = await import("@/lib/quote-code-account");
+const { recordQuoteCodeAccount, secureQuoteCodeConfirmation, confirmedJustNow } = await import("@/lib/quote-code-account");
 
 let dbRole: string | null = "customer";
 const updates: Record<string, unknown>[] = [];
@@ -81,14 +89,17 @@ describe("recordQuoteCodeAccount", () => {
     expect(updates).toHaveLength(0);
   });
 
-  it("ignores an old account that only just confirmed its email (e.g. a changed address)", async () => {
-    expect(await run({ ...fresh(), created_at: ago(30 * 24 * 60 * MIN) })).toMatchObject({ isNew: false });
-    expect(consents).toHaveLength(0);
+  it("counts an account that sat unconfirmed for a while (a guest back after their first code expired)", async () => {
+    expect(await run({ ...fresh(), created_at: ago(3 * 24 * 60 * MIN) }, { firstName: "Sam" })).toMatchObject({ isNew: true, recorded: true });
+    expect(consents).toHaveLength(1);
   });
 
-  it("doesn't count an account twice", async () => {
-    expect(await run(fresh({ signup_recorded: true }))).toMatchObject({ isNew: false });
+  it("doesn't count an account twice, but still uses the name typed now", async () => {
+    // signup_recorded is only a hint (someone could set it on an account
+    // they started for this address), so the name is replaced regardless.
+    expect(await run(fresh({ signup_recorded: true, full_name: "Squatter Name" }), { firstName: "Sam" })).toMatchObject({ isNew: false });
     expect(consents).toHaveLength(0);
+    expect(updates).toEqual([{ full_name: "Sam" }]);
   });
 
   it("takes the role from public.users, not user_metadata", async () => {
@@ -102,6 +113,7 @@ describe("recordQuoteCodeAccount", () => {
   it("leaves accounts made another way (password sign-up) to their own bookkeeping", async () => {
     expect(await run(fresh({ signup_via: undefined }))).toMatchObject({ isNew: false });
     expect(consents).toHaveLength(0);
+    expect(steps).toHaveLength(0);
   });
 
   it("if the consents don't save, the account isn't marked or counted, so the next sign-in tries again", async () => {
@@ -110,5 +122,36 @@ describe("recordQuoteCodeAccount", () => {
     expect(updates).toEqual([{ full_name: "Sam" }]);
     expect(steps).toHaveLength(0);
     expect(shareAccounts).toHaveLength(0);
+  });
+});
+
+describe("secureQuoteCodeConfirmation", () => {
+  beforeEach(() => {
+    passwordUpdates.length = 0;
+    adminAvailable = true;
+  });
+
+  it("replaces the password with a long random one, different each time", async () => {
+    expect(await secureQuoteCodeConfirmation("u1")).toBe(true);
+    expect(await secureQuoteCodeConfirmation("u1")).toBe(true);
+    expect(passwordUpdates.map((p) => p.id)).toEqual(["u1", "u1"]);
+    const [a, b] = passwordUpdates.map((p) => p.attrs.password ?? "");
+    expect(a.length).toBeGreaterThanOrEqual(40);
+    expect(a).not.toBe(b);
+  });
+
+  it("reports failure without throwing when the service role isn't set", async () => {
+    adminAvailable = false;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await secureQuoteCodeConfirmation("u1")).toBe(false);
+    err.mockRestore();
+  });
+});
+
+describe("confirmedJustNow", () => {
+  it("is true only for a confirmation in the last couple of minutes", () => {
+    expect(confirmedJustNow({ email_confirmed_at: ago(30 * 1000) })).toBe(true);
+    expect(confirmedJustNow({ email_confirmed_at: ago(5 * MIN) })).toBe(false);
+    expect(confirmedJustNow({ email_confirmed_at: null })).toBe(false);
   });
 });

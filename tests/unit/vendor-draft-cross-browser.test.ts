@@ -168,7 +168,7 @@ vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: async () => true, clientIp:
 vi.mock("@/lib/vendor-listing-create", () => ({ createVendorListing: (...a: [unknown, { id: string }]) => createVendorListing(...a) }));
 vi.mock("@/lib/vendor-journey/assist", () => ({ assistListing: vi.fn() }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn() }));
+vi.mock("@/lib/signup-consents", () => ({ recordSignupConsents: vi.fn() }));
 vi.mock("@/lib/meta-capi", () => ({ recordVendorRegistration: vi.fn() }));
 vi.mock("@/lib/share-funnel", () => ({ recordShareAccount: vi.fn() }));
 vi.mock("@/lib/data/user", () => ({

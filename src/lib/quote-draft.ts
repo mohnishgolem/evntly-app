@@ -8,7 +8,10 @@ import type { QuoteRequestDraft } from "@/lib/actions/quotes";
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 const draftKey = (vendorId: string) => `evntly_quote_draft:${vendorId}`;
 
-type Stored = { at: number; draft: QuoteRequestDraft; who?: string };
+/** What a guest typed besides the event: used if they sign in with the email's button instead of the code. */
+export type QuoteDraftContact = { firstName?: string; marketingOptIn?: boolean };
+
+type Stored = { at: number; draft: QuoteRequestDraft; who?: string; contact?: QuoteDraftContact };
 
 /** sha256 (hex) of the trimmed, lowercased address. Same result in the browser and on the server. */
 export async function emailHash(email: string): Promise<string> {
@@ -17,9 +20,14 @@ export async function emailHash(email: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function saveQuoteDraft(vendorId: string, draft: QuoteRequestDraft, email?: string) {
+export async function saveQuoteDraft(vendorId: string, draft: QuoteRequestDraft, email?: string, contact?: QuoteDraftContact) {
   try {
-    const stored: Stored = { at: Date.now(), draft, ...(email ? { who: await emailHash(email) } : {}) };
+    const stored: Stored = {
+      at: Date.now(),
+      draft,
+      ...(email ? { who: await emailHash(email) } : {}),
+      ...(email && contact ? { contact: { firstName: contact.firstName?.trim() || undefined, marketingOptIn: contact.marketingOptIn === true } } : {}),
+    };
     localStorage.setItem(draftKey(vendorId), JSON.stringify(stored));
   } catch {
     // Private mode: they'll fill the form in again after signing in.
@@ -32,6 +40,16 @@ export async function saveQuoteDraft(vendorId: string, draft: QuoteRequestDraft,
  * stale or unreadable ones are removed.
  */
 export function readQuoteDraft(vendorId: string, viewerHash: string | null | undefined): QuoteRequestDraft | null {
+  return readStoredDraft(vendorId, viewerHash)?.draft ?? null;
+}
+
+/** The name and marketing choice saved with this viewer's draft (only a draft tied to their address has them). */
+export function readQuoteDraftContact(vendorId: string, viewerHash: string | null | undefined): QuoteDraftContact | null {
+  const stored = readStoredDraft(vendorId, viewerHash);
+  return stored?.who && stored.contact ? stored.contact : null;
+}
+
+function readStoredDraft(vendorId: string, viewerHash: string | null | undefined): Stored | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(draftKey(vendorId));
@@ -47,7 +65,7 @@ export function readQuoteDraft(vendorId: string, viewerHash: string | null | und
       return null;
     }
     if (stored.who && stored.who !== viewerHash) return null;
-    return stored.draft;
+    return stored;
   } catch {
     return null;
   }

@@ -17,7 +17,8 @@ import { BOOK_INTENT_COOKIE, bookIntentPath } from "@/lib/booking-intent";
 import { EVENT_TYPES } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { ShareSource } from "@/lib/share-profile";
-import { clearQuoteDraft, readQuoteDraft } from "@/lib/quote-draft";
+import { clearQuoteDraft, readQuoteDraft, readQuoteDraftContact } from "@/lib/quote-draft";
+import { finishQuoteCodeDetails } from "@/lib/actions/guest-quote";
 import { GuestQuoteSend, QuoteSendActions, QuoteSentNote } from "@/components/guest-quote-send";
 
 // Mirrors the vendor's calendar settings so the form can warn before
@@ -377,6 +378,9 @@ function BookingFlow({
   // on the review step, so sending is one tap (this browser, and only the
   // account the draft was typed for).
   const [restored] = useState(() => (guestBookPath ? null : readQuoteDraft(vendorId, viewerEmailHash)));
+  // A guest who signed in with the email's button: the name and marketing
+  // choice they typed are applied to their account before the request goes.
+  const [restoredContact] = useState(() => (restored ? readQuoteDraftContact(vendorId, viewerEmailHash) : null));
   const [step, setStep] = useState<0 | 1 | 2>(restored ? 1 : 0);
   const [draft, setDraft] = useState<QuoteRequestDraft>(
     () =>
@@ -397,6 +401,13 @@ function BookingFlow({
     setError(null);
     startTransition(async () => {
       try {
+        if (restoredContact) {
+          try {
+            await finishQuoteCodeDetails(restoredContact);
+          } catch {
+            // The request still goes; the name can be added in settings.
+          }
+        }
         const res = await requestQuote(vendorId, draft, eventId);
         if (res?.error) setError(res.error);
         else {

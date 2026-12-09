@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearQuoteDraft, emailHash, readQuoteDraft, saveQuoteDraft } from "@/lib/quote-draft";
+import { clearQuoteDraft, emailHash, readQuoteDraft, readQuoteDraftContact, saveQuoteDraft } from "@/lib/quote-draft";
 
 // A guest's unsent quote details in this browser: gone once stale, and only
 // brought back for the account that typed them.
@@ -64,5 +64,13 @@ describe("quote drafts", () => {
     await saveQuoteDraft(VENDOR, draft);
     clearQuoteDraft(VENDOR);
     expect(store.has(KEY)).toBe(false);
+  });
+
+  it("keeps the typed name and marketing choice for that address only", async () => {
+    await saveQuoteDraft(VENDOR, draft, "sam@example.com", { firstName: " Sam ", marketingOptIn: true });
+    expect(readQuoteDraftContact(VENDOR, await emailHash("sam@example.com"))).toEqual({ firstName: "Sam", marketingOptIn: true });
+    expect(readQuoteDraftContact(VENDOR, await emailHash("jo@example.com"))).toBeNull();
+    await saveQuoteDraft(VENDOR, draft);
+    expect(readQuoteDraftContact(VENDOR, null)).toBeNull();
   });
 });

@@ -56,7 +56,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (n === "evntly_vdraft" && draftCookie ? { value: draftCookie } : undefined), set: vi.fn() }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => null }));
-vi.mock("@/lib/actions/legal", () => ({ recordSignupConsents: vi.fn(async (...a: unknown[]) => void consents.push(a)) }));
+vi.mock("@/lib/signup-consents", () => ({ recordSignupConsents: vi.fn(async (...a: unknown[]) => void consents.push(a)) }));
 vi.mock("@/lib/funnel-events", () => ({
   recordFunnelEvent: vi.fn(async (event: string, opts: { detail?: string | null } = {}) => void funnel.push({ event, detail: opts.detail })),
 }));

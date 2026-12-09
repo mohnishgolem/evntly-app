@@ -52,4 +52,17 @@ describe("rate limiting", () => {
     expect(await checkRateLimit("loginIp", "x")).toBe(true);
     warn.mockRestore();
   });
+
+  it("fails closed when asked to (limits that stop code guessing)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockResolvedValue({ data: null, error: { message: "timeout" } });
+    expect(await checkRateLimit("emailCodeVerifyEmail", "sam@example.com", { failClosed: true })).toBe(false);
+    rpc.mockRejectedValue(new Error("network"));
+    expect(await checkRateLimit("emailCodeVerifyEmail", "sam@example.com", { failClosed: true })).toBe(false);
+    rpc.mockResolvedValue({ data: true, error: null });
+    expect(await checkRateLimit("emailCodeVerifyEmail", "sam@example.com", { failClosed: true })).toBe(true);
+    warn.mockRestore();
+    error.mockRestore();
+  });
 });

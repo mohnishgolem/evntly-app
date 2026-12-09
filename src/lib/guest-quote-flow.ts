@@ -10,7 +10,7 @@ export type GuestQuoteDeps = {
   verifyGuestQuoteCode: (vendorId: string, email: string, code: string, opts: { firstName?: string; marketingOptIn?: boolean }) => Promise<GuestQuoteState>;
   requestQuote: (vendorId: string, draft: QuoteRequestDraft, eventId?: string) => Promise<ActionState>;
   /** Tied to the address, so on a shared device only that account gets it back. */
-  saveDraft: (vendorId: string, draft: QuoteRequestDraft, email: string) => void | Promise<void>;
+  saveDraft: (vendorId: string, draft: QuoteRequestDraft, email: string, contact: { firstName: string; marketingOptIn: boolean }) => void | Promise<void>;
   clearDraft: (vendorId: string) => void;
 };
 
@@ -38,7 +38,7 @@ export async function sendGuestCode(deps: GuestQuoteDeps, vendorId: string, draf
   if (!contact.agreedToTerms) return { ok: false, fieldErrors: { agreedToTerms: [GUEST_TERMS_ERROR] } };
   // Saved first, so nothing is lost if they leave to find the email.
   try {
-    await deps.saveDraft(vendorId, draft, contact.email.trim());
+    await deps.saveDraft(vendorId, draft, contact.email.trim(), { firstName: contact.firstName.trim(), marketingOptIn: contact.marketingOptIn === true });
   } catch {
     // Keeping a copy is a convenience; sending still works without it.
   }

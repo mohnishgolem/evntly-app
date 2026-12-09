@@ -108,9 +108,12 @@ export async function clientIp(): Promise<string> {
 /** Returns true when the action is allowed (and records the attempt). */
 export async function checkRateLimit(
   scope: keyof typeof RATE_LIMITS,
-  identifier: string
+  identifier: string,
+  /** Refuse (rather than allow) when the limiter itself fails: for limits that stop code guessing. */
+  opts: { failClosed?: boolean } = {}
 ): Promise<boolean> {
   const rule = RATE_LIMITS[scope];
+  const onFailure = !opts.failClosed;
   const admin = createAdminClient();
   if (!admin) return true;
 
@@ -132,12 +135,12 @@ export async function checkRateLimit(
       p_window_seconds: rule.windowSeconds,
     });
     if (error) {
-      console.warn(`rate limit check failed open (${scope}): ${error.message}`);
-      return true;
+      console.warn(`rate limit check failed ${onFailure ? "open" : "closed"} (${scope}): ${error.message}`);
+      return onFailure;
     }
     return data !== false;
   } catch (err) {
-    console.error(`rate limit check threw, failing open (${scope}):`, err);
-    return true;
+    console.error(`rate limit check threw, failing ${onFailure ? "open" : "closed"} (${scope}):`, err);
+    return onFailure;
   }
 }

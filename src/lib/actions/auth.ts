@@ -14,7 +14,7 @@ import { claimConsent, claimEmail, claimFirstAutoSave } from "@/lib/vendor-journ
 import { createClient } from "@/lib/supabase/server";
 import { SITE_URL } from "@/lib/config";
 import { appOrigin } from "@/lib/app-origin";
-import { recordQuoteCodeAccount } from "@/lib/quote-code-account";
+import { confirmedJustNow, QUOTE_CODE_FLOW, recordQuoteCodeAccount, secureQuoteCodeConfirmation } from "@/lib/quote-code-account";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { parseConfirmLink } from "@/lib/auth-links";
 import { checkRateLimit, clientIp, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
@@ -23,7 +23,7 @@ import { isVendorJourneyPath } from "@/lib/vendor-journey/paths";
 import { CONTINUE_PATH, continuePath, sealHandoff } from "@/lib/vendor-journey/handoff";
 import { DRAFT_COOKIE } from "@/lib/vendor-journey/server";
 import { adoptHandoff, AFTER_SIGN_IN_PATH, handoffFrom } from "@/lib/vendor-journey/continue";
-import { recordSignupConsents } from "@/lib/actions/legal";
+import { recordSignupConsents } from "@/lib/signup-consents";
 import { PLAN_CONTEXT_COOKIE } from "@/lib/planner/context";
 import { recordAuthCompleted } from "@/lib/vendor-journey/claim-funnel";
 import { linkCookieDraftToAccount } from "@/lib/vendor-journey/server";
@@ -447,6 +447,7 @@ export async function confirmEmailLinkDestination(formData: FormData): Promise<s
     token_hash: formData.get("token_hash")?.toString(),
     type: formData.get("type")?.toString(),
     next: formData.get("next")?.toString() || undefined,
+    flow: formData.get("flow")?.toString() || undefined,
   });
   if (!link) return "/login?notice=signin-failed";
 
@@ -462,10 +463,13 @@ export async function confirmEmailLinkDestination(formData: FormData): Promise<s
 
   const role = data.user.user_metadata?.role;
   const destination = afterConfirmPath(link.next ?? undefined, role);
-  // The guest quote code's email has this button too: a brand-new quote-code
-  // account gets the same bookkeeping as typing the code (no marketing
-  // choice is known here, so none is recorded; the helper checks the rest).
-  if (role !== "vendor") await recordQuoteCodeAccount(supabase, data.user, { next: link.next, marketing: false, detail: "link" });
+  // The guest quote code's email has this button too: the same as typing
+  // the code (password replaced, name and bookkeeping; the form sends the
+  // typed name and marketing choice from this browser's draft).
+  if (link.flow === QUOTE_CODE_FLOW && confirmedJustNow(data.user)) {
+    await secureQuoteCodeConfirmation(data.user.id);
+    await recordQuoteCodeAccount(supabase, data.user, { next: link.next, marketing: false, detail: "link" });
+  }
   await recordAuthCompleted("link");
   if (role === "vendor") {
     await recordFunnelEvent("email_confirmed", { detail: "link" });
