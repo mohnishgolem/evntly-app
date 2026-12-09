@@ -75,6 +75,11 @@ export const RATE_LIMITS = {
   emailCodeEmail: { max: 5, windowSeconds: 60 * 60 },
   emailCodeVerifyIp: { max: 30, windowSeconds: 15 * 60 },
   emailCodeVerifyEmail: { max: 8, windowSeconds: 15 * 60 },
+  // Guests sending a quote request from a vendor page get a sign-in code
+  // (resends included). Same limits as the vendor code above, kept separate
+  // so one form can't use up the other's.
+  guestQuoteIp: { max: 10, windowSeconds: 60 * 60 },
+  guestQuoteEmail: { max: 5, windowSeconds: 60 * 60 },
   // ABN Lookup from the finish page (per account).
   abnLookupUser: { max: 30, windowSeconds: 60 * 60 },
 } satisfies Record<string, RateLimitRule>;

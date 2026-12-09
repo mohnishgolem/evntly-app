@@ -17,6 +17,8 @@ import { BOOK_INTENT_COOKIE, bookIntentPath } from "@/lib/booking-intent";
 import { EVENT_TYPES } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { ShareSource } from "@/lib/share-profile";
+import { clearQuoteDraft, readQuoteDraft } from "@/lib/quote-draft";
+import { GuestQuoteSend, QuoteSendActions, QuoteSentNote } from "@/components/guest-quote-send";
 
 // Mirrors the vendor's calendar settings so the form can warn before
 // submitting; fill_quote_request_vendor enforces the same rules in the DB.
@@ -54,36 +56,10 @@ export function formatEventDate(date: string) {
   return `${weekday} ${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-// A guest's unsent quote details, kept in this browser while they sign up.
-// Only the event details the form asks for; dropped after a day or once sent.
-const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
-const draftKey = (vendorId: string) => `evntly_quote_draft:${vendorId}`;
-function saveQuoteDraft(vendorId: string, draft: QuoteRequestDraft) {
-  try {
-    localStorage.setItem(draftKey(vendorId), JSON.stringify({ at: Date.now(), draft }));
-  } catch {
-    // Private mode: they'll fill the form in again after signing up.
-  }
-}
-export function readQuoteDraft(vendorId: string): QuoteRequestDraft | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(draftKey(vendorId));
-    if (!raw) return null;
-    const { at, draft } = JSON.parse(raw) as { at: number; draft: QuoteRequestDraft };
-    if (Date.now() - at > DRAFT_TTL_MS || !draft?.eventDate) return null;
-    return draft;
-  } catch {
-    return null;
-  }
-}
-function clearQuoteDraft(vendorId: string) {
-  try {
-    localStorage.removeItem(draftKey(vendorId));
-  } catch {
-    // Nothing to clear.
-  }
-}
+// A guest's unsent details live in this browser (lib/quote-draft.ts) while
+// they confirm their email, so the ?book=1 return (email link, /login/mfa,
+// the old sign-up path) reopens the form on them.
+export { readQuoteDraft };
 
 // Booking on Evntly goes through a quote: the customer sends their event
 // details, the vendor replies with a price, and accepting that quote creates
@@ -105,9 +81,11 @@ type BookState =
 /**
  * The "Request a quote" call to action on a vendor profile: a button in the
  * sidebar card, plus a sticky bar on phones (where the card sits below the
- * whole profile). Guests see the profile and fill in the form first; only
- * sending needs an account, and sign-up brings them straight back with the
- * form open on their saved details (?book=1).
+ * whole profile). Guests fill in the whole form and send it from the sheet
+ * with a first name, email and an emailed 6-digit code, which makes (or signs
+ * in) their customer account ("ask first, account after"). Returns through
+ * ?book=1 (the email's link, /login/mfa, the older sign-up path) reopen the
+ * form on their saved details.
  */
 export function BookVendor({
   isAuthenticated,
@@ -178,10 +156,8 @@ export function BookVendor({
     if (open && autoOpen) document.cookie = `${BOOK_INTENT_COOKIE}=; Max-Age=0; Path=${bookIntentPath(vendorId)}`;
   }, [open, autoOpen, vendorId]);
 
-  // Keeps the Share profile tag through sign-up, so the request is credited
-  // even when sign-up ends in a different browser (e.g. the email's link).
+  // Keeps the Share profile tag through a second sign-in step (/login/mfa).
   const bookPath = `/vendor/${vendorId}?book=1${shareSource ? `&src=${shareSource}` : ""}`;
-  const signupHref = `/signup?next=${encodeURIComponent(bookPath)}`;
 
   function primary(className?: string) {
     switch (state.kind) {
@@ -279,7 +255,7 @@ export function BookVendor({
               eventId={eventId}
               availability={availability}
               paymentsEnabled={paymentsEnabled}
-              guestSignupHref={state.kind === "guest" ? signupHref : undefined}
+              guestBookPath={state.kind === "guest" ? bookPath : undefined}
               packages={packages}
               onClose={() => setOpen(false)}
             />
@@ -320,7 +296,7 @@ function StateNote({
     case "guest":
       return (
         <p className="text-center text-xs text-muted-foreground">
-          Free to request. Create an account or log in and you&apos;ll come straight back here.
+          Free to request. No password needed.
         </p>
       );
     case "open":
@@ -366,7 +342,7 @@ function BookingFlow({
   eventId,
   availability,
   paymentsEnabled,
-  guestSignupHref,
+  guestBookPath,
   packages,
   onClose,
 }: {
@@ -375,8 +351,8 @@ function BookingFlow({
   eventId?: string;
   availability?: VendorAvailability;
   paymentsEnabled: boolean;
-  /** Signed out: sending saves the draft and goes to sign-up, which returns here. */
-  guestSignupHref?: string;
+  /** Signed out: the review step asks for a name, email and code (guest-quote-send). */
+  guestBookPath?: string;
   packages: ComparePackage[];
   onClose: () => void;
 }) {
@@ -386,9 +362,14 @@ function BookingFlow({
   // can land before it. The ref blocks the second submit synchronously.
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  // Details a guest filled in before signing up come back with them, already
+  // Fixed when the sheet opens: verifying the code signs this browser in and
+  // re-renders the page as signed in (the action sets auth cookies) while the
+  // guest steps are still finishing, so they mustn't be swapped out mid-way.
+  const [guestMode, setGuestMode] = useState(!!guestBookPath);
+  const [newAccount, setNewAccount] = useState(false);
+  // Details a guest filled in before signing in come back with them, already
   // on the review step, so sending is one tap (this browser only).
-  const [restored] = useState(() => (guestSignupHref ? null : readQuoteDraft(vendorId)));
+  const [restored] = useState(() => (guestBookPath ? null : readQuoteDraft(vendorId)));
   const [step, setStep] = useState<0 | 1 | 2>(restored ? 1 : 0);
   const [draft, setDraft] = useState<QuoteRequestDraft>(
     () =>
@@ -402,12 +383,6 @@ function BookingFlow({
         details: "",
       }
   );
-
-  function continueAsGuest() {
-    if (!guestSignupHref) return;
-    saveQuoteDraft(vendorId, draft);
-    window.location.assign(guestSignupHref);
-  }
 
   function submit() {
     if (submitting.current) return;
@@ -450,6 +425,7 @@ function BookingFlow({
             We&apos;ve let them know. You&apos;ll get an email when they reply with a quote — then accept it to book.
             You haven&apos;t been charged anything.
           </p>
+          <QuoteSentNote newAccount={newAccount} />
           <div className="mt-3 grid w-full gap-2">
             <Button size="lg" nativeButton={false} render={<Link href="/dashboard/quotes">Track it in Bookings</Link>} />
             <Button size="lg" variant="raised" onClick={onClose}>
@@ -500,20 +476,27 @@ function BookingFlow({
           </p>
         )}
         <div className="grid gap-2">
-          {guestSignupHref ? (
-            <>
-              <Button size="lg" onClick={continueAsGuest}>
-                Create free account to send
-              </Button>
-              <p className="text-center text-xs text-muted-foreground">
-                We&apos;ll keep these details. After you verify your email you come straight back here to send them.
-              </p>
-            </>
-          ) : (
-            <Button size="lg" disabled={pending} onClick={submit}>
-              {pending ? "Sending…" : "Send quote request"}
-            </Button>
-          )}
+          <QuoteSendActions
+            guest={guestMode}
+            pending={pending}
+            onSend={submit}
+            guestSlot={
+              <GuestQuoteSend
+                vendorId={vendorId}
+                draft={draft}
+                eventId={eventId}
+                bookPath={guestBookPath ?? `/vendor/${vendorId}?book=1`}
+                onSent={(made) => {
+                  setNewAccount(made);
+                  setStep(2);
+                }}
+                onSignedInError={(message) => {
+                  setGuestMode(false);
+                  setError(message);
+                }}
+              />
+            }
+          />
           <Button variant="ghost" disabled={pending} onClick={() => setStep(0)}>
             <ChevronLeft /> Edit details
           </Button>
