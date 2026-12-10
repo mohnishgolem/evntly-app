@@ -2113,7 +2113,6 @@ export type Database = {
           submitted_at: string | null
           transfer_id: string | null
           updated_at: string
-          vendor_topup_note: string | null
           vendor_topup_paid_at: string | null
           vendor_topup_status: string | null
           vendor_note: string | null
@@ -2152,7 +2151,6 @@ export type Database = {
           submitted_at?: string | null
           transfer_id?: string | null
           updated_at?: string
-          vendor_topup_note?: string | null
           vendor_topup_paid_at?: string | null
           vendor_topup_status?: string | null
           vendor_note?: string | null
@@ -2191,7 +2189,6 @@ export type Database = {
           submitted_at?: string | null
           transfer_id?: string | null
           updated_at?: string
-          vendor_topup_note?: string | null
           vendor_topup_paid_at?: string | null
           vendor_topup_status?: string | null
           vendor_note?: string | null
@@ -3672,7 +3669,6 @@ export type Database = {
           submitted_at: string | null
           transfer_id: string | null
           updated_at: string
-          vendor_topup_note: string | null
           vendor_topup_paid_at: string | null
           vendor_topup_status: string | null
           vendor_note: string | null

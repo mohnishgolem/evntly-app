@@ -1395,6 +1395,43 @@ describe("launch offer ($50 off, Evntly tops up the vendor by bank)", () => {
     expect(mails.find((n) => n.subject.startsWith("Payment received"))!.lines.join(" ")).toMatch(/your price stays the same/);
   });
 
+  it("trusts the discount the session was opened with, even if the reservation changed since", async () => {
+    db({
+      payment_milestones: { data: { ...discounted, discount_cents: 0 } },
+      "payment_milestones:update": { data: { id: milestone.id } },
+      payment_plans: { data: plan },
+      "rpc:claim_milestone_payout": { data: [] },
+    });
+    paidIntent({ amount_received: 30000 });
+    const res = await confirmCheckoutSession(
+      session({ amount_total: 30000, metadata: { milestone_id: milestone.id, plan_id: "plan-1", launch_offer_cents: "5000" } }) as never,
+      { source: "webhook" }
+    );
+    expect(res).toMatchObject({ status: "funded", newly: true });
+    expect(current.writes).toContainEqual(
+      expect.objectContaining({ payload: expect.objectContaining({ funding_status: "funded", discount_cents: 5000, vendor_topup_status: "owed" }) })
+    );
+  });
+
+  it("rejects a session claiming a discount that isn't the offer", async () => {
+    db({ payment_milestones: { data: discounted }, payment_plans: { data: plan } });
+    const res = await confirmCheckoutSession(
+      session({ amount_total: 25000, metadata: { milestone_id: milestone.id, plan_id: "plan-1", launch_offer_cents: "10000" } }) as never,
+      { source: "webhook" }
+    );
+    expect(res).toMatchObject({ status: "rejected", reason: "amount_mismatch" });
+  });
+
+  it("records a session paid moment ago instead of opening a second payment", async () => {
+    db({ ...payable({ checkout_session_id: "cs_1", discount_cents: 5000 }), "payment_milestones:update": { data: null }, "rpc:claim_milestone_payout": { data: [] } });
+    stripeRoutes["GET /v1/checkout/sessions/cs_1"] = () => ({ json: session({ amount_total: 30000 }) });
+    paidIntent({ amount_received: 30000 });
+    const res = await createMilestoneCheckout(milestone.id, "cust-1");
+    expect(res.error).toMatch(/already been made/);
+    expect(stripeCalls.some((c) => c.method === "POST" && c.path === "/v1/checkout/sessions")).toBe(false);
+    expect(claimArgs()).toBeUndefined();
+  });
+
   it("rejects a full-price payment for a milestone reserved at $50 off", async () => {
     db({ payment_milestones: { data: discounted }, payment_plans: { data: plan } });
     const res = await confirmCheckoutSession(session({ amount_total: 35000 }) as never, { source: "webhook" });
@@ -1459,5 +1496,16 @@ describe("launch offer ($50 off, Evntly tops up the vendor by bank)", () => {
     });
     await handleChargeRefunded({ id: "ch_1", amount: 30000, amount_refunded: 30000 } as never);
     expect(current.writes).toContainEqual(expect.objectContaining({ payload: { vendor_topup_status: "recover" } }));
+  });
+
+  it("puts a launch-offer payment partly refunded in Stripe under needs attention", async () => {
+    db({
+      payment_milestones: { data: { id: milestone.id, plan_id: "plan-1", refunded_cents: 0, discount_cents: 5000, vendor_topup_status: "owed" } },
+      "payment_milestones:update": { data: { ...milestone, funding_status: "partially_refunded", refunded_cents: 10000 } },
+      payment_plans: { data: plan },
+    });
+    await handleChargeRefunded({ id: "ch_1", amount: 30000, amount_refunded: 10000 } as never);
+    expect(current.writes).toContainEqual(expect.objectContaining({ payload: { last_error: expect.stringMatching(/partly refunded in Stripe/) } }));
+    expect(recordError).toHaveBeenCalled();
   });
 });

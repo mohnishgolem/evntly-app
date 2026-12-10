@@ -54,6 +54,9 @@ export function autoReleaseDecision(m: AutoReleaseCandidate, now: Date): AutoRel
     return { action: "none", reason: "nothing paid to release" };
   }
   if (m.payout_status !== "not_started") return { action: "none", reason: "payout already started" };
+  if ((m.discount_cents ?? 0) > 0 && m.refunded_cents > 0) {
+    return { action: "none", reason: "launch-offer payment partly refunded: needs an admin" };
+  }
   if (m.openBookingDispute) return { action: "none", reason: "open dispute on the booking" };
   if (m.refund_requested_at) return { action: "none", reason: "customer asked for a refund" };
   if (m.payout_hold_reason) return { action: "none", reason: `admin hold: ${m.payout_hold_reason}` };

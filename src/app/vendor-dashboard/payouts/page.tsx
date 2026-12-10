@@ -36,7 +36,7 @@ export default async function VendorPayoutsPage({ searchParams }: { searchParams
   const ready = !!account?.transfers_active;
   const paidTotal = (milestones ?? []).reduce((sum, m) => sum + (m.payout_status === "paid" ? m.payout_cents ?? 0 : 0), 0);
   const heldTotal = (milestones ?? []).reduce(
-    (sum, m) => sum + ((m.funding_status === "funded" || m.funding_status === "partially_refunded") && m.payout_status !== "paid" ? m.amount_cents - m.discount_cents - (m.refunded_cents ?? 0) : 0),
+    (sum, m) => sum + ((m.funding_status === "funded" || m.funding_status === "partially_refunded") && m.payout_status !== "paid" ? m.amount_cents - (m.refunded_cents ?? 0) : 0),
     0
   );
 

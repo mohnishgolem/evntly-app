@@ -46,7 +46,7 @@ export default async function AdminPaymentsPage() {
     // Launch-offer payments and what Evntly owes each vendor for them.
     supabase
       .from("payment_milestones")
-      .select("id, plan_id, name, amount_cents, discount_cents, funding_status, vendor_topup_status, vendor_topup_paid_at, vendor_topup_note, funded_at")
+      .select("id, plan_id, name, amount_cents, discount_cents, funding_status, payout_status, vendor_topup_status, vendor_topup_paid_at, funded_at")
       .gt("discount_cents", 0)
       .not("vendor_topup_status", "is", null)
       .order("funded_at", { ascending: true }),
@@ -349,7 +349,8 @@ function LaunchOfferPanel({
     discount_cents: number;
     vendor_topup_status: string | null;
     vendor_topup_paid_at: string | null;
-    vendor_topup_note: string | null;
+    funding_status: string;
+    payout_status: string;
     vendor: string | null;
     bookingId: string | null;
   }[];
@@ -383,10 +384,12 @@ function LaunchOfferPanel({
                 </p>
                 <p className="text-muted-foreground">
                   {formatAud(r.discount_cents)} · {TOPUP_LABEL[r.vendor_topup_status ?? ""] ?? r.vendor_topup_status}
-                  {r.vendor_topup_note && <> · {r.vendor_topup_note}</>}
+                  {r.vendor_topup_status === "owed" && r.payout_status !== "paid" && " · send once the payout is released"}
+                  {r.vendor_topup_paid_at && <> · sent {new Date(r.vendor_topup_paid_at).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney" })}</>}
+                  {" · "}payment {r.funding_status.replace("_", " ")}, payout {r.payout_status.replace("_", " ")}
                 </p>
               </div>
-              {r.vendor_topup_status === "owed" && <VendorTopupAction milestoneId={r.id} mode="paid" />}
+              {r.vendor_topup_status === "owed" && r.payout_status === "paid" && <VendorTopupAction milestoneId={r.id} mode="paid" />}
               {r.vendor_topup_status === "recover" && <VendorTopupAction milestoneId={r.id} mode="recovered" />}
             </li>
           ))}

@@ -9,6 +9,8 @@
 --   paid      — Sai has sent it and marked it paid
 --   cancelled — the payment was refunded before the top-up was sent
 --   recover   — refunded after the top-up was sent: ask the vendor for it back
+-- Both parties can read these columns (the table's select grant), so the
+-- admin's note (e.g. a bank reference) goes only to admin_audit_log.
 --
 -- A discount is reserved on a milestone when its checkout opens (the
 -- checkout lasts 30 minutes) and counts towards the 10 from then on, so the
@@ -21,15 +23,13 @@ alter table public.payment_milestones
   add column if not exists discount_cents integer not null default 0,
   add column if not exists discount_reserved_until timestamptz,
   add column if not exists vendor_topup_status text,
-  add column if not exists vendor_topup_paid_at timestamptz,
-  add column if not exists vendor_topup_note text;
+  add column if not exists vendor_topup_paid_at timestamptz;
 
 alter table public.payment_milestones drop constraint if exists payment_milestones_discount_check;
 alter table public.payment_milestones add constraint payment_milestones_discount_check
   check (
     discount_cents >= 0 and discount_cents < amount_cents
     and (vendor_topup_status is null or vendor_topup_status in ('owed', 'paid', 'cancelled', 'recover'))
-    and (vendor_topup_note is null or length(vendor_topup_note) <= 500)
   );
 
 -- Refunds are of what the customer actually paid.
@@ -73,7 +73,7 @@ begin
   select count(*) into v_mine
     from public.payment_milestones pm join public.payment_plans pp on pp.id = pm.plan_id
     where pp.customer_user_id = v_customer and pm.id <> m.id and pm.discount_cents > 0
-      and (pm.funding_status in ('processing', 'funded', 'partially_refunded')
+      and (pm.funding_status in ('processing', 'funded', 'partially_refunded', 'refunded')
            or (pm.funding_status in ('unfunded', 'failed') and pm.discount_reserved_until > now()));
 
   select count(*) into v_taken
@@ -101,8 +101,8 @@ returns integer language sql stable security definer set search_path = '' as $$
     and (pm.funding_status in ('processing', 'funded', 'partially_refunded')
          or (pm.funding_status in ('unfunded', 'failed') and pm.discount_reserved_until > now()));
 $$;
-revoke all on function public.launch_offer_taken() from public, anon;
-grant execute on function public.launch_offer_taken() to authenticated, service_role;
+revoke all on function public.launch_offer_taken() from public, anon, authenticated;
+grant execute on function public.launch_offer_taken() to service_role;
 
 -- A discounted payment is released only while nothing of it has been
 -- refunded (its refunds are all-or-nothing), and "fully refunded" means all

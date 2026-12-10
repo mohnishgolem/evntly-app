@@ -543,16 +543,27 @@ export async function adminSetVendorTopup(milestoneId: string, next: "paid" | "r
     .from("payment_milestones")
     .update(
       next === "paid"
-        ? { vendor_topup_status: "paid", vendor_topup_paid_at: new Date().toISOString(), vendor_topup_note: cleanNote }
-        : { vendor_topup_status: "cancelled", vendor_topup_note: cleanNote }
+        ? { vendor_topup_status: "paid", vendor_topup_paid_at: new Date().toISOString() }
+        : { vendor_topup_status: "cancelled" }
     )
     .eq("id", milestoneId)
     .eq("vendor_topup_status", from)
+    // Send the vendor's $50 only once their Stripe payout has gone: a
+    // refund before then would leave Evntly chasing it.
+    .in("payout_status", next === "paid" ? ["paid"] : ["paid", "reversed", "not_started", "failed"])
     .select("plan_id")
     .maybeSingle();
-  if (!changed) return { error: "This top-up changed a moment ago. Reload the page." };
-  await logPaymentEvent(admin, changed.plan_id, milestoneId, "admin", next === "paid" ? "vendor_topup_paid" : "vendor_topup_recovered", { note: cleanNote }, session.user.id);
-  await auditMilestone(session.user.id, next === "paid" ? "vendor_topup_paid" : "vendor_topup_recovered", milestoneId, before);
+  if (!changed) {
+    return {
+      error:
+        next === "paid"
+          ? "Send the vendor's $50 only after their payout for this payment has been released. Reload the page to check."
+          : "This top-up changed a moment ago. Reload the page.",
+    };
+  }
+  // Both parties can read payment_events; the note (a bank reference) stays in the admin-only audit log.
+  await logPaymentEvent(admin, changed.plan_id, milestoneId, "admin", next === "paid" ? "vendor_topup_paid" : "vendor_topup_recovered", {}, session.user.id);
+  await auditMilestone(session.user.id, next === "paid" ? "vendor_topup_paid" : "vendor_topup_recovered", milestoneId, before, { note: cleanNote });
   revalidateAdminPayment(await bookingIdFor(milestoneId));
   return { success: true };
 }

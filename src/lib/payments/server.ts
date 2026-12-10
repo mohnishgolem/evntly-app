@@ -445,6 +445,12 @@ export async function createMilestoneCheckout(
   // so only the session recorded on the milestone can ever be paid.
   if (m.checkout_session_id) {
     const existing = await stripe.checkout.sessions.retrieve(m.checkout_session_id).catch(() => null);
+    // Paid a moment ago but not recorded yet (webhook delayed): record it
+    // rather than open a second payment.
+    if (existing?.status === "complete") {
+      await confirmCheckoutSession(existing, { source: "reconcile" });
+      return { error: "This payment has already been made and is being confirmed. Refresh the page in a minute." };
+    }
     if (existing?.status === "open") {
       if (existing.ui_mode === "elements" && existing.client_secret) {
         return { clientSecret: existing.client_secret, discountCents: m.amount_cents - (existing.amount_total ?? m.amount_cents) };
@@ -597,8 +603,16 @@ export async function confirmCheckoutSession(
   if (session.metadata?.plan_id && session.metadata.plan_id !== m.plan_id) {
     return rejectPayment(admin, opts.source, "plan_mismatch", session.id, m);
   }
-  // A launch-offer checkout charges the payment less the discount reserved on it.
-  const expectedCents = chargedCents(m);
+  // A launch-offer checkout charges the payment less the discount it was
+  // opened with. The session carries that discount, so a later checkout
+  // that changed the milestone's reservation can't make this payment
+  // look wrong; it may only be 0 or the offer amount.
+  const sessionDiscount = session.metadata?.launch_offer_cents != null ? Number(session.metadata.launch_offer_cents) : (m.discount_cents ?? 0);
+  if (sessionDiscount !== 0 && sessionDiscount !== LAUNCH_OFFER_CENTS) {
+    return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
+  }
+  const discountCents = sessionDiscount;
+  const expectedCents = m.amount_cents - discountCents;
   if (session.mode !== "payment" || session.currency !== CURRENCY || session.amount_total !== expectedCents) {
     return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
   }
@@ -647,7 +661,9 @@ export async function confirmCheckoutSession(
       confirmed_via: opts.source,
       webhook_confirmed_at: opts.source === "webhook" ? now : null,
       last_error: null,
-      ...(m.discount_cents > 0 ? { vendor_topup_status: "owed", discount_reserved_until: null } : {}),
+      discount_cents: discountCents,
+      discount_reserved_until: null,
+      ...(discountCents > 0 ? { vendor_topup_status: "owed" } : {}),
     })
     .eq("id", m.id)
     .eq("checkout_session_id", session.id)
@@ -666,7 +682,7 @@ export async function confirmCheckoutSession(
   await logPaymentEvent(admin, plan.id, m.id, "system", "payment_received", {
     amount_cents: expectedCents,
     source: opts.source,
-    ...(m.discount_cents > 0 ? { launch_offer_cents: m.discount_cents } : {}),
+    ...(discountCents > 0 ? { launch_offer_cents: discountCents } : {}),
   });
   if (opts.source !== "webhook") {
     console.info(JSON.stringify({ event: "payment_confirmed_without_webhook", source: opts.source, milestone_id: m.id }));
@@ -677,9 +693,9 @@ export async function confirmCheckoutSession(
     heading: "The customer has paid",
     lines: [
       `${formatAud(m.amount_cents)} for "${m.name}" is now held by Evntly.`,
-      ...(m.discount_cents > 0
+      ...(discountCents > 0
         ? [
-            `The customer paid ${formatAud(expectedCents)} with Evntly's ${formatAud(m.discount_cents)} launch offer. Evntly pays that ${formatAud(m.discount_cents)}, not you: your price stays the same.`,
+            `The customer paid ${formatAud(expectedCents)} with Evntly's ${formatAud(discountCents)} launch offer. Evntly pays that ${formatAud(discountCents)}, not you: your price stays the same.`,
           ]
         : []),
       m.kind === "deposit"
@@ -693,8 +709,8 @@ export async function confirmCheckoutSession(
     subject: `Payment confirmed: ${m.name}`,
     heading: "Thanks, your payment is confirmed",
     lines: [
-      m.discount_cents > 0
-        ? `We've received ${formatAud(expectedCents)} for "${m.name}": ${formatAud(m.amount_cents)} less Evntly's ${formatAud(m.discount_cents)} launch offer.`
+      discountCents > 0
+        ? `We've received ${formatAud(expectedCents)} for "${m.name}": ${formatAud(m.amount_cents)} less Evntly's ${formatAud(discountCents)} launch offer.`
         : `We've received ${formatAud(m.amount_cents)} for "${m.name}".`,
       m.kind === "deposit"
         ? "Evntly holds it until your vendor confirms the booking, then releases it to them."
@@ -754,6 +770,12 @@ export async function handleChargeRefunded(charge: Stripe.Charge) {
       .eq("vendor_topup_status", m.vendor_topup_status);
   }
   if (m.discount_cents > 0 && !full && charge.amount_refunded > (m.refunded_cents ?? 0)) {
+    // Launch-offer payments are released only unrefunded, so this one is
+    // stuck until an admin refunds the rest or pays the vendor by hand.
+    await admin
+      .from("payment_milestones")
+      .update({ last_error: "Launch-offer payment partly refunded in Stripe: refund the rest or settle the vendor by hand." })
+      .eq("id", m.id);
     await recordError({
       source: "server",
       message: `Launch-offer milestone ${m.id} was partly refunded outside Evntly; its payout and vendor top-up need checking by hand`,
