@@ -29,6 +29,8 @@ export type AutoReleaseCandidate = {
   payout_status: string;
   amount_cents: number;
   refunded_cents: number;
+  /** Launch-offer discount: the customer paid amount_cents less this. */
+  discount_cents?: number;
   submitted_at: string | null;
   /** Proposed column: set when the customer asks for a refund. */
   refund_requested_at?: string | null;
@@ -48,10 +50,13 @@ export type AutoReleaseDecision =
 export function autoReleaseDecision(m: AutoReleaseCandidate, now: Date): AutoReleaseDecision {
   if (m.kind === "deposit") return { action: "none", reason: "deposits release when the vendor confirms the booking" };
   if (m.work_status !== "submitted" || !m.submitted_at) return { action: "none", reason: "work isn't awaiting review" };
-  if (!["funded", "partially_refunded"].includes(m.funding_status) || m.refunded_cents >= m.amount_cents) {
+  if (!["funded", "partially_refunded"].includes(m.funding_status) || m.refunded_cents >= m.amount_cents - (m.discount_cents ?? 0)) {
     return { action: "none", reason: "nothing paid to release" };
   }
   if (m.payout_status !== "not_started") return { action: "none", reason: "payout already started" };
+  if ((m.discount_cents ?? 0) > 0 && m.refunded_cents > 0) {
+    return { action: "none", reason: "launch-offer payment partly refunded: needs an admin" };
+  }
   if (m.openBookingDispute) return { action: "none", reason: "open dispute on the booking" };
   if (m.refund_requested_at) return { action: "none", reason: "customer asked for a refund" };
   if (m.payout_hold_reason) return { action: "none", reason: `admin hold: ${m.payout_hold_reason}` };

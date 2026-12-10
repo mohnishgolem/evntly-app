@@ -279,6 +279,8 @@ export type BoardMilestone = {
   plan_id: string;
   kind: string;
   amount_cents: number;
+  /** Launch offer: the customer paid amount_cents less this. */
+  discount_cents?: number;
   funding_status: string;
   payout_status: string;
   work_status: string;
@@ -314,7 +316,7 @@ export function paymentSummary(plan: BoardPlan | undefined, milestones: BoardMil
   const live = milestones.filter((m) => m.plan_id === plan.id && m.work_status !== "cancelled");
   const paidCents = live
     .filter((m) => m.funding_status === "funded" || m.payout_status === "paid")
-    .reduce((s, m) => s + m.amount_cents, 0);
+    .reduce((s, m) => s + m.amount_cents - (m.discount_cents ?? 0), 0);
   const releasedCents = live.filter((m) => m.payout_status === "paid").reduce((s, m) => s + m.amount_cents, 0);
   const totalCents = live.reduce((s, m) => s + m.amount_cents, 0) || plan.total_cents;
   const sums = { paidCents, releasedCents, totalCents };

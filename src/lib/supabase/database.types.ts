@@ -2091,6 +2091,8 @@ export type Database = {
           customer_note: string | null
           deliverables: string | null
           description: string | null
+          discount_cents: number
+          discount_reserved_until: string | null
           due_date: string | null
           evidence_paths: string[]
           funded_at: string | null
@@ -2111,6 +2113,8 @@ export type Database = {
           submitted_at: string | null
           transfer_id: string | null
           updated_at: string
+          vendor_topup_paid_at: string | null
+          vendor_topup_status: string | null
           vendor_note: string | null
           webhook_confirmed_at: string | null
           work_status: string
@@ -2125,6 +2129,8 @@ export type Database = {
           customer_note?: string | null
           deliverables?: string | null
           description?: string | null
+          discount_cents?: number
+          discount_reserved_until?: string | null
           due_date?: string | null
           evidence_paths?: string[]
           funded_at?: string | null
@@ -2145,6 +2151,8 @@ export type Database = {
           submitted_at?: string | null
           transfer_id?: string | null
           updated_at?: string
+          vendor_topup_paid_at?: string | null
+          vendor_topup_status?: string | null
           vendor_note?: string | null
           webhook_confirmed_at?: string | null
           work_status?: string
@@ -2159,6 +2167,8 @@ export type Database = {
           customer_note?: string | null
           deliverables?: string | null
           description?: string | null
+          discount_cents?: number
+          discount_reserved_until?: string | null
           due_date?: string | null
           evidence_paths?: string[]
           funded_at?: string | null
@@ -2179,6 +2189,8 @@ export type Database = {
           submitted_at?: string | null
           transfer_id?: string | null
           updated_at?: string
+          vendor_topup_paid_at?: string | null
+          vendor_topup_status?: string | null
           vendor_note?: string | null
           webhook_confirmed_at?: string | null
           work_status?: string
@@ -3298,6 +3310,7 @@ export type Database = {
         Returns: undefined
       }
       my_referral_code: { Args: never; Returns: string }
+      launch_offer_taken: { Args: never; Returns: number }
       my_referral_stats: {
         Args: never
         Returns: { approved: number; joined: number; referral_code: string | null; submitted: number }[]
@@ -3614,6 +3627,15 @@ export type Database = {
         Args: { p_daily_cap?: number; p_fingerprint: string }
         Returns: boolean
       }
+      claim_launch_offer: {
+        Args: {
+          p_amount_cents: number
+          p_cap: number
+          p_milestone_id: string
+          p_until: string
+        }
+        Returns: number
+      }
       claim_milestone_payout: {
         Args: { p_milestone_id: string }
         Returns: {
@@ -3625,6 +3647,8 @@ export type Database = {
           customer_note: string | null
           deliverables: string | null
           description: string | null
+          discount_cents: number
+          discount_reserved_until: string | null
           due_date: string | null
           evidence_paths: string[]
           funded_at: string | null
@@ -3645,6 +3669,8 @@ export type Database = {
           submitted_at: string | null
           transfer_id: string | null
           updated_at: string
+          vendor_topup_paid_at: string | null
+          vendor_topup_status: string | null
           vendor_note: string | null
           work_status: string
         }[]

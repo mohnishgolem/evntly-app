@@ -26,7 +26,7 @@ export default async function VendorPayoutsPage({ searchParams }: { searchParams
   const { data: milestones } = plans?.length
     ? await supabase
         .from("payment_milestones")
-        .select("id, plan_id, kind, name, amount_cents, refunded_cents, payout_cents, work_status, funding_status, payout_status, paid_out_at")
+        .select("id, plan_id, kind, name, amount_cents, discount_cents, vendor_topup_status, refunded_cents, payout_cents, work_status, funding_status, payout_status, paid_out_at")
         .in("plan_id", plans.map((p) => p.id))
         .order("updated_at", { ascending: false })
         .limit(50)
@@ -120,7 +120,12 @@ export default async function VendorPayoutsPage({ searchParams }: { searchParams
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{m.name}</span>
-                    <span className="block text-xs text-muted-foreground">{stage.label}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {stage.label}
+                      {m.discount_cents > 0 &&
+                        (m.vendor_topup_status === "owed" || m.vendor_topup_status === "paid") &&
+                        ` · plus ${formatAud(m.discount_cents)} launch offer from Evntly by bank transfer${m.vendor_topup_status === "paid" ? " (sent)" : ""}`}
+                    </span>
                   </span>
                   <span className="shrink-0 tabular-nums">
                     {formatAud(m.payout_status === "paid" ? m.payout_cents ?? m.amount_cents : m.amount_cents)}

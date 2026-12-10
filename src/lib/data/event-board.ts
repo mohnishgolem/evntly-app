@@ -170,7 +170,7 @@ export async function loadEventBoard(
     if (plans.length) {
       const { data: ms } = await supabase
         .from("payment_milestones")
-        .select("plan_id, kind, amount_cents, funding_status, payout_status, work_status")
+        .select("plan_id, kind, amount_cents, discount_cents, funding_status, payout_status, work_status")
         .in(
           "plan_id",
           plans.map((p) => p.id)

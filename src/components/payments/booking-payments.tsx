@@ -38,6 +38,8 @@ export type PaymentMilestone = {
   paid_out_at?: string | null;
   /** Refunded to the customer so far. */
   refunded_cents?: number;
+  /** Evntly's launch offer taken off what the customer pays (Evntly pays it to the vendor). */
+  discount_cents?: number;
   /** A Checkout session exists that may have been paid but isn't recorded yet. */
   payment_in_flight?: boolean;
   vendor_note: string | null;
@@ -354,6 +356,13 @@ function MilestoneCard({
           <p className="font-semibold">{m.name}</p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             <span className="font-medium text-foreground tabular-nums">{formatAud(m.amount_cents)}</span>
+            {(m.discount_cents ?? 0) > 0 && !unpaid && (
+              <span>
+                {role === "vendor"
+                  ? `Customer paid ${formatAud(m.amount_cents - m.discount_cents!)}; Evntly pays you the ${formatAud(m.discount_cents!)} launch offer separately`
+                  : `You paid ${formatAud(m.amount_cents - m.discount_cents!)} with Evntly's ${formatAud(m.discount_cents!)} launch offer`}
+              </span>
+            )}
             {m.due_date && (
               <span className="inline-flex items-center gap-1">
                 <CalendarDays className="size-3.5" aria-hidden /> Due {m.due_date}
@@ -505,7 +514,7 @@ function MilestoneCard({
             disputed={m.work_status === "disputed"}
             payoutFailed={m.payout_status === "failed"}
             refundable={adminCanRefund(m)}
-            refundableCents={m.amount_cents - (m.refunded_cents ?? 0)}
+            refundableCents={m.amount_cents - (m.discount_cents ?? 0) - (m.refunded_cents ?? 0)}
           />
         </div>
       )}
