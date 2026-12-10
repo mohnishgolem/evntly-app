@@ -56,17 +56,22 @@ export function PaySheet({
 }) {
   const router = useRouter();
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [discountCents, setDiscountCents] = useState(0);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const amount = formatAud(amountCents);
+  // The launch offer is reserved when the form opens, so the price to pay
+  // is known only from then on.
+  const amount = formatAud(amountCents - discountCents);
 
   function open() {
     setError(null);
     startTransition(async () => {
       const res = await payMilestone(milestoneId);
-      if (res?.clientSecret) setClientSecret(res.clientSecret);
-      else setError(res?.error ?? "We couldn't open the payment form. Please try again.");
+      if (res?.clientSecret) {
+        setDiscountCents(res.discountCents ?? 0);
+        setClientSecret(res.clientSecret);
+      } else setError(res?.error ?? "We couldn't open the payment form. Please try again.");
     });
   }
 
@@ -89,7 +94,7 @@ export function PaySheet({
     <>
       <Button size="sm" disabled={pending} onClick={open}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Lock aria-hidden />}
-        Pay {amount}
+        Pay {formatAud(amountCents)}
       </Button>
       {error && (
         <p role="alert" className="w-full text-sm text-destructive-text">
@@ -106,7 +111,7 @@ export function PaySheet({
                 <DialogTitle className="text-lg">{kind === "deposit" ? "Pay your deposit" : `Pay for ${name}`}</DialogTitle>
                 <DialogDescription>Evntly holds your payment until it&apos;s released to the vendor.</DialogDescription>
               </DialogHeader>
-              <BookingSummary summary={summary} name={name} amount={amount} />
+              <BookingSummary summary={summary} name={name} amount={amount} priceCents={amountCents} discountCents={discountCents} />
               {clientSecret && (
                 <CheckoutElementsProvider
                   stripe={getStripe()}
@@ -129,12 +134,30 @@ export function PaySheet({
   );
 }
 
-function BookingSummary({ summary, name, amount }: { summary: PaySummary; name: string; amount: string }) {
+function BookingSummary({
+  summary,
+  name,
+  amount,
+  priceCents,
+  discountCents,
+}: {
+  summary: PaySummary;
+  name: string;
+  amount: string;
+  priceCents: number;
+  discountCents: number;
+}) {
   const rows: [string, string][] = [
     ["Vendor", summary.vendorName],
     ["Service", summary.service],
     ["Event date", summary.eventDate],
     ["Payment", name],
+    ...(discountCents > 0
+      ? ([
+          ["Vendor's price", formatAud(priceCents)],
+          ["Evntly launch offer", `\u2212${formatAud(discountCents)}`],
+        ] as [string, string][])
+      : []),
     ["Booking fees", "None"],
   ];
   return (

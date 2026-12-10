@@ -3,8 +3,9 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
-import { MilestoneAdminActions, PaymentsSwitch, ReconcilePanel } from "@/components/payments/admin-payment-actions";
-import { getPaymentsStatus, getWebhookHealth, type WebhookHealth } from "@/lib/payments/server";
+import { LaunchOfferSwitch, MilestoneAdminActions, PaymentsSwitch, ReconcilePanel, VendorTopupAction } from "@/components/payments/admin-payment-actions";
+import { getLaunchOfferStatus, getPaymentsStatus, getWebhookHealth, type WebhookHealth } from "@/lib/payments/server";
+import { LAUNCH_OFFER_ENDS_AT } from "@/lib/payments/launch-offer";
 import { commissionCents, formatAud } from "@/lib/payments/money";
 import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
 
@@ -19,13 +20,14 @@ export default async function AdminPaymentsPage() {
 
   // Admin reads go through RLS (is_admin() with aal2), not the service role.
   const supabase = await createClient();
-  const [status, health, { data: plans }, { data: milestones }, { data: problemEvents }, { data: audit }] = await Promise.all([
+  const [status, offer, health, { data: plans }, { data: milestones }, { data: problemEvents }, { data: audit }, { data: offerRows }] = await Promise.all([
     getPaymentsStatus(),
+    getLaunchOfferStatus(),
     getWebhookHealth().catch(() => null),
     supabase.from("payment_plans").select("id, booking_id, status, commission_bps"),
     supabase
       .from("payment_milestones")
-      .select("id, plan_id, kind, name, amount_cents, refunded_cents, work_status, funding_status, payout_status, last_error, updated_at")
+      .select("id, plan_id, kind, name, amount_cents, discount_cents, refunded_cents, work_status, funding_status, payout_status, last_error, updated_at")
       .order("updated_at", { ascending: false })
       .limit(200),
     // Refund attempts that failed, and whether a refund landed afterwards.
@@ -41,7 +43,19 @@ export default async function AdminPaymentsPage() {
       .like("action", "payments.%")
       .order("created_at", { ascending: false })
       .limit(30),
+    // Launch-offer payments and what Evntly owes each vendor for them.
+    supabase
+      .from("payment_milestones")
+      .select("id, plan_id, name, amount_cents, discount_cents, funding_status, vendor_topup_status, vendor_topup_paid_at, vendor_topup_note, funded_at")
+      .gt("discount_cents", 0)
+      .not("vendor_topup_status", "is", null)
+      .order("funded_at", { ascending: true }),
   ]);
+  const offerBookingIds = [...new Set((offerRows ?? []).map((m) => planById0(plans, m.plan_id)).filter((id): id is string => !!id))];
+  const { data: offerBookings } = offerBookingIds.length
+    ? await supabase.from("bookings").select("id, provider_name").in("id", offerBookingIds)
+    : { data: [] as { id: string; provider_name: string | null }[] };
+  const vendorOf = new Map((offerBookings ?? []).map((b) => [b.id, b.provider_name]));
   const actorIds = [...new Set((audit ?? []).map((a) => a.actor_user_id).filter((id): id is string => !!id))];
   const { data: actors } = actorIds.length ? await supabase.from("users").select("id, email").in("id", actorIds) : { data: [] };
   const actorEmail = new Map((actors ?? []).map((u) => [u.id, u.email]));
@@ -64,7 +78,7 @@ export default async function AdminPaymentsPage() {
   ];
   const attention = [...new Map(groups.flatMap((g) => g.items).map((m) => [m.id, m])).values()];
   const held = all.filter((m) => (m.funding_status === "funded" || m.funding_status === "partially_refunded") && m.payout_status !== "paid");
-  const heldCents = held.reduce((s, m) => s + m.amount_cents - (m.refunded_cents ?? 0), 0);
+  const heldCents = held.reduce((s, m) => s + m.amount_cents - m.discount_cents - (m.refunded_cents ?? 0), 0);
   const commission = all
     .filter((m) => m.payout_status === "paid")
     // Commission on what was kept: refunds give back Evntly's share of the refunded part.
@@ -88,6 +102,11 @@ export default async function AdminPaymentsPage() {
           reason={status.reason}
         />
       </section>
+
+      <LaunchOfferPanel
+        offer={offer}
+        rows={(offerRows ?? []).map((m) => ({ ...m, vendor: vendorOf.get(planById0(plans, m.plan_id) ?? "") ?? null, bookingId: planById0(plans, m.plan_id) }))}
+      />
 
       {health && <WebhookHealthPanel health={health} />}
 
@@ -145,7 +164,7 @@ export default async function AdminPaymentsPage() {
                           disputed={m.work_status === "disputed"}
                           payoutFailed={m.payout_status === "failed"}
                           refundable={adminCanRefund(m)}
-                          refundableCents={m.amount_cents - m.refunded_cents}
+                          refundableCents={m.amount_cents - m.discount_cents - m.refunded_cents}
                         />
                       </li>
                     ))}
@@ -201,7 +220,7 @@ export default async function AdminPaymentsPage() {
                           disputed={false}
                           payoutFailed={false}
                           refundable
-                          refundableCents={m.amount_cents - m.refunded_cents}
+                          refundableCents={m.amount_cents - m.discount_cents - m.refunded_cents}
                         />
                       )}
                     </td>
@@ -303,6 +322,76 @@ function WebhookHealthPanel({ health }: { health: WebhookHealth }) {
           <dd className="tabular-nums">{health.checkoutsStarted7d}</dd>
         </div>
       </dl>
+    </section>
+  );
+}
+
+function planById0(plans: { id: string; booking_id: string }[] | null, planId: string) {
+  return (plans ?? []).find((p) => p.id === planId)?.booking_id ?? null;
+}
+
+const TOPUP_LABEL: Record<string, string> = {
+  owed: "Owed to vendor",
+  paid: "Sent",
+  cancelled: "Not owed (refunded)",
+  recover: "Refunded after sending: get it back",
+};
+
+function LaunchOfferPanel({
+  offer,
+  rows,
+}: {
+  offer: Awaited<ReturnType<typeof getLaunchOfferStatus>>;
+  rows: {
+    id: string;
+    name: string;
+    amount_cents: number;
+    discount_cents: number;
+    vendor_topup_status: string | null;
+    vendor_topup_paid_at: string | null;
+    vendor_topup_note: string | null;
+    vendor: string | null;
+    bookingId: string | null;
+  }[];
+}) {
+  const owedCents = rows.filter((r) => r.vendor_topup_status === "owed").reduce((s, r) => s + r.discount_cents, 0);
+  const ends = LAUNCH_OFFER_ENDS_AT.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Sydney" });
+  return (
+    <section className="mb-6 rounded-2xl border border-border p-5" aria-labelledby="launch-offer-heading">
+      <p id="launch-offer-heading" className="mb-1 font-semibold">
+        Launch offer: {formatAud(offer.cents)} off is {offer.enabled ? "on" : "off"}
+      </p>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {offer.taken} of {offer.cap} places taken (paid, or in an open checkout) · bookings paid before {ends} · Evntly
+        sends each vendor the {formatAud(offer.cents)} by bank transfer
+        {owedCents > 0 && <> · <b className="text-foreground">{formatAud(owedCents)} owed now</b></>}
+      </p>
+      <LaunchOfferSwitch enabled={offer.enabled} />
+      {rows.length > 0 && (
+        <ul className="mt-4 divide-y divide-border text-sm">
+          {rows.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0">
+                <p className="font-medium">
+                  {r.bookingId ? (
+                    <Link href={`/bookings/${r.bookingId}`} className="hover:underline">
+                      {r.vendor ?? "Vendor"} · {r.name}
+                    </Link>
+                  ) : (
+                    r.name
+                  )}
+                </p>
+                <p className="text-muted-foreground">
+                  {formatAud(r.discount_cents)} · {TOPUP_LABEL[r.vendor_topup_status ?? ""] ?? r.vendor_topup_status}
+                  {r.vendor_topup_note && <> · {r.vendor_topup_note}</>}
+                </p>
+              </div>
+              {r.vendor_topup_status === "owed" && <VendorTopupAction milestoneId={r.id} mode="paid" />}
+              {r.vendor_topup_status === "recover" && <VendorTopupAction milestoneId={r.id} mode="recovered" />}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

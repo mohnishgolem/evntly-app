@@ -26,7 +26,7 @@ import {
 } from "@/lib/payments/server";
 import { formatAud } from "@/lib/payments/money";
 
-export type PaymentActionState = { error?: string; success?: boolean; url?: string; clientSecret?: string } | null;
+export type PaymentActionState = { error?: string; success?: boolean; url?: string; clientSecret?: string; discountCents?: number } | null;
 
 // Redirect targets for Stripe-hosted pages. Only our own origins: production,
 // this project's Vercel previews, and local dev.
@@ -369,7 +369,8 @@ async function auditMilestone(actorUserId: string, action: string, milestoneId: 
   const { data: after } = await admin.from("payment_milestones").select(MONEY_FIELDS).eq("id", milestoneId).maybeSingle();
   await auditPaymentAction(admin, actorUserId, action, { table: "payment_milestones", id: milestoneId }, before, { ...(after ?? {}), ...extra });
 }
-const MONEY_FIELDS = "funding_status, payout_status, work_status, refunded_cents, reversed_cents, payout_cents, transfer_id, refund_id";
+const MONEY_FIELDS =
+  "funding_status, payout_status, work_status, refunded_cents, reversed_cents, payout_cents, transfer_id, refund_id, discount_cents, vendor_topup_status, vendor_topup_paid_at";
 async function moneyFields(milestoneId: string) {
   const admin = createAdminClient();
   const { data } = admin ? await admin.from("payment_milestones").select(MONEY_FIELDS).eq("id", milestoneId).maybeSingle() : { data: null };
@@ -501,6 +502,58 @@ export async function adminSetPaymentsEnabled(enabled: boolean): Promise<Payment
     { payments_enabled: enabled, payment_guard_mode: enabled ? "block" : "log" }
   );
   revalidatePath("/admin/payments");
+  return { success: true };
+}
+
+/** Switches the $50 launch offer on or off for new checkouts (payments already made keep theirs). */
+export async function adminSetLaunchOffer(enabled: boolean): Promise<PaymentActionState> {
+  const session = await requirePaymentsAdmin();
+  if (!session) return { error: "Not authorized." };
+  const admin = createAdminClient();
+  if (!admin) return { error: "Server key missing." };
+  const { error } = await admin.from("app_settings").upsert({ key: "launch_offer_enabled", value: enabled ? "true" : "false" });
+  if (error) return { error: error.message };
+  await auditPaymentAction(
+    admin,
+    session.user.id,
+    enabled ? "launch_offer_on" : "launch_offer_off",
+    { table: "app_settings", id: "launch_offer_enabled" },
+    null,
+    { launch_offer_enabled: enabled }
+  );
+  revalidatePath("/admin/payments");
+  return { success: true };
+}
+
+/**
+ * Records that Evntly has sent a vendor the launch-offer amount by bank
+ * transfer (or, for a refunded booking, got it back). Moves nothing itself.
+ */
+export async function adminSetVendorTopup(milestoneId: string, next: "paid" | "recovered", note: string): Promise<PaymentActionState> {
+  const session = await requirePaymentsAdmin();
+  if (!session) return { error: "Not authorized." };
+  if (!z.string().uuid().safeParse(milestoneId).success) return { error: "Payment not found." };
+  const cleanNote = note.trim().slice(0, 500);
+  if (!cleanNote) return { error: "Add a note, e.g. the bank transfer reference." };
+  const admin = createAdminClient();
+  if (!admin) return { error: "Server key missing." };
+  const before = await moneyFields(milestoneId);
+  const from = next === "paid" ? "owed" : "recover";
+  const { data: changed } = await admin
+    .from("payment_milestones")
+    .update(
+      next === "paid"
+        ? { vendor_topup_status: "paid", vendor_topup_paid_at: new Date().toISOString(), vendor_topup_note: cleanNote }
+        : { vendor_topup_status: "cancelled", vendor_topup_note: cleanNote }
+    )
+    .eq("id", milestoneId)
+    .eq("vendor_topup_status", from)
+    .select("plan_id")
+    .maybeSingle();
+  if (!changed) return { error: "This top-up changed a moment ago. Reload the page." };
+  await logPaymentEvent(admin, changed.plan_id, milestoneId, "admin", next === "paid" ? "vendor_topup_paid" : "vendor_topup_recovered", { note: cleanNote }, session.user.id);
+  await auditMilestone(session.user.id, next === "paid" ? "vendor_topup_paid" : "vendor_topup_recovered", milestoneId, before);
+  revalidateAdminPayment(await bookingIdFor(milestoneId));
   return { success: true };
 }
 

@@ -11,8 +11,89 @@ import {
   adminRefundMilestone,
   adminReleaseDisputed,
   adminRetryPayout,
+  adminSetLaunchOffer,
   adminSetPaymentsEnabled,
+  adminSetVendorTopup,
 } from "@/lib/actions/payments";
+
+export function LaunchOfferSwitch({ enabled }: { enabled: boolean }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  function set(next: boolean) {
+    setError(null);
+    startTransition(async () => {
+      const res = await adminSetLaunchOffer(next);
+      if (res?.error) setError(res.error);
+      router.refresh();
+    });
+  }
+  return (
+    <div className="space-y-2">
+      <Button size="sm" variant={enabled ? "outline" : "default"} disabled={pending} onClick={() => set(!enabled)}>
+        {enabled ? "Switch the launch offer off" : "Switch the launch offer on"}
+      </Button>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Records a launch-offer top-up sent to the vendor by bank (or got back after a refund). */
+export function VendorTopupAction({ milestoneId, mode }: { milestoneId: string; mode: "paid" | "recovered" }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (!open) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        {mode === "paid" ? "Mark sent" : "Mark got back"}
+      </Button>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder={mode === "paid" ? "Bank transfer reference" : "How it was returned"}
+        aria-label="Note"
+        className="h-8 w-56"
+        maxLength={500}
+      />
+      <Button
+        size="sm"
+        disabled={pending || !note.trim()}
+        onClick={() =>
+          startTransition(async () => {
+            setError(null);
+            const res = await adminSetVendorTopup(milestoneId, mode, note);
+            if (res?.error) setError(res.error);
+            else {
+              setOpen(false);
+              router.refresh();
+            }
+          })
+        }
+      >
+        Save
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        Cancel
+      </Button>
+      {error && (
+        <p role="alert" className="w-full text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function PaymentsSwitch({ enabled, canEnable, reason }: { enabled: boolean; canEnable: boolean; reason?: string }) {
   const router = useRouter();
