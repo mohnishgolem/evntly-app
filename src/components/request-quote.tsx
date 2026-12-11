@@ -101,6 +101,7 @@ export function BookVendor({
   shareSource,
   priceLabel,
   paymentsEnabled,
+  offerLine = null,
   hasTabBar,
   packages = [],
   viewerEmailHash = null,
@@ -118,6 +119,8 @@ export function BookVendor({
   shareSource?: ShareSource | null;
   priceLabel?: string | null;
   paymentsEnabled: boolean;
+  /** The launch offer's one-line teaser while places are left (see lib/payments/launch-offer-status.ts). */
+  offerLine?: string | null;
   /** Signed-in phones show the app's bottom tab bar; sit the sticky bar above it. */
   hasTabBar: boolean;
   /** Active packages with what's included, to compare in the form. */
@@ -262,6 +265,7 @@ export function BookVendor({
               guestBookPath={state.kind === "guest" ? bookPath : undefined}
               packages={packages}
               viewerEmailHash={viewerEmailHash}
+              offerLine={offerLine}
               onClose={() => setOpen(false)}
             />
           </SheetContent>
@@ -350,6 +354,7 @@ function BookingFlow({
   guestBookPath,
   packages,
   viewerEmailHash,
+  offerLine,
   onClose,
 }: {
   vendorId: string;
@@ -361,6 +366,7 @@ function BookingFlow({
   guestBookPath?: string;
   packages: ComparePackage[];
   viewerEmailHash: string | null;
+  offerLine?: string | null;
   onClose: () => void;
 }) {
   const [today] = useState(() => earliestEventDate());
@@ -488,6 +494,7 @@ function BookingFlow({
             </li>
           </ul>
         </div>
+        {offerLine && <p className="text-xs font-medium text-primary-text">{offerLine}</p>}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
