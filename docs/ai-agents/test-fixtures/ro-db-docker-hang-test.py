@@ -22,7 +22,13 @@ import evntly_ro_db as db  # noqa: E402
 FAKE = """#!/bin/sh
 echo "$@" >> "$LOG"
 case "$1" in
-  info) [ "$MODE" = hung ] && sleep 30; echo 29.8.2 ;;
+  info)
+    [ "$MODE" = hung ] && sleep 30
+    if [ "$MODE" = waking ]; then
+      n=$(grep -c '^info' "$LOG")
+      [ "$n" -le 2 ] && sleep 30
+    fi
+    echo 29.8.2 ;;
   run)  [ "$MODE" = slow-query ] && sleep 30; echo '"?column?"'; echo 1 ;;
   rm)   ;;
 esac
@@ -85,6 +91,27 @@ try:
     check("healthy query returns rows", rows == [{"?column?": "1"}], rows)
 except db.Refused as e:
     check("healthy query returns rows", False, str(e))
+
+# 4. Docker waking up (11 Dec): wait_for_docker keeps checking until it answers.
+log = setup("waking")
+try:
+    waited = db.wait_for_docker(total=10, step=0)
+    check("waits for a waking daemon and reports it", waited > 0, waited)
+except db.Refused as e:
+    check("waits for a waking daemon and reports it", False, str(e))
+check("checked Docker 3 times (2 hung, 1 answered)", sum(c.startswith("info") for c in calls(log)) == 3, calls(log))
+
+# 5. Docker never wakes: wait_for_docker gives up with the clear message.
+log = setup("hung")
+try:
+    db.wait_for_docker(total=2, step=0)
+    check("gives up on a daemon that never answers", False, "no error raised")
+except db.Refused as e:
+    check("gives up on a daemon that never answers", "not responding" in str(e), str(e))
+
+# 6. Docker answers at once: no wait.
+log = setup("ok")
+check("no wait when Docker answers at once", db.wait_for_docker(total=10, step=0) == 0)
 
 print(f"\n{failures} failure(s)")
 sys.exit(1 if failures else 0)

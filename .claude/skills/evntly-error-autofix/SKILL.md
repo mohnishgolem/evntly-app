@@ -31,10 +31,13 @@ opens the PR and merges it once CI is green (see the `agents-never-push` memory)
 
 ### 0. Preflight
 `cd /Users/saigolem/evntly-app && .claude/bin/ro-sql preflight`.
-If it fails with "Docker (OrbStack) is not responding", "Docker (OrbStack) is
-not running" or "the query timed out", the Mac may have only just woken (this
-happened on 9 Dec). Wait 2 minutes, then retry the preflight once. Never
-restart OrbStack or Docker yourself.
+The preflight itself waits up to 3 minutes for Docker (OrbStack) to answer,
+because right after the Mac wakes it can be slow (9 and 11 Dec). "PREFLIGHT OK
+(waited Ns for Docker to wake)" is a pass, not a failure: note it under ro-sql
+calls and carry on.
+If it still fails with "Docker (OrbStack) is not responding", "Docker (OrbStack)
+is not running" or "the query timed out", wait 2 minutes and retry the
+preflight once. Never restart OrbStack or Docker yourself.
 If it still fails, or fails for any other reason, write
 `READ-ONLY DATABASE CHECK FAILED: <message>` as the report's first line, say
 whether you retried, and stop. Don't fall back to any other credential. A failure that says
@@ -42,6 +45,10 @@ whether you retried, and stop. Don't fall back to any other credential. A failur
 `20261217090100_agent_readonly_error_grants` hasn't been applied yet. Say so.
 
 ### 1. Follow up on earlier fixes (ledger rows not yet `verified`)
+Network calls to GitHub (`git fetch`, `git ls-remote`, `gh`) can also fail
+just after the Mac wakes (11 Dec: "connection reset"). On a network error,
+wait 1 minute and retry once. If it fails again, skip the GitHub parts of this
+step, say so in the report, and carry on: it is not a failure of the run.
 - `awaiting-push`: `git ls-remote --heads origin <branch>`. If the branch is
   on origin and has no PR yet (`gh pr list --head <branch> --state all`),
   open one with `gh pr create --base main --head <branch>`. Use the fix
@@ -117,6 +124,7 @@ Set its ledger status to `needs-sai`.
    `git push -u origin fix/err-xxxxxxxx`, with one line on the fix and its risk.
    Diagnoses for `needs-sai` go here too.
 4. Follow-ups from step 1: PRs opened, merged, verified and recurred.
-5. ro-sql calls made and any failures.
+5. ro-sql calls made and any failures. A preflight that waited for Docker, or
+   a retry that recovered, counts as recovered, not as a failure.
 
 End the run with the same Waiting for Sai list as your final message.
