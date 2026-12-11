@@ -14,6 +14,21 @@ export function movePortfolioItem(ids: readonly string[], id: string, delta: -1 
   return next;
 }
 
+/**
+ * Takes `id` out and puts it at `toIndex` (drag and drop). Targets past
+ * either end are clamped. Unknown id or same place: an unchanged copy.
+ */
+export function movePortfolioItemTo(ids: readonly string[], id: string, toIndex: number): string[] {
+  const from = ids.indexOf(id);
+  if (from < 0) return [...ids];
+  const to = Math.min(Math.max(Math.trunc(toIndex), 0), ids.length - 1);
+  const next = [...ids];
+  if (to === from) return next;
+  next.splice(from, 1);
+  next.splice(to, 0, id);
+  return next;
+}
+
 /** Puts `id` first (the cover); the rest keep their order. */
 export function makePortfolioCover(ids: readonly string[], id: string): string[] {
   if (!ids.includes(id)) return [...ids];
