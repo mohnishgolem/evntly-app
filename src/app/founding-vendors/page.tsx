@@ -18,6 +18,8 @@ import { campaignFromParams, CLAIM_PATH, referralFromParams, sourceFromParams, w
 import { LAUNCH_CITY } from "@/lib/config";
 import { FEE_CHANGE_PROMISE, FEE_SUMMARY, PHOTO_RULE, SETUP_TIME } from "@/lib/vendor-terms";
 import { absoluteUrl } from "@/lib/seo";
+import { getPaymentsStatus } from "@/lib/payments/server";
+import { paymentsFaqAnswer, whatEvntlyIs } from "@/lib/founding/payments-copy";
 
 export const metadata: Metadata = {
   title: `Founding Vendors: Free Beta Listing for ${LAUNCH_CITY} Vendors`,
@@ -51,7 +53,8 @@ const STEPS: Point[] = [
   { icon: MessageCircle, title: "Go live", body: "Once approved, your listing goes live with the Founding Vendor badge. Tell us what works and what doesn't from your dashboard." },
 ];
 
-const FAQ = [
+function faq(paymentsEnabled: boolean) {
+  return [
   {
     q: "Who can join?",
     a: `Event vendors based in ${LAUNCH_CITY}: photographers, decorators, DJs, celebrants, florists, caterers, cake and dessert makers, videographers, MCs, makeup artists, event planners and AV & lighting companies.`,
@@ -70,18 +73,18 @@ const FAQ = [
   },
   {
     q: "How do payments work?",
-    a: "Online payments are switched off during the beta. Customers pay vendors directly, on the terms in your quote.",
+    a: paymentsFaqAnswer(paymentsEnabled),
   },
   {
     q: "What if the places are full?",
     a: "Join the waitlist and we'll email you if a place opens up.",
   },
-];
+  ];
+}
 
 // Said in the first screen: most ad visitors had never heard of Evntly. One
 // sentence, so the perks and the Claim button stay near the top on a phone
 // (Nov 2026: 9 in 10 ad visitors never scrolled).
-const WHAT_EVNTLY_IS = `A new ${LAUNCH_CITY} marketplace where people planning events find vendors and send quote requests. Customers pay you directly.`;
 
 // Only shown once the number says something (a count of 2 reads as empty).
 const MIN_PROOF_COUNT = 5;
@@ -134,12 +137,13 @@ export default async function FoundingVendorsPage({
   const referral = referralFromParams(params);
   const campaign = campaignFromParams(params);
   const variant = landingVariant(params);
-  const [places, session, sample, liveVendors, proofListings] = await Promise.all([
+  const [places, session, sample, liveVendors, proofListings, payments] = await Promise.all([
     getFoundingPlaces(),
     getCurrentUser(),
     getSampleListing(variant?.category ?? null),
     getLiveVendorCount(),
     variant?.proof ? getProofListings() : Promise.resolve([] as ProofListing[]),
+    getPaymentsStatus(),
   ]);
   const showProof = !!variant?.proof && proofListings.length >= MIN_PROOF_LISTINGS;
   const role = await sessionNavRole(session);
@@ -172,7 +176,7 @@ export default async function FoundingVendorsPage({
         <h1 className="mt-3 text-[32px] leading-tight font-bold tracking-tight text-balance sm:text-[48px]">
           {variant?.headline ?? `Get found by people planning events in ${LAUNCH_CITY}`}
         </h1>
-        <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground sm:text-[19px]">{WHAT_EVNTLY_IS}</p>
+        <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground sm:text-[19px]">{whatEvntlyIs(LAUNCH_CITY, payments.enabled)}</p>
 
         <ul className="mx-auto mt-6 grid max-w-md gap-2.5 text-left text-[16px]">
           {PERKS.map((p) => (
@@ -299,7 +303,7 @@ export default async function FoundingVendorsPage({
           Questions
         </h2>
         <div className="mt-6 divide-y divide-border rounded-2xl border border-border">
-          {FAQ.map((f) => (
+          {faq(payments.enabled).map((f) => (
             <details key={f.q} className="group p-5">
               <summary className="flex min-h-6 cursor-pointer list-none items-center justify-between gap-4 text-[17px] font-semibold">
                 {f.q}
