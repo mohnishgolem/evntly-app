@@ -29,7 +29,7 @@ describe("launch offer teaser for customers", () => {
   });
 
   it("shows places left while the offer is open", async () => {
-    expect(await teaser()).toBe("$50 off your first booking over $300 through Evntly · 3 of 5 left");
+    expect(await teaser()).toBe("$50 off your first booking of $300 or more through Evntly · 3 of 5 left");
   });
 
   it("hides when switched off, full, or past 1 Feb 2027", async () => {

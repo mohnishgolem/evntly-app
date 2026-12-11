@@ -65,7 +65,7 @@ export function launchOfferPlacesLeft(status: { enabled: boolean; taken: number 
 /** The one quiet line customers see before paying, or null when no place is left. */
 export function launchOfferTeaser(placesLeft: number) {
   if (placesLeft <= 0) return null;
-  return `${formatAud(LAUNCH_OFFER_CENTS)} off your first booking over ${formatAud(LAUNCH_OFFER_MIN_TOTAL_CENTS)} through Evntly · ${placesLeft} of ${LAUNCH_OFFER_CAP} left`;
+  return `${formatAud(LAUNCH_OFFER_CENTS)} off your first booking of ${formatAud(LAUNCH_OFFER_MIN_TOTAL_CENTS)} or more through Evntly · ${placesLeft} of ${LAUNCH_OFFER_CAP} left`;
 }
 
 type Amounts = { amount_cents: number; discount_cents?: number | null; refunded_cents?: number | null };

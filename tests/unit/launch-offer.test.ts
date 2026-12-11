@@ -69,7 +69,7 @@ describe("launch offer", () => {
   });
 
   it("words the teaser line", () => {
-    expect(launchOfferTeaser(3)).toBe("$50 off your first booking over $300 through Evntly · 3 of 5 left");
+    expect(launchOfferTeaser(3)).toBe("$50 off your first booking of $300 or more through Evntly · 3 of 5 left");
     expect(launchOfferTeaser(0)).toBeNull();
   });
 
