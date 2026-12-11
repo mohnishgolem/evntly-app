@@ -1345,7 +1345,7 @@ describe("launch offer ($50 off, Evntly tops up the vendor by bank)", () => {
     db({ ...payable(), "rpc:claim_launch_offer": { data: 5000 } });
     openCheckout();
     expect(await createMilestoneCheckout(milestone.id, "cust-1")).toEqual({ clientSecret: "sec", discountCents: 5000 });
-    expect(claimArgs()).toMatchObject({ p_milestone_id: milestone.id, p_amount_cents: 5000, p_cap: 10 });
+    expect(claimArgs()).toMatchObject({ p_milestone_id: milestone.id, p_amount_cents: 5000, p_cap: 5 });
     const body = sessionBody();
     expect(body.get("line_items[0][price_data][unit_amount]")).toBe("30000");
     expect(body.get("line_items[0][price_data][product_data][description]")).toMatch(/^\$350 less Evntly's \$50 launch offer\./);
