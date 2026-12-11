@@ -52,4 +52,32 @@ describe("PortfolioUploader photo order", () => {
   it("explains that the first photo is the cover", () => {
     expect(html).toContain("Your first photo is your cover");
   });
+
+  // 11 Dec: a vendor asked to drag photos into order.
+  it("tells vendors they can drag photos, and how on a phone", () => {
+    expect(html).toContain("Drag photos to reorder");
+    expect(html).toContain("press and hold");
+  });
+
+  it("marks each tile for dragging without blocking page scroll or the image's own drag", () => {
+    expect(html.match(/data-item-id="(v1|a|b)"/g)).toHaveLength(3);
+    expect(html).toContain("cursor-grab");
+    expect(html).not.toMatch(/touch-action:\s*none|touch-none/);
+    expect(html).toMatch(/<img[^>]*draggable="false"/);
+  });
+});
+
+describe("PortfolioUploader with one photo", () => {
+  const html = renderToStaticMarkup(
+    h(PortfolioUploader, {
+      providerId: "p1",
+      userId: "u1",
+      items: [{ id: "a", media_type: "image", media_url: "https://x.test/a.jpg", caption: null, sort_order: null } as never],
+    })
+  );
+
+  it("doesn't offer dragging when there's nothing to reorder", () => {
+    expect(html).not.toContain("cursor-grab");
+    expect(html).not.toContain("Drag photos");
+  });
 });
