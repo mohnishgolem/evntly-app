@@ -34,6 +34,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -95,6 +96,48 @@ def guard(sql):
         raise Refused(reason)
 
 
+def docker_path():
+    docker = shutil.which("docker") or next(
+        (p for p in ("/usr/local/bin/docker", "/opt/homebrew/bin/docker",
+                     os.path.expanduser("~/.docker/bin/docker"),
+                     "/Applications/Docker.app/Contents/Resources/bin/docker")
+         if os.path.exists(p)), None)
+    if not docker:
+        raise Refused("Docker is not installed or not found.")
+    return docker
+
+
+def docker_ping(docker):
+    """Raise Refused unless the Docker daemon answers within DOCKER_PING_TIMEOUT."""
+    try:
+        ping = subprocess.run([docker, "info", "--format", "{{.ServerVersion}}"],
+                              capture_output=True, text=True, timeout=DOCKER_PING_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Refused("Docker (OrbStack) is not responding; restart OrbStack.")
+    if ping.returncode != 0:
+        raise Refused("Docker (OrbStack) is not running.")
+
+
+def wait_for_docker(total=180, step=10):
+    """Preflight only: keep checking until Docker answers, for up to `total` seconds.
+
+    11 Dec 2026: right after the Mac wakes, OrbStack can take a minute or two to
+    answer, which failed the 07:30 run's first check. Returns the seconds waited
+    (0 if it answered at once); raises the last Refused if it never answers.
+    """
+    docker = docker_path()
+    start = time.monotonic()
+    while True:
+        try:
+            docker_ping(docker)
+            waited = time.monotonic() - start
+            return 0 if waited < DOCKER_PING_TIMEOUT else int(waited)
+        except Refused:
+            if time.monotonic() - start >= total:
+                raise
+            time.sleep(step)
+
+
 def psql(sql):
     """Run one statement in a READ ONLY transaction; return rows as dicts."""
     script = ("\\set ON_ERROR_STOP 1\n"
@@ -105,21 +148,9 @@ def psql(sql):
     env = dict(os.environ)
     env["PGPASSWORD"] = password()
     conninfo = f"host={HOST} port={PORT} dbname=postgres user={USER} sslmode={SSL} connect_timeout=10"
-    docker = shutil.which("docker") or next(
-        (p for p in ("/usr/local/bin/docker", "/opt/homebrew/bin/docker",
-                     os.path.expanduser("~/.docker/bin/docker"),
-                     "/Applications/Docker.app/Contents/Resources/bin/docker")
-         if os.path.exists(p)), None)
-    if not docker:
-        raise Refused("Docker is not installed or not found.")
+    docker = docker_path()
     # A daemon that has stopped answering hangs `docker run`: find out first.
-    try:
-        ping = subprocess.run([docker, "info", "--format", "{{.ServerVersion}}"],
-                              capture_output=True, text=True, timeout=DOCKER_PING_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        raise Refused("Docker (OrbStack) is not responding; restart OrbStack.")
-    if ping.returncode != 0:
-        raise Refused("Docker (OrbStack) is not running.")
+    docker_ping(docker)
     # Named, so a timed-out container can be removed (killing the client doesn't stop it).
     name = "evntly-ro-" + os.urandom(6).hex()
     cmd = [docker, "run", "--rm", "--name", name, "-i", "--entrypoint", "psql",
