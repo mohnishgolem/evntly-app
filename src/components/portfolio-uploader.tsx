@@ -16,6 +16,8 @@ import { addPortfolioItem, deletePortfolioItem, reorderPortfolio } from "@/lib/a
 import { makePortfolioCover, movePortfolioItem } from "@/lib/portfolio-order";
 import { createClient } from "@/lib/supabase/client";
 import { prepareImage } from "@/lib/image-prep";
+import { useDragReorder } from "@/components/use-drag-reorder";
+import { cn } from "@/lib/utils";
 import {
   PORTFOLIO_ACCEPT,
   PORTFOLIO_BUCKET,
@@ -54,8 +56,14 @@ export function PortfolioUploader({
   const [orderError, setOrderError] = useState<string | null>(null);
   const [orderSaved, setOrderSaved] = useState<string | null>(null);
   const ids = localOrder?.key === serverKey ? localOrder.ids : items.map((i) => i.id);
+  const { order, draggingId, gridRef, tileHandlers } = useDragReorder({
+    ids,
+    disabled: pending || ids.length < 2,
+    onReorder: (next) => saveOrder(next, "Order saved."),
+  });
   const byId = new Map(items.map((i) => [i.id, i]));
-  const ordered = ids.map((id) => byId.get(id)).filter((i): i is PortfolioItem => Boolean(i));
+  // While a photo is being dragged this is the live preview of the new order.
+  const ordered = order.map((id) => byId.get(id)).filter((i): i is PortfolioItem => Boolean(i));
   // The listing card shows the first photo (videos are skipped).
   const coverId = ordered.find((i) => i.media_type === "image")?.id;
 
@@ -216,7 +224,8 @@ export function PortfolioUploader({
       </div>
       {items.length > 1 && (
         <p className="mb-3 text-xs text-muted-foreground">
-          Your first photo is your cover. Use the arrows to change the order, or tap the star to make a photo your cover.
+          Your first photo is your cover. Drag photos to reorder (on a phone, press and hold first), or use the
+          arrows. Tap the star to make a photo your cover.
         </p>
       )}
 
@@ -225,9 +234,21 @@ export function PortfolioUploader({
           <Plus className="mr-1 inline h-4 w-4" /> Add your first photo or video clip above.
         </p>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div ref={gridRef} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {ordered.map((item, index) => (
-            <div key={item.id} className="group relative aspect-square overflow-hidden rounded-xl">
+            <div
+              key={item.id}
+              data-item-id={item.id}
+              // Only photos can be picked up: video controls fill the tile, so
+              // videos move with the arrows (photos can still be dropped there).
+              {...(ordered.length > 1 && item.media_type === "image" ? tileHandlers : {})}
+              className={cn(
+                "group relative aspect-square overflow-hidden rounded-xl transition-[scale,opacity,box-shadow]",
+                ordered.length > 1 && "select-none [-webkit-touch-callout:none]",
+                ordered.length > 1 && item.media_type === "image" && !pending && "cursor-grab",
+                draggingId === item.id && "z-10 scale-105 cursor-grabbing opacity-80 shadow-lg ring-2 ring-primary"
+              )}
+            >
               {item.media_type === "video" ? (
                 <video
                   src={item.media_url}
@@ -239,7 +260,12 @@ export function PortfolioUploader({
                 />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={item.media_url} alt={item.caption ?? ""} className="h-full w-full object-cover" />
+                <img
+                  src={item.media_url}
+                  alt={item.caption ?? ""}
+                  draggable={false}
+                  className="pointer-events-none h-full w-full object-cover"
+                />
               )}
               {/* Always visible on touch screens (there's no hover there); on
                   mouse devices it appears on hover or keyboard focus. */}
