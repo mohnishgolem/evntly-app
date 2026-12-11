@@ -239,11 +239,13 @@ export function PortfolioUploader({
             <div
               key={item.id}
               data-item-id={item.id}
-              {...(ordered.length > 1 ? tileHandlers : {})}
+              // Only photos can be picked up: video controls fill the tile, so
+              // videos move with the arrows (photos can still be dropped there).
+              {...(ordered.length > 1 && item.media_type === "image" ? tileHandlers : {})}
               className={cn(
                 "group relative aspect-square overflow-hidden rounded-xl transition-[scale,opacity,box-shadow]",
                 ordered.length > 1 && "select-none [-webkit-touch-callout:none]",
-                ordered.length > 1 && !pending && "cursor-grab",
+                ordered.length > 1 && item.media_type === "image" && !pending && "cursor-grab",
                 draggingId === item.id && "z-10 scale-105 cursor-grabbing opacity-80 shadow-lg ring-2 ring-primary"
               )}
             >

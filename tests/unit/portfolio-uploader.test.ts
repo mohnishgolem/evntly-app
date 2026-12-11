@@ -65,6 +65,15 @@ describe("PortfolioUploader photo order", () => {
     expect(html).not.toMatch(/touch-action:\s*none|touch-none/);
     expect(html).toMatch(/<img[^>]*draggable="false"/);
   });
+
+  // QA 11 Dec: video controls fill the tile, so videos can't be picked up
+  // (they still move with the arrows). Nothing should suggest they can.
+  it("only shows the grab cursor on photos, not videos", () => {
+    const tileClass = (id: string) => html.match(new RegExp(`<div data-item-id="${id}" class="([^"]*)"`))?.[1];
+    expect(tileClass("a")).toContain("cursor-grab");
+    expect(tileClass("v1")).toBeDefined();
+    expect(tileClass("v1")).not.toContain("cursor-grab");
+  });
 });
 
 describe("PortfolioUploader with one photo", () => {

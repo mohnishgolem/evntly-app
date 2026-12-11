@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { movePortfolioItemTo } from "@/lib/portfolio-order";
+import { pressStep, watchPointer } from "@/components/drag-press";
 
 // Drag to reorder a grid of tiles marked data-item-id, with plain Pointer
 // Events (11 Dec 2026: a vendor asked to drag photos into order).
@@ -14,10 +15,12 @@ import { movePortfolioItemTo } from "@/lib/portfolio-order";
 // While dragging, the order shown is a live preview; on release it calls
 // onReorder with the new order (only if it changed). Escape or
 // pointercancel puts everything back.
+//
+// Move, release and cancel are watched on window from the moment of the
+// press (drag-press.ts), never on the tile: the live preview moves the
+// tile's DOM node, which drops its pointer capture (QA, 11 Dec).
 
-const MOUSE_START_PX = 6;
 const LONG_PRESS_MS = 375;
-const TOUCH_SLOP_PX = 8;
 const EDGE_PX = 64;
 const MAX_SCROLL_PX = 14;
 // Controls inside a tile keep working: no drag starts from them.
@@ -34,6 +37,7 @@ type Press = {
   el: HTMLElement;
   timer: number | null;
   raf: number | null;
+  unwatch: () => void;
   active: boolean;
   to: number;
 };
@@ -50,18 +54,20 @@ export function useDragReorder({
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
   const press = useRef<Press | null>(null);
   const grid = useRef<HTMLElement | null>(null);
-  const latest = useRef({ ids, onReorder });
+  const latest = useRef({ ids, onReorder, disabled });
   useEffect(() => {
-    latest.current = { ids, onReorder };
+    latest.current = { ids, onReorder, disabled };
   });
 
   const stop = useCallback(() => {
     const p = press.current;
     if (!p) return;
     press.current = null;
+    p.unwatch();
     if (p.timer !== null) window.clearTimeout(p.timer);
     if (p.raf !== null) cancelAnimationFrame(p.raf);
-    if (p.el.hasPointerCapture?.(p.pointerId)) p.el.releasePointerCapture(p.pointerId);
+    p.raf = null;
+    if (p.el.isConnected && p.el.hasPointerCapture?.(p.pointerId)) p.el.releasePointerCapture(p.pointerId);
     setDrag(null);
   }, []);
 
@@ -82,9 +88,11 @@ export function useDragReorder({
   // Scrolls the page while the pointer is near the top or bottom edge, so a
   // photo can be dragged past what fits on a phone screen.
   const startAutoScroll = useCallback(() => {
+    const owner = press.current;
     function tick() {
       const p = press.current;
-      if (!p?.active) return;
+      // Ends with its own press: stop() clears press.current.
+      if (!p?.active || p !== owner) return;
       const bottom = window.innerHeight - EDGE_PX;
       const dy =
         p.y < EDGE_PX
@@ -108,6 +116,8 @@ export function useDragReorder({
     p.active = true;
     p.to = latest.current.ids.indexOf(p.id);
     try {
+      // Nice to have, but the drag doesn't depend on it: window listeners
+      // see every move and the release.
       p.el.setPointerCapture(p.pointerId);
     } catch {
       // The pointer is already gone (lifted between the timer and now).
@@ -143,12 +153,40 @@ export function useDragReorder({
 
   useEffect(() => stop, [stop]);
 
+  // A release: saves the new order if the photo was picked up and moved.
+  const finish = useCallback(() => {
+    const p = press.current;
+    if (!p) return;
+    const { active, id, to } = p;
+    stop();
+    const { ids: current, onReorder: save, disabled: off } = latest.current;
+    if (!active || off) return;
+    const next = movePortfolioItemTo(current, id, to);
+    if (next.some((x, i) => x !== current[i])) save(next);
+  }, [stop]);
+
+  const move = useCallback(
+    (at: { x: number; y: number }) => {
+      const p = press.current;
+      if (!p) return;
+      p.x = at.x;
+      p.y = at.y;
+      const step = pressStep(p, at.x, at.y);
+      if (step === "scroll") return stop(); // moved before the hold: a scroll, not a drag
+      if (step === "pickup") pickUp();
+      if (press.current?.active) retarget();
+    },
+    [pickUp, retarget, stop]
+  );
+
   function onPointerDown(e: ReactPointerEvent<HTMLElement>) {
     const id = e.currentTarget.dataset.itemId;
-    if (!id || disabled || press.current || !e.isPrimary) return;
+    if (!id || disabled || !e.isPrimary) return;
     const mouse = e.pointerType === "mouse";
     if (mouse && e.button !== 0) return;
     if ((e.target as Element).closest(NO_DRAG)) return;
+    // A press that somehow never ended must not block this one.
+    if (press.current) stop();
     press.current = {
       id,
       pointerId: e.pointerId,
@@ -160,41 +198,14 @@ export function useDragReorder({
       el: e.currentTarget,
       timer: mouse ? null : window.setTimeout(pickUp, LONG_PRESS_MS),
       raf: null,
+      // Move, release and cancel come from window, whatever is under the
+      // pointer and wherever the tile's node has moved.
+      unwatch: watchPointer(window, e.pointerId, { move, end: finish, cancel: stop }),
       active: false,
       to: -1,
     };
-    // Keeps mouse moves coming even when the pointer leaves the tile.
+    // Keeps mouse moves coming when the pointer leaves the browser window.
     if (mouse) e.currentTarget.setPointerCapture(e.pointerId);
-  }
-
-  function onPointerMove(e: ReactPointerEvent<HTMLElement>) {
-    const p = press.current;
-    if (!p || e.pointerId !== p.pointerId) return;
-    p.x = e.clientX;
-    p.y = e.clientY;
-    if (!p.active) {
-      const moved = Math.hypot(p.x - p.startX, p.y - p.startY);
-      if (p.mouse && moved > MOUSE_START_PX) pickUp();
-      else if (!p.mouse && moved > TOUCH_SLOP_PX) stop(); // a scroll, not a drag
-      if (!press.current?.active) return;
-    }
-    e.preventDefault();
-    retarget();
-  }
-
-  function onPointerUp(e: ReactPointerEvent<HTMLElement>) {
-    const p = press.current;
-    if (!p || e.pointerId !== p.pointerId) return;
-    const { active, id, to } = p;
-    stop();
-    if (!active || disabled) return;
-    const { ids: current, onReorder: save } = latest.current;
-    const next = movePortfolioItemTo(current, id, to);
-    if (next.some((x, i) => x !== current[i])) save(next);
-  }
-
-  function onPointerCancel(e: ReactPointerEvent<HTMLElement>) {
-    if (press.current?.pointerId === e.pointerId) stop();
   }
 
   const dragging = disabled ? null : drag;
@@ -203,17 +214,9 @@ export function useDragReorder({
     order: dragging ? movePortfolioItemTo(ids, dragging.id, dragging.to) : ids,
     draggingId: dragging?.id ?? null,
     gridRef,
-    /** Spread on each tile, next to data-item-id={id}. */
+    /** Spread on each tile that can be dragged, next to data-item-id={id}. */
     tileHandlers: {
       onPointerDown,
-      onPointerMove,
-      onPointerUp,
-      onPointerCancel,
-      // Taking capture from the <img> (touch captures it implicitly) fires
-      // this on the img and it bubbles here: only the tile's own loss counts.
-      onLostPointerCapture: (e: ReactPointerEvent<HTMLElement>) => {
-        if (e.target === e.currentTarget) onPointerCancel(e);
-      },
       // No "Save image" menu or callout from the long press.
       onContextMenu: (e: { preventDefault: () => void }) => {
         if (press.current) e.preventDefault();
