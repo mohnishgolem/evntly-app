@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AdminHeading, AdminMfaRequired } from "@/components/admin-mfa-required";
 import { LaunchOfferSwitch, MilestoneAdminActions, PaymentsSwitch, ReconcilePanel, VendorTopupAction } from "@/components/payments/admin-payment-actions";
 import { getLaunchOfferStatus, getPaymentsStatus, getWebhookHealth, type WebhookHealth } from "@/lib/payments/server";
-import { LAUNCH_OFFER_ENDS_AT } from "@/lib/payments/launch-offer";
+import { LAUNCH_OFFER_ENDS_AT, LAUNCH_OFFER_MIN_TOTAL_CENTS } from "@/lib/payments/launch-offer";
 import { commissionCents, formatAud } from "@/lib/payments/money";
 import { adminCanRefund, milestoneStage } from "@/lib/payments/status";
 
@@ -363,7 +363,8 @@ function LaunchOfferPanel({
         Launch offer: {formatAud(offer.cents)} off is {offer.enabled ? "on" : "off"}
       </p>
       <p className="mb-3 text-sm text-muted-foreground">
-        {offer.taken} of {offer.cap} places taken (paid, or in an open checkout) · bookings paid before {ends} · Evntly
+        {offer.taken} of {offer.cap} places taken (paid, or in an open checkout) · bookings of{" "}
+        {formatAud(LAUNCH_OFFER_MIN_TOTAL_CENTS)} or more paid before {ends} · not on a vendor&apos;s own listing · Evntly
         sends each vendor the {formatAud(offer.cents)} by bank transfer
         {owedCents > 0 && <> · <b className="text-foreground">{formatAud(owedCents)} owed now</b></>}
       </p>

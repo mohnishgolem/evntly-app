@@ -25,6 +25,7 @@ import { ContactVendor } from "@/components/contact-vendor";
 import { BookVendor, type OpenRequest } from "@/components/request-quote";
 import { emailHash } from "@/lib/quote-draft";
 import { getPaymentsStatus } from "@/lib/payments/server";
+import { getLaunchOfferTeaser } from "@/lib/payments/launch-offer-status";
 import { hasPhoneTabBar } from "@/lib/nav";
 import { SaveVendorButton } from "@/components/save-vendor-button";
 import { ShareButton } from "@/components/share-button";
@@ -100,12 +101,15 @@ export default async function VendorDetailPage({
   if (!vendor) notFound();
 
   const sameCategory = isLaunchCategory(vendor.service_type) ? vendor.service_type : null;
-  const [portfolio, packages, reviews, session, payments, peers] = await Promise.all([
+  const [portfolio, packages, reviews, session, payments, offerTeaser, peers] = await Promise.all([
     getVendorPortfolio(id),
     getVendorPackages(id),
     getVendorReviews(id),
     getCurrentUser(),
     getPaymentsStatus(),
+    // This page is already dynamic (cookies, search params), so the offer's
+    // places left are read per request: two small service-role reads.
+    vendor.is_demo ? Promise.resolve(null) : getLaunchOfferTeaser(),
     sameCategory && !vendor.is_demo ? searchVendors({ category: sameCategory }) : Promise.resolve([]),
   ]);
   // Other real listings in the same category, for "More DJs in Sydney".
@@ -149,6 +153,9 @@ export default async function VendorDetailPage({
     if (open) openRequest = { id: open.id, status: open.status, eventDate: open.event_date };
   }
   const role = await sessionNavRole(session);
+  // The launch offer only applies to bookings paid through Evntly, and never
+  // to a vendor booking their own listing.
+  const offerLine = payments.enabled && !isOwnListing && vendor.available !== false ? offerTeaser : null;
   const canWriteReview = !vendor.is_demo && !isOwnListing && vendor.status === "approved";
   const [reviewDraft, reviewed] = canWriteReview
     ? await Promise.all([
@@ -593,7 +600,12 @@ export default async function VendorDetailPage({
               {vendor.is_demo ? (
                 <p className="mt-2 mb-5 text-sm text-muted-foreground">Sample listing</p>
               ) : vendor.available !== false ? (
-                <p className="mt-2 mb-5 text-sm text-success-text">Taking bookings · check your date when you book</p>
+                <>
+                  <p className={offerLine ? "mt-2 text-sm text-success-text" : "mt-2 mb-5 text-sm text-success-text"}>
+                    Taking bookings · check your date when you book
+                  </p>
+                  {offerLine && <p className="mt-1 mb-5 text-xs font-medium text-primary-text">{offerLine}</p>}
+                </>
               ) : (
                 <p className="mt-2 mb-5 text-sm text-muted-foreground">Not taking new bookings right now</p>
               )}
@@ -615,6 +627,7 @@ export default async function VendorDetailPage({
                   shareSource={shareSource}
                   priceLabel={priceLabel}
                   paymentsEnabled={payments.enabled}
+                  offerLine={offerLine}
                   hasTabBar={hasPhoneTabBar(role)}
                   viewerEmailHash={session?.user.email ? await emailHash(session.user.email) : null}
                   packages={packages.map((p) => ({
