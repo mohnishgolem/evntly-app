@@ -8,6 +8,8 @@ import { ApplicationStatusView } from "@/components/founding/application-status"
 import { getCurrentUser } from "@/lib/data/user";
 import { getFoundingPlaces, getMyFoundingStatus } from "@/lib/data/founding";
 import { createClient } from "@/lib/supabase/server";
+import { getPaymentsStatus } from "@/lib/payments/server";
+import { claimPaymentsNote } from "@/lib/founding/payments-copy";
 import { hashInviteToken, looksLikeInviteToken } from "@/lib/founding/tokens";
 import { campaignFromParams, CLAIM_PATH, FOUNDING_PATH, referralFromParams, sourceFromParams, wantsAutoClaim, withAutoClaim, type FoundingSource } from "@/lib/founding/sources";
 import { builderPath, singleVendorEntry, tagsFromNext } from "@/lib/vendor-journey/paths";
@@ -50,7 +52,7 @@ export default async function ClaimPage({
   if (campaign) back.set("utm_content", campaign);
   const returnPath = back.size ? `${CLAIM_PATH}?${back}` : CLAIM_PATH;
 
-  const [session, places] = await Promise.all([getCurrentUser(), getFoundingPlaces()]);
+  const [session, places, payments] = await Promise.all([getCurrentUser(), getFoundingPlaces(), getPaymentsStatus()]);
   const full = places ? places.remaining <= 0 : false;
 
   return (
@@ -58,9 +60,9 @@ export default async function ClaimPage({
     <div className="mx-auto max-w-xl px-4 py-10 sm:py-14">
       <SourceCookie source={source} referral={referral} campaign={campaign} />
       {!session ? (
-        <SignedOut inviteState={inviteState} invitee={invitee} returnPath={returnPath} full={full} />
+        <SignedOut inviteState={inviteState} invitee={invitee} returnPath={returnPath} full={full} paymentsEnabled={payments.enabled} />
       ) : (
-        <SignedIn invite={invite} inviteState={inviteState} invitee={invitee} source={source} referral={referral} full={full} email={session.user.email ?? null} autoClaim={wantsAutoClaim(params)} />
+        <SignedIn invite={invite} inviteState={inviteState} invitee={invitee} source={source} referral={referral} full={full} email={session.user.email ?? null} autoClaim={wantsAutoClaim(params)} paymentsEnabled={payments.enabled} />
       )}
     </div>
     </div>
@@ -104,11 +106,13 @@ function SignedOut({
   invitee,
   returnPath,
   full,
+  paymentsEnabled,
 }: {
   inviteState: InviteState | null;
   invitee: { maskedEmail: string | null; firstName: string | null } | null;
   returnPath: string;
   full: boolean;
+  paymentsEnabled: boolean;
 }) {
   const next = encodeURIComponent(withAutoClaim(returnPath));
   return (
@@ -131,7 +135,7 @@ function SignedOut({
       <p className="mt-4 text-sm text-muted-foreground">
         Already have an account? Log in — you won&apos;t need to register again, and we&apos;ll use your existing listing.
       </p>
-      <WhatYouNeed />
+      <WhatYouNeed paymentsEnabled={paymentsEnabled} />
     </>
   );
 }
@@ -148,7 +152,7 @@ function FullNotice() {
   );
 }
 
-function WhatYouNeed() {
+function WhatYouNeed({ paymentsEnabled }: { paymentsEnabled: boolean }) {
   // Matches the listing form: phone is optional, photos come after submitting.
   const items = [
     "Your business name and category",
@@ -168,7 +172,7 @@ function WhatYouNeed() {
         ))}
       </ul>
       <p className="mt-4 text-xs text-muted-foreground">
-        Every listing is checked by our team before it goes live. Online payments are switched off during the beta.
+        Every listing is checked by our team before it goes live.{claimPaymentsNote(paymentsEnabled)}
       </p>
     </div>
   );
@@ -183,6 +187,7 @@ async function SignedIn({
   full,
   email,
   autoClaim,
+  paymentsEnabled,
 }: {
   invite: string | null;
   inviteState: InviteState | null;
@@ -192,6 +197,7 @@ async function SignedIn({
   full: boolean;
   email: string | null;
   autoClaim: boolean;
+  paymentsEnabled: boolean;
 }) {
   const status = await getMyFoundingStatus();
   const application = status?.application ?? null;
@@ -219,7 +225,7 @@ async function SignedIn({
           autoSubmit={autoClaim && !listing && (inviteState === null || inviteState === "valid")}
         />
         {email && <p className="mt-3 text-xs text-muted-foreground">Signed in as {email}.</p>}
-        {!listing && <WhatYouNeed />}
+        {!listing && <WhatYouNeed paymentsEnabled={paymentsEnabled} />}
       </>
     );
   }
