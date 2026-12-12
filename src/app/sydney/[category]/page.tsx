@@ -10,6 +10,7 @@ import { serializeJsonLd } from "@/lib/json-ld";
 import {
   breadcrumbJsonLd,
   categoryDescription,
+  categoryFaqs,
   categoryFromSlug,
   categoryHeading,
   categoryIntro,
@@ -69,6 +70,7 @@ export default async function CategoryLandingPage({ params }: PageProps<"/sydney
   const itemList = vendorItemListJsonLd(`${title} in ${LAUNCH_CITY}`, realListings(vendors));
   const areas = listingLocalities(vendors);
   const tips = categoryTips(category);
+  const faqs = categoryFaqs(category);
   // "event decorators", but "DJs" and "MCs" keep their capitals.
   const lower = heading
     .split(" ")
@@ -160,6 +162,22 @@ export default async function CategoryLandingPage({ params }: PageProps<"/sydney
           </p>
         </section>
       </div>
+
+      {faqs.length > 0 && (
+        <section className="mt-12 max-w-3xl">
+          <h2 className="mb-4 text-lg font-semibold">
+            Common questions about booking {lower} in {LAUNCH_CITY}
+          </h2>
+          <div className="space-y-5">
+            {faqs.map((f) => (
+              <div key={f.q}>
+                <h3 className="font-medium">{f.q}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">{f.a}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="mt-12">
         <h2 className="mb-3 text-lg font-semibold">More event vendors in {LAUNCH_CITY}</h2>

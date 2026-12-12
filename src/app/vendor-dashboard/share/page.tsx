@@ -8,6 +8,7 @@ import { categoryLabel, SITE_URL } from "@/lib/config";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { shareEventLabels, sharePhotoOptions } from "@/lib/share-profile";
 import { ShareProfile } from "@/components/share-profile";
+import { WebsiteBadge } from "@/components/website-badge";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
@@ -59,6 +60,7 @@ export default async function ShareProfilePage() {
         siteUrl={SITE_URL}
         hasTabBar
       />
+      <WebsiteBadge profileUrl={`${SITE_URL}/vendor/${listing.id}`} />
     </div>
   );
 }
