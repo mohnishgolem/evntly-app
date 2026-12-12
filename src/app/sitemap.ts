@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { BUNDLES_PUBLIC, LAUNCH_CATEGORIES, SITE_URL } from "@/lib/config";
 import { helpArticles } from "@/lib/help/content";
 import { categoryPageEntries } from "@/lib/seo";
+import { priceGuideCategories, priceGuidePath } from "@/lib/price-guide";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const supabase = await createClient();
@@ -10,7 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [{ data: vendors }, { data: bundles }] = await Promise.all([
     supabase
       .from("service_providers")
-      .select("id, updated_at, service_type")
+      .select("id, name, updated_at, service_type, is_demo, pricing_model, hourly_rate, base_price, price_display, price_from, public_range_min, public_range_max, min_booking_hours")
       .eq("status", "approved")
       .eq("is_demo", false)
       .in("service_type", LAUNCH_CATEGORIES),
@@ -66,5 +67,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.85,
   }));
 
-  return [...staticRoutes, ...categoryRoutes, ...vendorRoutes, ...bundleRoutes];
+  // Price guides exist only where enough listings show a price.
+  const ids = (vendors ?? []).map((v) => v.id);
+  const { data: packages } = ids.length
+    ? await supabase
+        .from("vendor_packages")
+        .select("provider_id, price_cents, included_hours")
+        .in("provider_id", ids)
+        .eq("active", true)
+    : { data: [] };
+  const priceGuideRoutes: MetadataRoute.Sitemap = priceGuideCategories(vendors ?? [], packages ?? []).map((c) => ({
+    url: `${SITE_URL}${priceGuidePath(c)}`,
+    changeFrequency: "weekly",
+    priority: 0.8,
+  }));
+
+  return [...staticRoutes, ...categoryRoutes, ...priceGuideRoutes, ...vendorRoutes, ...bundleRoutes];
 }

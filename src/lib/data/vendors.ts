@@ -116,6 +116,20 @@ export async function getVendorPackages(providerId: string) {
   return data ?? [];
 }
 
+// Package prices for several listings at once (price guides). Same RLS as
+// above: active packages on approved listings only.
+export async function getPackagePrices(providerIds: string[]) {
+  if (providerIds.length === 0) return [];
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("vendor_packages")
+    .select("provider_id, price_cents, included_hours")
+    .in("provider_id", providerIds)
+    .eq("active", true);
+
+  return data ?? [];
+}
+
 export async function getVendorReviews(providerId: string) {
   const supabase = await createClient();
   const { data } = await supabase
