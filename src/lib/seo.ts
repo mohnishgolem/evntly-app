@@ -11,6 +11,8 @@ import {
 // fetching so it can be unit-tested directly.
 
 export const INSTAGRAM_URL = "https://www.instagram.com/evntly.au/";
+export const CRUNCHBASE_URL = "https://www.crunchbase.com/organization/evntly-8016";
+export const FOUNDER_NAME = "Sai Mohnish Golem";
 export const CONTACT_EMAIL = "hello@evntlyapp.com";
 
 // The root src/app/opengraph-image.png, used as the fallback link preview.
@@ -401,7 +403,10 @@ export function organizationJsonLd() {
     email: CONTACT_EMAIL,
     description: `An online marketplace for booking event vendors in ${LAUNCH_CITY}: photographers, decorators, DJs, celebrants, caterers and more.`,
     areaServed: GREATER_SYDNEY,
-    sameAs: [INSTAGRAM_URL],
+    founder: { "@type": "Person", name: FOUNDER_NAME },
+    // Profiles that confirm this is the same Evntly (helps Google build a
+    // brand panel and tell us apart from other businesses named Evntly).
+    sameAs: [INSTAGRAM_URL, CRUNCHBASE_URL],
   };
 }
 

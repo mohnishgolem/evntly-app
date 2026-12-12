@@ -186,10 +186,12 @@ describe("exploreMetadata", () => {
 });
 
 describe("JSON-LD", () => {
-  it("describes Evntly as an organisation serving Sydney, linked to its Instagram", () => {
+  it("describes Evntly as an organisation serving Sydney, linked to its Instagram and Crunchbase, with its founder", () => {
     const org = organizationJsonLd();
     expect(org).toMatchObject({ "@type": "Organization", name: "Evntly", url: SITE_URL });
     expect(org.sameAs).toContain("https://www.instagram.com/evntly.au/");
+    expect(org.sameAs).toContain("https://www.crunchbase.com/organization/evntly-8016");
+    expect(org.founder).toEqual({ "@type": "Person", name: "Sai Mohnish Golem" });
     // A marketplace with no shopfront: no street address or phone is claimed.
     expect(org).not.toHaveProperty("address");
     expect(org).not.toHaveProperty("telephone");
