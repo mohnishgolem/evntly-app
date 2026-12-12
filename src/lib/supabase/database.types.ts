@@ -215,6 +215,24 @@ export type Database = {
         }
         Relationships: []
       }
+      indexnow_state: {
+        Row: {
+          fingerprint: string
+          sent_at: string
+          url: string
+        }
+        Insert: {
+          fingerprint: string
+          sent_at?: string
+          url: string
+        }
+        Update: {
+          fingerprint?: string
+          sent_at?: string
+          url?: string
+        }
+        Relationships: []
+      }
       vendor_prospect_events: {
         Row: {
           action: string
