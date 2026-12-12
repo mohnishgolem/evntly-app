@@ -106,11 +106,11 @@ const CATEGORY_SLUGS: Record<VendorCategory, string> = {
 const CATEGORY_INTROS: Record<VendorCategory, string> = {
   photographer: "Wedding, engagement, birthday, corporate and cultural event photographers who know Sydney's venues.",
   decorator: "Balloon garlands, backdrops and table styling for weddings, engagements, birthdays, baby showers and cultural events.",
-  dj: "DJs for weddings, birthday parties, engagements, corporate functions and cultural celebrations across Sydney.",
+  dj: "Wedding and party DJs across Sydney for birthdays, engagements, corporate functions and cultural celebrations.",
   celebrant: "Find a celebrant for your wedding, vow renewal, commitment ceremony or naming day.",
   venue: "Find a venue for your party, function or celebration.",
   florist: "Flowers for weddings, engagements, birthdays and corporate events, from table arrangements to statement installations.",
-  caterer: "Food for parties, corporate functions and family celebrations, from grazing tables to full-service catering.",
+  caterer: "Catering services for parties, weddings, corporate functions and family celebrations, from grazing tables to full service.",
   cakes_desserts: "Custom wedding and birthday cakes, dessert tables and sweet treats for every kind of celebration.",
   videographer: "Film your wedding, engagement, milestone birthday, corporate event or cultural celebration.",
   mc: "An MC to host your wedding reception, engagement party, milestone birthday, corporate event or cultural celebration.",
@@ -125,11 +125,11 @@ const CATEGORY_INTROS: Record<VendorCategory, string> = {
 const CATEGORY_TITLES: Record<VendorCategory, string> = {
   photographer: "Wedding & Event Photographers",
   decorator: "Event Decorators & Stylists",
-  dj: "DJs for Hire",
+  dj: "Wedding & Party DJ Hire",
   celebrant: "Wedding Celebrants",
   venue: "Event Venues",
   florist: "Wedding & Event Florists",
-  caterer: "Event Caterers",
+  caterer: "Party & Event Catering Services",
   cakes_desserts: "Cakes & Dessert Tables",
   videographer: "Wedding & Event Videographers",
   mc: "MCs for Hire",
@@ -224,6 +224,71 @@ export function categoryIntro(category: VendorCategory) {
 /** Search-facing title/H1 for a category page, e.g. "DJs for Hire". */
 export function categoryTitle(category: VendorCategory) {
   return CATEGORY_TITLES[category] ?? categoryHeading(category);
+}
+
+// "Common questions" per category: what people planning an event ask before
+// they book. General advice only, like the tips: no prices, statistics or
+// claims about vendors.
+export type CategoryFaq = { q: string; a: string };
+
+const CATEGORY_FAQS: Record<VendorCategory, CategoryFaq[]> = {
+  photographer: [
+    { q: "How far ahead should I book a photographer in Sydney?", a: "For weddings, book as soon as you have a date and venue: Saturdays in spring and autumn go first. For birthdays and smaller events a few weeks is often enough, but ask early if your date is fixed." },
+    { q: "What's the difference between a wedding and an event photographer?", a: "Many do both. Wedding coverage usually runs most of the day with posed family photos and portraits, while event coverage is shorter and mostly candid. Ask to see a full gallery from an event like yours." },
+  ],
+  decorator: [
+    { q: "What does an event decorator or stylist do?", a: "They design and set up the look of your event: backdrops, balloon garlands, table styling, signage and lighting. Most bring and collect everything, so you only share the venue, theme and colours." },
+    { q: "Do I need my venue's permission for decorations?", a: "Usually, yes. Check the venue's rules on hanging items, candles, confetti and set-up times, and share them with your decorator before you book." },
+  ],
+  dj: [
+    { q: "How far ahead should I book a DJ in Sydney?", a: "Popular Saturdays and the end-of-year party season book out first, so ask as soon as your date and venue are set. For smaller parties a few weeks' notice can be enough." },
+    { q: "What should a wedding or party DJ bring?", a: "Ask what's included: speakers sized for your guest numbers, a microphone for speeches, lighting, and time to set up before guests arrive. Check your venue's noise limits and power too." },
+  ],
+  celebrant: [
+    { q: "When should I book a wedding celebrant?", a: "Book once you have a date. In Australia your celebrant must receive your Notice of Intended Marriage at least one month before the wedding, so leave time for that paperwork." },
+    { q: "Can a celebrant do a ceremony at any venue?", a: "Yes, a celebrant can marry you at a venue, park, beach or backyard. Check whether the location needs a permit and whether the celebrant brings a PA system." },
+  ],
+  venue: [
+    { q: "What should I ask when booking a venue?", a: "Check capacity, finish times, noise limits, what's included and which outside suppliers you can bring in." },
+    { q: "How far ahead should I book a venue?", a: "As early as you can for weddings and Saturday nights; weeknight and daytime bookings are usually easier." },
+  ],
+  florist: [
+    { q: "When should I book a wedding or event florist?", a: "Once you have your date, venue and colour palette. Florists plan around what's in season, so earlier gives you more choice." },
+    { q: "Can ceremony flowers be reused at the reception?", a: "Often, yes. Ask your florist which arrangements can move and who will move them on the day." },
+  ],
+  caterer: [
+    { q: "What's the difference between drop-off and full-service catering?", a: "With drop-off catering the food arrives ready to serve and you look after the rest. Full-service catering adds staff to serve, clear and clean up, and sometimes crockery and equipment." },
+    { q: "How far ahead should I book a caterer for a party in Sydney?", a: "For weddings and large functions, ask as soon as your date and guest numbers are set. For birthday parties and smaller events a few weeks can be enough, but busy weekends go first." },
+    { q: "Can caterers cater for dietary needs?", a: "Tell each caterer about allergies and dietary needs (halal, vegetarian, vegan, gluten-free) in your quote request so they can confirm what they can offer before you book." },
+  ],
+  cakes_desserts: [
+    { q: "How early should I order a custom cake?", a: "Order as early as you can for weddings and big birthdays, especially on busy weekends. Ask whether tastings are available and when the design needs to be final." },
+    { q: "Can I get a dessert table instead of a cake?", a: "Yes. Many cake makers also do dessert tables with cupcakes, cookies and sweets. Ask what's included and whether they set it up." },
+  ],
+  videographer: [
+    { q: "How far ahead should I book a wedding videographer in Sydney?", a: "Book once your date and venue are set: popular Saturdays go early. Ask how long editing takes, as films are usually delivered weeks after the day." },
+    { q: "What do I get from a wedding videographer?", a: "Usually a short highlight film, and often longer edits with full speeches and the ceremony. Ask what's included, how long the films are and whether drone footage costs extra." },
+  ],
+  mc: [
+    { q: "What does an MC do at a wedding or party?", a: "They keep the night running to time: welcoming guests, introducing speeches, announcing key moments and working with the DJ and venue." },
+    { q: "Can I find a bilingual MC in Sydney?", a: "Yes. Check each profile for the languages they host in, and ask how they handle name pronunciations and cultural traditions." },
+  ],
+  makeup_artist: [
+    { q: "Should I book a makeup trial?", a: "For weddings, yes: a trial shows how the look photographs and how long it takes. Book it a few weeks before the day." },
+    { q: "Do makeup artists come to me?", a: "Many do. Ask whether travel or early-start fees apply and how many people they can get ready in the time you have." },
+  ],
+  event_planner: [
+    { q: "What's the difference between an event planner and a coordinator?", a: "A planner helps from the start: budget, vendors and design. An on-the-day coordinator takes over closer to the event and runs the day so you don't have to." },
+    { q: "When should I hire an event planner?", a: "As early as possible for full planning, since they help choose the venue and other vendors. Coordination can be booked closer to the date." },
+  ],
+  av_lighting: [
+    { q: "What AV do I need for a party or function?", a: "Usually speakers and a microphone for speeches. For larger rooms add lighting, a screen or projector for slideshows, and someone to run it on the night." },
+    { q: "Does my DJ bring sound and lighting?", a: "Some DJs do. Ask what's included before booking separate AV hire, and check your venue's power and noise limits." },
+  ],
+};
+
+export function categoryFaqs(category: VendorCategory): CategoryFaq[] {
+  return CATEGORY_FAQS[category] ?? [];
 }
 
 export function categoryTips(category: VendorCategory) {

@@ -7,6 +7,7 @@ import {
   absoluteUrl,
   breadcrumbJsonLd,
   categoryDescription,
+  categoryFaqs,
   categoryFromSlug,
   categoryPageEntries,
   categoryPages,
@@ -81,6 +82,7 @@ describe("category landing pages", () => {
       expect(`${p.heading} in Sydney | Evntly`.length).toBeLessThanOrEqual(60);
       expect(`${p.title} in Sydney | Evntly`.length).toBeLessThanOrEqual(60);
       expect(categoryTips(p.category).length).toBeGreaterThanOrEqual(3);
+      expect(categoryFaqs(p.category).length).toBeGreaterThanOrEqual(2);
       const d = categoryDescription(p.category);
       expect(d.length).toBeLessThanOrEqual(160);
       expect(d.length).toBeGreaterThan(70);
@@ -172,7 +174,7 @@ describe("exploreMetadata", () => {
   it("points a lone category filter at the category landing page", () => {
     const m = exploreMetadata({ category: "dj" });
     expect(m.alternates?.canonical).toBe(`${SITE_URL}/sydney/djs`);
-    expect(m.title).toBe("DJs for Hire in Sydney");
+    expect(m.title).toBe("Wedding & Party DJ Hire in Sydney");
     expect(m.robots).toBeUndefined();
   });
 
