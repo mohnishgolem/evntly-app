@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { searchVendors } from "@/lib/data/vendors";
+import { getPackagePrices, searchVendors } from "@/lib/data/vendors";
+import { buildPriceGuide, priceGuideHeading, priceGuidePath } from "@/lib/price-guide";
 import { getCurrentUser } from "@/lib/data/user";
 import { LAUNCH_CITY, type VendorCategory } from "@/lib/config";
 import { ExploreResults } from "@/components/explore-results";
@@ -69,6 +70,9 @@ export default async function CategoryLandingPage({ params }: PageProps<"/sydney
   ]);
   const itemList = vendorItemListJsonLd(`${title} in ${LAUNCH_CITY}`, realListings(vendors));
   const areas = listingLocalities(vendors);
+  const real = realListings(vendors);
+  const hasPriceGuide =
+    buildPriceGuide(category, real, await getPackagePrices(real.map((v) => v.id))) != null;
   const tips = categoryTips(category);
   const faqs = categoryFaqs(category);
   // "event decorators", but "DJs" and "MCs" keep their capitals.
@@ -98,6 +102,14 @@ export default async function CategoryLandingPage({ params }: PageProps<"/sydney
       {areas.length > 0 && (
         <p className="-mt-3 mb-6 max-w-2xl text-sm text-muted-foreground">
           Listed {lower} are based in {areas.join(", ")}. Open a profile to see the areas they cover.
+        </p>
+      )}
+
+      {hasPriceGuide && (
+        <p className="-mt-3 mb-6 text-sm">
+          <Link href={priceGuidePath(category)} className="font-medium text-primary hover:underline">
+            {priceGuideHeading(category)} See real prices &rarr;
+          </Link>
         </p>
       )}
 
