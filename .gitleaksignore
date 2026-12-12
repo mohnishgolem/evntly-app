@@ -32,3 +32,8 @@
 # token_hash "pkce_abcdef123456" that the test posts to the confirm-link
 # action. It's a fixture, not a secret.
 75fef6c1d97b2a9d0eec2257547d456135783fba:tests/unit/quote-code-link.test.ts:generic-api-key:40
+
+# indexnow.ts: generic-api-key took the IndexNow site key. It is public by
+# design: search engines fetch it from the key file in public/ to confirm the
+# site owns the submissions. Not a credential and grants no access.
+8befeffecccf66911e19c9e4a0d7f7072811c013:src/lib/indexnow.ts:generic-api-key:12
