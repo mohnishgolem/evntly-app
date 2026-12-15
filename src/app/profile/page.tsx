@@ -18,7 +18,6 @@ import {
   CircleHelp,
   Lock,
   Gift,
-  Users,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/data/user";
 import { IconTile } from "@/components/ui/icon-tile";
@@ -64,13 +63,15 @@ export default async function ProfilePage() {
   const email = session.user.email as string;
   const supabase = await createClient();
 
-  const [{ count: bookingsCount }, { data: vendorListing }] = await Promise.all([
+  const [{ count: bookingsCount }, { data: vendorListing }, { data: coPlanners }] = await Promise.all([
     supabase
       .from("bookings")
       .select("id", { count: "exact", head: true })
       .eq("client_user_id", session.user.id),
     supabase.rpc("my_service_providers").select("id").limit(1).maybeSingle(),
+    supabase.rpc("my_connections"),
   ]);
+  const coPlannerCount = Array.isArray(coPlanners) ? coPlanners.length : 0;
 
   const [pushPublicKey, referrals] = await Promise.all([getVapidPublicKey(), getReferralSettings()]);
   const savedCount = session.profile?.saved_providers?.length ?? 0;
@@ -112,6 +113,21 @@ export default async function ProfilePage() {
           <p className="text-sm font-semibold">Saved Vendors</p>
           <p className="text-sm text-muted-foreground">{savedCount} saved</p>
         </Link>
+        <Link
+          href="/profile/co-planners"
+          className="col-span-2 flex items-center gap-4 rounded-2xl surface-raised press-3d p-4 transition-colors hover:bg-muted/40"
+        >
+          <Illustration name="my-events" className="size-16 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Co-planners</p>
+            <p className="text-sm text-muted-foreground">
+              {coPlannerCount > 0
+                ? `${coPlannerCount} planning with you`
+                : "Plan your event with family and friends"}
+            </p>
+          </div>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />
+        </Link>
       </div>
 
       {switchTo === "list" && <ListBusinessCard />}
@@ -145,10 +161,11 @@ export default async function ProfilePage() {
         {vendorListing && <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />}
       </div>
 
-      <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
-        {referrals.enabled && <Row icon={Gift} label="Invite friends and vendors" href="/profile/invite" />}
-        <Row icon={Users} label="Co-planners" href="/profile/co-planners" last />
-      </div>
+      {referrals.enabled && (
+        <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
+          <Row icon={Gift} label="Invite friends and vendors" href="/profile/invite" last />
+        </div>
+      )}
 
       <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
         <Row icon={CircleHelp} label="Help & support" href="mailto:hello@evntlyapp.com" />
