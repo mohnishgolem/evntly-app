@@ -57,6 +57,7 @@ export function PaySheet({
   const router = useRouter();
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [discountCents, setDiscountCents] = useState(0);
+  const [discountName, setDiscountName] = useState<string | undefined>();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -70,9 +71,25 @@ export function PaySheet({
       const res = await payMilestone(milestoneId);
       if (res?.clientSecret) {
         setDiscountCents(res.discountCents ?? 0);
+        setDiscountName(res.discountLabel);
         setClientSecret(res.clientSecret);
       } else setError(res?.error ?? "We couldn't open the payment form. Please try again.");
     });
+  }
+
+  /** Reopens the form at the new price; returns why the code wasn't applied, if it wasn't. */
+  async function applyCode(code: string): Promise<string | null> {
+    const res = await payMilestone(milestoneId, code);
+    if (res?.clientSecret) {
+      setDiscountCents(res.discountCents ?? 0);
+      setDiscountName(res.discountLabel);
+      setClientSecret(res.clientSecret);
+      return res.codeError ?? null;
+    }
+    if (res?.codeError) return res.codeError;
+    setClientSecret(null);
+    setError(res?.error ?? "We couldn't open the payment form. Please try again.");
+    return null;
   }
 
   function onPaid() {
@@ -111,9 +128,19 @@ export function PaySheet({
                 <DialogTitle className="text-lg">{kind === "deposit" ? "Pay your deposit" : `Pay for ${name}`}</DialogTitle>
                 <DialogDescription>Evntly holds your payment until it&apos;s released to the vendor.</DialogDescription>
               </DialogHeader>
-              <BookingSummary summary={summary} name={name} amount={amount} priceCents={amountCents} discountCents={discountCents} />
+              <BookingSummary
+                summary={summary}
+                name={name}
+                amount={amount}
+                priceCents={amountCents}
+                discountCents={discountCents}
+                discountName={discountName}
+              />
+              <DiscountCodeField onApply={applyCode} />
               {clientSecret && (
                 <CheckoutElementsProvider
+                  // A new price means a new checkout: remount Stripe's form for it.
+                  key={clientSecret}
                   stripe={getStripe()}
                   options={{
                     clientSecret,
@@ -140,12 +167,14 @@ function BookingSummary({
   amount,
   priceCents,
   discountCents,
+  discountName,
 }: {
   summary: PaySummary;
   name: string;
   amount: string;
   priceCents: number;
   discountCents: number;
+  discountName?: string;
 }) {
   const rows: [string, string][] = [
     ["Vendor", summary.vendorName],
@@ -155,7 +184,7 @@ function BookingSummary({
     ...(discountCents > 0
       ? ([
           ["Vendor's price", formatAud(priceCents)],
-          ["Evntly launch offer", `\u2212${formatAud(discountCents)}`],
+          [discountName ?? "Evntly launch offer", `\u2212${formatAud(discountCents)}`],
         ] as [string, string][])
       : []),
     ["Booking fees", "None"],
@@ -173,6 +202,75 @@ function BookingSummary({
         <dd className="text-xl font-semibold tabular-nums">{amount}</dd>
       </div>
     </dl>
+  );
+}
+
+// "Have a discount code?" opens a small field. Applying a code reopens the
+// payment at the new price (the server checks the code; one discount per
+// payment, the bigger one wins).
+function DiscountCodeField({ onApply }: { onApply: (code: string) => Promise<string | null> }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, startApply] = useTransition();
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="min-h-11 self-start text-sm font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"
+      >
+        Have a discount code?
+      </button>
+    );
+  }
+
+  function apply(e: React.FormEvent) {
+    e.preventDefault();
+    const typed = code.trim();
+    if (!typed) return;
+    setMessage(null);
+    startApply(async () => {
+      const problem = await onApply(typed);
+      setMessage(problem ? { ok: false, text: problem } : { ok: true, text: "Code applied." });
+    });
+  }
+
+  return (
+    <form onSubmit={apply} className="flex flex-col gap-2">
+      <label htmlFor="discount-code" className="text-sm font-medium">
+        Discount code
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="discount-code"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={40}
+          className="min-h-11 flex-1 rounded-full bg-muted px-4 text-sm uppercase ring-1 ring-border placeholder:normal-case focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          placeholder="Enter code"
+          aria-describedby={message ? "discount-code-message" : undefined}
+        />
+        <Button type="submit" variant="outline" disabled={busy || !code.trim()} className="min-h-11">
+          {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+          Apply
+        </Button>
+      </div>
+      {message && (
+        <p
+          id="discount-code-message"
+          role={message.ok ? "status" : "alert"}
+          className={message.ok ? "flex items-center gap-1.5 text-sm text-muted-foreground" : "text-sm text-destructive-text"}
+        >
+          {message.ok && <CircleCheck className="size-4" aria-hidden />}
+          {message.text}
+        </p>
+      )}
+    </form>
   );
 }
 

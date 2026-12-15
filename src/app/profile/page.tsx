@@ -17,6 +17,8 @@ import {
   Bell,
   CircleHelp,
   Lock,
+  Gift,
+  Users,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/data/user";
 import { IconTile } from "@/components/ui/icon-tile";
@@ -25,6 +27,7 @@ import { canSwitchMode } from "@/lib/account-mode";
 import { ListBusinessCard, ModeSwitchPill } from "@/components/site/mode-switch-card";
 import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/lib/actions/auth";
+import { getReferralSettings } from "@/lib/data/referrals";
 
 export const metadata: Metadata = {
   title: "Profile",
@@ -69,7 +72,7 @@ export default async function ProfilePage() {
     supabase.rpc("my_service_providers").select("id").limit(1).maybeSingle(),
   ]);
 
-  const pushPublicKey = await getVapidPublicKey();
+  const [pushPublicKey, referrals] = await Promise.all([getVapidPublicKey(), getReferralSettings()]);
   const savedCount = session.profile?.saved_providers?.length ?? 0;
   const isAdmin = session.profile?.role === "admin";
   // Business accounts switch modes here; customers can add a business.
@@ -140,6 +143,11 @@ export default async function ProfilePage() {
         <Row icon={KeyRound} label="Security (two-factor)" href="/profile/security" />
         <Row icon={Ban} label="Blocked people" href="/profile/blocked" last={!vendorListing} />
         {vendorListing && <Row icon={Store} label="My vendor listing" href="/vendor-dashboard" last />}
+      </div>
+
+      <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
+        {referrals.enabled && <Row icon={Gift} label="Invite friends and vendors" href="/profile/invite" />}
+        <Row icon={Users} label="Connections" href="/profile/connections" last />
       </div>
 
       <div className="mb-6 overflow-hidden rounded-2xl surface-raised">

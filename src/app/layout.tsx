@@ -10,6 +10,7 @@ import { AdConsentBanner } from "@/components/ad-consent-banner";
 import { AppShellCache } from "@/components/app-shell-cache";
 import { LegalGate } from "@/components/legal/legal-gate";
 import { OnboardingGate } from "@/components/help/onboarding-gate";
+import { ReferralClaim } from "@/components/referrals/referral-claim";
 import "./globals.css";
 import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
@@ -159,6 +160,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <Suspense>
           <OnboardingGate />
+        </Suspense>
+        <Suspense>
+          <ReferralClaim />
         </Suspense>
       </body>
     </html>

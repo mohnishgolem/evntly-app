@@ -11,6 +11,7 @@
 // pilot terms (cap, end date, minimum total, self-booking) are enforced in
 // claim_launch_offer by 20261221090000_launch_offer_pilot_terms.sql.
 
+import { isToppedUp } from "./discounts";
 import { formatAud, vendorPayoutAfterRefunds, vendorPayoutCents } from "./money";
 
 export const LAUNCH_OFFER_CENTS = 5000;
@@ -68,7 +69,7 @@ export function launchOfferTeaser(placesLeft: number) {
   return `${formatAud(LAUNCH_OFFER_CENTS)} off your first booking of ${formatAud(LAUNCH_OFFER_MIN_TOTAL_CENTS)} or more through Evntly · ${placesLeft} of ${LAUNCH_OFFER_CAP} left`;
 }
 
-type Amounts = { amount_cents: number; discount_cents?: number | null; refunded_cents?: number | null };
+type Amounts = { amount_cents: number; discount_cents?: number | null; discount_kind?: string | null; refunded_cents?: number | null };
 
 /** What the customer is (or was) charged for a payment. */
 export function chargedCents(m: Amounts) {
@@ -92,10 +93,14 @@ export function discountFits(amountCents: number, commissionBps: number, discoun
 /**
  * What Stripe transfers to the vendor for a payment. A discounted payment is
  * released only unrefunded (its refunds are all-or-nothing), so its payout
- * is the vendor's full share less the discount Evntly pays them separately.
+ * is the vendor's full share, less the discount when it's the launch offer
+ * (which Evntly pays them separately by bank).
  */
 export function stripePayoutCents(m: Amounts, commissionBps: number) {
   const discount = m.discount_cents ?? 0;
+  // A code, referral or credit discount comes out of Evntly's commission:
+  // the vendor's full share still fits in the customer's charge.
+  if (discount > 0 && !isToppedUp(m.discount_kind, discount)) return vendorPayoutCents(m.amount_cents, commissionBps);
   if (discount > 0) return vendorPayoutCents(m.amount_cents, commissionBps) - discount;
   return vendorPayoutAfterRefunds(m.amount_cents, commissionBps, m.refunded_cents ?? 0);
 }

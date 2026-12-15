@@ -2098,6 +2098,138 @@ export type Database = {
           },
         ]
       }
+      customer_credits: {
+        Row: {
+          amount_cents: number
+          created_at: string
+          id: string
+          note: string | null
+          plan_id: string | null
+          reason: string
+          referral_id: string | null
+          user_id: string
+        }
+        Insert: {
+          amount_cents: number
+          created_at?: string
+          id?: string
+          note?: string | null
+          plan_id?: string | null
+          reason: string
+          referral_id?: string | null
+          user_id: string
+        }
+        Update: {
+          amount_cents?: number
+          created_at?: string
+          id?: string
+          note?: string | null
+          plan_id?: string | null
+          reason?: string
+          referral_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      discount_codes: {
+        Row: {
+          active: boolean
+          amount_cents: number | null
+          code: string
+          created_at: string
+          created_by: string | null
+          expires_at: string | null
+          first_booking_only: boolean
+          id: string
+          kind: string
+          max_redemptions: number | null
+          min_total_cents: number
+          note: string | null
+          percent_bps: number | null
+          starts_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          amount_cents?: number | null
+          code: string
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string | null
+          first_booking_only?: boolean
+          id?: string
+          kind: string
+          max_redemptions?: number | null
+          min_total_cents?: number
+          note?: string | null
+          percent_bps?: number | null
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          amount_cents?: number | null
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string | null
+          first_booking_only?: boolean
+          id?: string
+          kind?: string
+          max_redemptions?: number | null
+          min_total_cents?: number
+          note?: string | null
+          percent_bps?: number | null
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      referral_codes: {
+        Row: {
+          code: string
+          created_at: string
+          user_id: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      referrals: {
+        Row: {
+          created_at: string
+          customer_rewarded_at: string | null
+          id: string
+          referee_user_id: string
+          referrer_user_id: string
+          vendor_rewarded_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          customer_rewarded_at?: string | null
+          id?: string
+          referee_user_id: string
+          referrer_user_id: string
+          vendor_rewarded_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          customer_rewarded_at?: string | null
+          id?: string
+          referee_user_id?: string
+          referrer_user_id?: string
+          vendor_rewarded_at?: string | null
+        }
+        Relationships: []
+      }
       payment_milestones: {
         Row: {
           amount_cents: number
@@ -2110,6 +2242,8 @@ export type Database = {
           deliverables: string | null
           description: string | null
           discount_cents: number
+          discount_code_id: string | null
+          discount_kind: string | null
           discount_reserved_until: string | null
           due_date: string | null
           evidence_paths: string[]
@@ -2148,6 +2282,8 @@ export type Database = {
           deliverables?: string | null
           description?: string | null
           discount_cents?: number
+          discount_code_id?: string | null
+          discount_kind?: string | null
           discount_reserved_until?: string | null
           due_date?: string | null
           evidence_paths?: string[]
@@ -2186,6 +2322,8 @@ export type Database = {
           deliverables?: string | null
           description?: string | null
           discount_cents?: number
+          discount_code_id?: string | null
+          discount_kind?: string | null
           discount_reserved_until?: string | null
           due_date?: string | null
           evidence_paths?: string[]
@@ -3328,6 +3466,15 @@ export type Database = {
         Returns: undefined
       }
       my_referral_code: { Args: never; Returns: string }
+      claim_checkout_discount: {
+        Args: { p_amount_cents: number; p_code_id: string | null; p_kind: string; p_milestone_id: string; p_until: string }
+        Returns: number
+      }
+      claim_referral: { Args: { p_code: string }; Returns: boolean }
+      credit_balance: { Args: { p_except_milestone?: string | null; p_user_id: string }; Returns: number }
+      grant_referral_rewards: { Args: { p_plan_id: string }; Returns: number }
+      my_customer_referral_code: { Args: never; Returns: string }
+      my_referral_summary: { Args: never; Returns: { code: string | null; credit_cents: number; joined: number; rewarded: number }[] }
       launch_offer_taken: { Args: never; Returns: number }
       my_referral_stats: {
         Args: never
@@ -3666,6 +3813,8 @@ export type Database = {
           deliverables: string | null
           description: string | null
           discount_cents: number
+          discount_code_id: string | null
+          discount_kind: string | null
           discount_reserved_until: string | null
           due_date: string | null
           evidence_paths: string[]
