@@ -1344,7 +1344,7 @@ describe("launch offer ($50 off, Evntly tops up the vendor by bank)", () => {
   it("charges $50 less when a place is reserved", async () => {
     db({ ...payable(), "rpc:claim_launch_offer": { data: 5000 } });
     openCheckout();
-    expect(await createMilestoneCheckout(milestone.id, "cust-1")).toEqual({ clientSecret: "sec", discountCents: 5000 });
+    expect(await createMilestoneCheckout(milestone.id, "cust-1")).toEqual({ clientSecret: "sec", discountCents: 5000, discountLabel: "Evntly launch offer" });
     expect(claimArgs()).toMatchObject({ p_milestone_id: milestone.id, p_amount_cents: 5000, p_cap: 5 });
     const body = sessionBody();
     expect(body.get("line_items[0][price_data][unit_amount]")).toBe("30000");
@@ -1371,6 +1371,93 @@ describe("launch offer ($50 off, Evntly tops up the vendor by bank)", () => {
     openCheckout();
     await createMilestoneCheckout(milestone.id, "cust-1");
     expect(claimArgs()).toMatchObject({ p_amount_cents: 0 });
+  });
+
+  const save20 = { id: "code-1", code: "SAVE20", kind: "fixed", amount_cents: 2000, percent_bps: null, active: true, starts_at: null, expires_at: null, min_total_cents: 0 };
+  const checkoutDiscountArgs = () =>
+    (current.client.rpc as unknown as { mock: { calls: unknown[][] } }).mock.calls.find((c) => c[0] === "claim_checkout_discount")?.[1];
+
+  it("keeps the launch offer when it saves more than a typed code, and says so", async () => {
+    db({ ...payable(), discount_codes: { data: save20 }, "rpc:claim_launch_offer": { data: 5000 } });
+    openCheckout();
+    const res = await createMilestoneCheckout(milestone.id, "cust-1", { code: "save20" });
+    expect(res).toMatchObject({ clientSecret: "sec", discountCents: 5000, discountLabel: "Evntly launch offer" });
+    expect(res.codeError).toMatch(/bigger discount/);
+    expect(checkoutDiscountArgs()).toBeUndefined();
+  });
+
+  it("applies a code out of Evntly's commission when the launch offer is full", async () => {
+    db({ ...payable(), "rpc:launch_offer_taken": { data: 5 }, discount_codes: { data: save20 }, "rpc:claim_checkout_discount": { data: 2000 } });
+    openCheckout();
+    const res = await createMilestoneCheckout(milestone.id, "cust-1", { code: "SAVE20" });
+    expect(res).toEqual({ clientSecret: "sec", discountCents: 2000, discountLabel: "Code SAVE20" });
+    expect(checkoutDiscountArgs()).toMatchObject({ p_milestone_id: milestone.id, p_kind: "code", p_amount_cents: 2000, p_code_id: "code-1" });
+    const body = sessionBody();
+    expect(body.get("line_items[0][price_data][unit_amount]")).toBe("33000");
+    expect(body.get("metadata[discount_kind]")).toBe("code");
+    expect(body.get("metadata[discount_code_id]")).toBe("code-1");
+    expect(body.get("metadata[launch_offer_cents]")).toBe("0");
+  });
+
+  it("holds a code use for two hours past the session's expiry", async () => {
+    db({ ...payable(), "rpc:launch_offer_taken": { data: 5 }, discount_codes: { data: save20 }, "rpc:claim_checkout_discount": { data: 2000 } });
+    openCheckout();
+    await createMilestoneCheckout(milestone.id, "cust-1", { code: "SAVE20" });
+    const expiresAt = Number(sessionBody().get("expires_at")) * 1000;
+    const until = Date.parse(String((checkoutDiscountArgs() as { p_until: string }).p_until));
+    expect(until - expiresAt).toBe(2 * 60 * 60 * 1000);
+  });
+
+  it("caps a code at Evntly's commission on the payment", async () => {
+    db({
+      ...payable(),
+      "rpc:launch_offer_taken": { data: 5 },
+      discount_codes: { data: { ...save20, amount_cents: 10_000 } },
+      "rpc:claim_checkout_discount": { data: 2450 },
+    });
+    openCheckout();
+    await createMilestoneCheckout(milestone.id, "cust-1", { code: "SAVE20" });
+    // 7% of $350.
+    expect(checkoutDiscountArgs()).toMatchObject({ p_amount_cents: 2450 });
+  });
+
+  it("explains a code it doesn't know, and still opens the payment", async () => {
+    db({ ...payable(), "rpc:launch_offer_taken": { data: 5 }, discount_codes: { data: null }, "rpc:claim_launch_offer": { data: 0 } });
+    openCheckout();
+    const res = await createMilestoneCheckout(milestone.id, "cust-1", { code: "NOPE" });
+    expect(res).toMatchObject({ clientSecret: "sec", discountCents: 0, codeError: "That code isn't valid. Check it and try again." });
+  });
+
+  it("records a code discount with no bank top-up and tells the vendor their payout is unchanged", async () => {
+    db({
+      payment_milestones: { data: { ...milestone, funding_status: "unfunded", payout_status: "not_started", charge_id: null, discount_cents: 2000, discount_kind: "code", discount_code_id: "code-1" } },
+      "payment_milestones:update": { data: { id: milestone.id } },
+      payment_plans: { data: plan },
+      "rpc:claim_milestone_payout": { data: [] },
+    });
+    paidIntent({ amount_received: 33000 });
+    const res = await confirmCheckoutSession(
+      session({
+        amount_total: 33000,
+        metadata: { milestone_id: milestone.id, plan_id: "plan-1", discount_cents: "2000", discount_kind: "code", discount_code_id: "code-1", launch_offer_cents: "0" },
+      }) as never,
+      { source: "webhook" }
+    );
+    expect(res).toMatchObject({ status: "funded", newly: true });
+    const funded = current.writes.find((w) => (w.payload as { funding_status?: string })?.funding_status === "funded")!.payload as Record<string, unknown>;
+    expect(funded).toMatchObject({ discount_cents: 2000, discount_kind: "code", discount_code_id: "code-1" });
+    expect(funded).not.toHaveProperty("vendor_topup_status");
+    const mails = notify.mock.calls.map((c) => c[0] as { subject: string; lines: string[] });
+    expect(mails.find((n) => n.subject.startsWith("Payment received"))!.lines.join(" ")).toMatch(/payout is unchanged/);
+  });
+
+  it("rejects a code discount bigger than Evntly's commission", async () => {
+    db({ payment_milestones: { data: { ...milestone, funding_status: "unfunded", charge_id: null } }, payment_plans: { data: plan } });
+    const res = await confirmCheckoutSession(
+      session({ amount_total: 30000, metadata: { milestone_id: milestone.id, plan_id: "plan-1", discount_cents: "5000", discount_kind: "credit" } }) as never,
+      { source: "webhook" }
+    );
+    expect(res).toMatchObject({ status: "rejected", reason: "amount_mismatch" });
   });
 
   const discounted = { ...milestone, funding_status: "unfunded", payout_status: "not_started", charge_id: null, discount_cents: 5000 };

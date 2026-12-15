@@ -16,6 +16,22 @@ import {
   stripePayoutCents,
   topupAfterFullRefund,
 } from "@/lib/payments/launch-offer";
+import {
+  cappedDiscountCents,
+  checkCodeRules,
+  codeFaceValueCents,
+  codeProblemText,
+  commissionCapCents,
+  discountLabel,
+  isToppedUp,
+  normalizeCode,
+  rankDiscounts,
+  CODE_PATTERN,
+  type CodeProblem,
+  type DiscountKind,
+  type DiscountOption,
+} from "@/lib/payments/discounts";
+import { sessionDiscountOf } from "@/lib/payments/session-discount";
 
 // Everything here runs with the service role and moves money, so every
 // function re-derives eligibility from the database rather than trusting
@@ -281,7 +297,7 @@ export async function releaseMilestone(milestoneId: string): Promise<{ released:
       lines: [
         `${formatAud(payout)} for "${m.name}" is on its way to your Stripe account (the milestone amount less Evntly's commission).`,
         `Stripe pays it to your bank on your payout schedule: estimated ${bankArrivalText(new Date())}.`,
-        ...(m.discount_cents > 0
+        ...(isToppedUp(m.discount_kind, m.discount_cents)
           ? [
               `The customer had Evntly's ${formatAud(m.discount_cents)} launch offer, which Evntly pays for, not you: we'll send you the other ${formatAud(m.discount_cents)} separately by bank transfer and be in touch to arrange it.`,
             ]
@@ -338,6 +354,11 @@ async function completePlanIfDone(admin: Admin, planId: string) {
   if (!open?.length) {
     await admin.from("payment_plans").update({ status: "completed" }).eq("id", planId);
     await logPaymentEvent(admin, planId, null, "system", "plan_completed");
+    // A referred customer's or vendor's completed booking earns their
+    // referrer Evntly credit (once; the database checks every rule).
+    const { data: given, error } = await admin.rpc("grant_referral_rewards", { p_plan_id: planId });
+    if (error) await recordError({ source: "server", message: `grant_referral_rewards failed for plan ${planId}: ${error.message}` });
+    else if (given) await logPaymentEvent(admin, planId, null, "system", "referral_rewarded", { rewards: given });
   }
 }
 
@@ -401,10 +422,20 @@ export async function removeStripeCustomerData(userId: string): Promise<{ remove
  * The caller must already have checked the user is signed in; this checks
  * they're the customer on the plan and that the milestone can be paid now.
  */
+export type CheckoutResult = {
+  clientSecret?: string;
+  discountCents?: number;
+  discountLabel?: string;
+  /** Why the code the customer typed wasn't applied. */
+  codeError?: string;
+  error?: string;
+};
+
 export async function createMilestoneCheckout(
   milestoneId: string,
-  userId: string
-): Promise<{ clientSecret?: string; discountCents?: number; error?: string }> {
+  userId: string,
+  opts: { code?: string } = {}
+): Promise<CheckoutResult> {
   const status = await getPaymentsStatus();
   if (!status.enabled) return { error: "Online payments aren't switched on yet." };
   const admin = requireAdmin();
@@ -443,19 +474,35 @@ export async function createMilestoneCheckout(
   // and reopening the sheet never create a second payment. An open session
   // from an older form (the redirect page or embedded form) is closed first,
   // so only the session recorded on the milestone can ever be paid.
+  // A typed discount code always opens a fresh checkout (at the new price),
+  // after closing the open one.
+  const typedCode = opts.code != null ? normalizeCode(opts.code) : null;
   if (m.checkout_session_id) {
     const existing = await stripe.checkout.sessions.retrieve(m.checkout_session_id).catch(() => null);
+    const paidAlready = async () => {
+      await confirmCheckoutSession(m.checkout_session_id!, { source: "reconcile" });
+      return { error: "This payment has already been made and is being confirmed. Refresh the page in a minute." };
+    };
     // Paid a moment ago but not recorded yet (webhook delayed): record it
     // rather than open a second payment.
-    if (existing?.status === "complete") {
-      await confirmCheckoutSession(existing, { source: "reconcile" });
-      return { error: "This payment has already been made and is being confirmed. Refresh the page in a minute." };
-    }
+    if (existing?.status === "complete") return paidAlready();
     if (existing?.status === "open") {
-      if (existing.ui_mode === "elements" && existing.client_secret) {
-        return { clientSecret: existing.client_secret, discountCents: m.amount_cents - (existing.amount_total ?? m.amount_cents) };
+      if (!typedCode && existing.ui_mode === "elements" && existing.client_secret) {
+        const kept = m.amount_cents - (existing.amount_total ?? m.amount_cents);
+        return {
+          clientSecret: existing.client_secret,
+          discountCents: kept,
+          ...(kept > 0 ? { discountLabel: await labelFor(admin, existing.metadata?.discount_kind ?? "launch_offer", existing.metadata?.discount_code_id) } : {}),
+        };
       }
-      await stripe.checkout.sessions.expire(existing.id);
+      try {
+        await stripe.checkout.sessions.expire(existing.id);
+      } catch {
+        // It may have been paid in the meantime.
+        const again = await stripe.checkout.sessions.retrieve(existing.id).catch(() => null);
+        if (again?.status === "complete") return paidAlready();
+        return { error: "We couldn't update the payment form. Please try again." };
+      }
     }
   }
 
@@ -467,19 +514,52 @@ export async function createMilestoneCheckout(
   const { data: customer } = await admin.auth.admin.getUserById(userId);
   const customerId = await ensureStripeCustomer(admin, stripe, userId, customer.user?.email ?? undefined);
 
-  // Launch offer: reserve the discount for this checkout (or clear an old
-  // reservation). It holds a place until shortly after the session expires.
+  // One discount per payment, whichever saves most: reserve it for this
+  // checkout (or clear an old reservation). The launch offer holds one of its
+  // few places until shortly after the session expires. Credit and code uses
+  // are held for two hours more, so a payment made just before expiry whose
+  // confirmation arrives late can't have its credit or code use taken twice.
   const expiresAt = Math.floor(Date.now() / 1000) + 30 * 60;
-  const offer = await getLaunchOfferStatus();
-  const wantDiscount = offer.open && discountFits(m.amount_cents, plan.commission_bps) ? LAUNCH_OFFER_CENTS : 0;
-  const { data: claimedDiscount, error: offerError } = await admin.rpc("claim_launch_offer", {
-    p_milestone_id: m.id,
-    p_amount_cents: wantDiscount,
-    p_cap: LAUNCH_OFFER_CAP,
-    p_until: new Date((expiresAt + 10 * 60) * 1000).toISOString(),
-  });
-  if (offerError) throw new Error(`claim_launch_offer: ${offerError.message}`);
-  const discountCents = typeof claimedDiscount === "number" ? claimedDiscount : 0;
+  const until = new Date((expiresAt + 10 * 60) * 1000).toISOString();
+  const longUntil = new Date((expiresAt + 2 * 60 * 60) * 1000).toISOString();
+  const { options, codeProblem, codeMinTotal, codeText } = await discountOptions(admin, { m, plan, userId, typedCode });
+  let discountCents = 0;
+  let discountKind: DiscountKind | null = null;
+  let discountCodeId: string | null = null;
+  let codeRefused = false;
+  for (const option of rankDiscounts(options)) {
+    const claimed =
+      option.kind === "launch_offer"
+        ? await admin.rpc("claim_launch_offer", { p_milestone_id: m.id, p_amount_cents: option.cents, p_cap: LAUNCH_OFFER_CAP, p_until: until })
+        : await admin.rpc("claim_checkout_discount", {
+            p_milestone_id: m.id,
+            p_kind: option.kind,
+            p_amount_cents: option.cents,
+            p_code_id: option.codeId ?? null,
+            p_until: longUntil,
+          });
+    if (claimed.error) throw new Error(`claim ${option.kind} discount: ${claimed.error.message}`);
+    if (typeof claimed.data === "number" && claimed.data > 0) {
+      discountCents = claimed.data;
+      discountKind = option.kind;
+      discountCodeId = option.codeId ?? null;
+      break;
+    }
+    if (option.kind === "code") codeRefused = true;
+  }
+  if (!discountKind) {
+    // Nothing applies: clear any reservation left from an earlier checkout.
+    const { error: clearError } = await admin.rpc("claim_launch_offer", { p_milestone_id: m.id, p_amount_cents: 0, p_cap: LAUNCH_OFFER_CAP, p_until: until });
+    if (clearError) throw new Error(`clear discount: ${clearError.message}`);
+  }
+  let codeError: string | undefined;
+  if (typedCode) {
+    if (codeProblem) codeError = codeProblemText(codeProblem, { minTotalCents: codeMinTotal });
+    else if (discountKind !== "code") {
+      codeError = !codeRefused && discountKind ? codeProblemText("smaller") : codeProblemText("unavailable");
+    }
+  }
+  const label = discountKind ? discountLabel(discountKind, codeText) : undefined;
   const chargeCents = m.amount_cents - discountCents;
 
   const session = await stripe.checkout.sessions.create({
@@ -502,7 +582,11 @@ export async function createMilestoneCheckout(
           product_data: {
             name: `${booking?.provider_name ?? "Vendor"} — ${m.name}`,
             description:
-              (discountCents > 0 ? `${formatAud(m.amount_cents)} less Evntly's ${formatAud(discountCents)} launch offer. ` : "") +
+              (discountKind === "launch_offer"
+                ? `${formatAud(m.amount_cents)} less Evntly's ${formatAud(discountCents)} launch offer. `
+                : discountCents > 0
+                  ? `${formatAud(m.amount_cents)} less ${formatAud(discountCents)} (${label}). `
+                  : "") +
               (m.kind === "deposit"
                 ? "Booking deposit. Held by Evntly and released to the vendor when they confirm your booking."
                 : "Held by Evntly and released to the vendor when you approve this milestone."),
@@ -513,16 +597,96 @@ export async function createMilestoneCheckout(
     payment_intent_data: {
       transfer_group: plan.transfer_group,
       description: `Evntly booking ${plan.booking_id}: ${m.name}`,
-      metadata: { milestone_id: m.id, plan_id: plan.id, booking_id: plan.booking_id, launch_offer_cents: String(discountCents) },
+      metadata: { milestone_id: m.id, plan_id: plan.id, booking_id: plan.booking_id, ...discountMetadata(discountCents, discountKind, discountCodeId) },
     },
-    metadata: { milestone_id: m.id, plan_id: plan.id, launch_offer_cents: String(discountCents) },
+    metadata: { milestone_id: m.id, plan_id: plan.id, ...discountMetadata(discountCents, discountKind, discountCodeId) },
     expires_at: expiresAt,
   });
 
   await admin.from("payment_milestones").update({ checkout_session_id: session.id }).eq("id", m.id);
   await logPaymentEvent(admin, plan.id, m.id, "customer", "checkout_started");
   if (!session.client_secret) throw new Error(`Session ${session.id} has no client secret`);
-  return { clientSecret: session.client_secret, discountCents };
+  return { clientSecret: session.client_secret, discountCents, ...(label ? { discountLabel: label } : {}), ...(codeError ? { codeError } : {}) };
+}
+
+/** The discount a checkout was opened with, carried on the session so confirming it can check the amount. */
+function discountMetadata(cents: number, kind: DiscountKind | null, codeId: string | null): Record<string, string> {
+  return {
+    discount_cents: String(cents),
+    ...(kind ? { discount_kind: kind } : {}),
+    ...(codeId ? { discount_code_id: codeId } : {}),
+    // Read by older deployments while a release rolls out.
+    launch_offer_cents: kind === "launch_offer" ? String(cents) : "0",
+  };
+}
+
+async function labelFor(admin: Admin, kind: string, codeId: string | null | undefined) {
+  if (kind !== "code" || !codeId) return discountLabel(kind);
+  const { data } = await admin.from("discount_codes").select("code").eq("id", codeId).maybeSingle();
+  return discountLabel(kind, data?.code);
+}
+
+async function appSettingNumber(admin: Admin, key: string, fallback: number) {
+  const { data } = await admin.from("app_settings").select("value").eq("key", key).maybeSingle();
+  const n = Number(data?.value);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+/**
+ * Every discount this payment could have, at what it would save. The
+ * database re-checks each one when it's reserved.
+ */
+async function discountOptions(
+  admin: Admin,
+  { m, plan, userId, typedCode }: { m: Milestone; plan: Plan; userId: string; typedCode: string | null }
+): Promise<{ options: DiscountOption[]; codeProblem: CodeProblem | null; codeMinTotal?: number; codeText: string | null }> {
+  const options: DiscountOption[] = [];
+  let codeProblem: CodeProblem | null = null;
+  let codeMinTotal: number | undefined;
+  let codeText: string | null = null;
+
+  // A code typed now, or one applied to this payment in an earlier checkout.
+  let code: Database["public"]["Tables"]["discount_codes"]["Row"] | null = null;
+  if (typedCode != null) {
+    if (!CODE_PATTERN.test(typedCode)) codeProblem = "format";
+    else {
+      const { data } = await admin.from("discount_codes").select("*").eq("code", typedCode).maybeSingle();
+      if (!data) codeProblem = "unknown";
+      code = data;
+    }
+  } else if (m.discount_kind === "code" && m.discount_code_id) {
+    const { data } = await admin.from("discount_codes").select("*").eq("id", m.discount_code_id).maybeSingle();
+    code = data;
+  }
+  if (code) {
+    codeText = code.code;
+    const problem = checkCodeRules(code, plan.total_cents ?? 0, new Date());
+    if (problem) {
+      if (typedCode != null) codeProblem = problem;
+      codeMinTotal = code.min_total_cents;
+    } else {
+      options.push({ kind: "code", cents: cappedDiscountCents(codeFaceValueCents(code, m.amount_cents), m.amount_cents, plan.commission_bps), codeId: code.id });
+    }
+  }
+
+  const referralsOn = (await admin.from("app_settings").select("value").eq("key", "referrals_enabled").maybeSingle()).data?.value === "true";
+  if (referralsOn) {
+    const { data: referral } = await admin.from("referrals").select("id").eq("referee_user_id", userId).maybeSingle();
+    if (referral) {
+      const friendCents = await appSettingNumber(admin, "referral_friend_cents", 2000);
+      options.push({ kind: "referral", cents: cappedDiscountCents(friendCents, m.amount_cents, plan.commission_bps) });
+    }
+  }
+
+  const { data: balance } = await admin.rpc("credit_balance", { p_user_id: userId, p_except_milestone: m.id });
+  if (typeof balance === "number" && balance > 0) {
+    options.push({ kind: "credit", cents: cappedDiscountCents(balance, m.amount_cents, plan.commission_bps) });
+  }
+
+  const offer = await getLaunchOfferStatus();
+  if (offer.open && discountFits(m.amount_cents, plan.commission_bps)) options.push({ kind: "launch_offer", cents: LAUNCH_OFFER_CENTS });
+
+  return { options, codeProblem, codeMinTotal, codeText };
 }
 
 // ── Confirming a payment ─────────────────────────────────────────────────
@@ -603,15 +767,17 @@ export async function confirmCheckoutSession(
   if (session.metadata?.plan_id && session.metadata.plan_id !== m.plan_id) {
     return rejectPayment(admin, opts.source, "plan_mismatch", session.id, m);
   }
-  // A launch-offer checkout charges the payment less the discount it was
+  // A discounted checkout charges the payment less the discount it was
   // opened with. The session carries that discount, so a later checkout
-  // that changed the milestone's reservation can't make this payment
-  // look wrong; it may only be 0 or the offer amount.
-  const sessionDiscount = session.metadata?.launch_offer_cents != null ? Number(session.metadata.launch_offer_cents) : (m.discount_cents ?? 0);
-  if (sessionDiscount !== 0 && sessionDiscount !== LAUNCH_OFFER_CENTS) {
+  // that changed the milestone's reservation can't make this payment look
+  // wrong. The launch offer may only be its own amount; any other discount
+  // no more than Evntly's commission on the payment.
+  const sessionDiscount = sessionDiscountOf(session, m);
+  if (!sessionDiscount) return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
+  const { cents: discountCents, kind: discountKind, codeId: discountCodeId } = sessionDiscount;
+  if (discountCents > 0 && discountKind !== "launch_offer" && discountCents > commissionCapCents(m.amount_cents, plan.commission_bps)) {
     return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
   }
-  const discountCents = sessionDiscount;
   const expectedCents = m.amount_cents - discountCents;
   if (session.mode !== "payment" || session.currency !== CURRENCY || session.amount_total !== expectedCents) {
     return rejectPayment(admin, opts.source, "amount_mismatch", session.id, m);
@@ -662,8 +828,10 @@ export async function confirmCheckoutSession(
       webhook_confirmed_at: opts.source === "webhook" ? now : null,
       last_error: null,
       discount_cents: discountCents,
+      discount_kind: discountCents > 0 ? discountKind : null,
+      discount_code_id: discountCents > 0 && discountKind === "code" ? discountCodeId : null,
       discount_reserved_until: null,
-      ...(discountCents > 0 ? { vendor_topup_status: "owed" } : {}),
+      ...(isToppedUp(discountKind, discountCents) ? { vendor_topup_status: "owed" } : {}),
     })
     .eq("id", m.id)
     .eq("checkout_session_id", session.id)
@@ -682,7 +850,7 @@ export async function confirmCheckoutSession(
   await logPaymentEvent(admin, plan.id, m.id, "system", "payment_received", {
     amount_cents: expectedCents,
     source: opts.source,
-    ...(discountCents > 0 ? { launch_offer_cents: discountCents } : {}),
+    ...(discountCents > 0 ? { discount_cents: discountCents, discount_kind: discountKind } : {}),
   });
   if (opts.source !== "webhook") {
     console.info(JSON.stringify({ event: "payment_confirmed_without_webhook", source: opts.source, milestone_id: m.id }));
@@ -695,7 +863,9 @@ export async function confirmCheckoutSession(
       `${formatAud(m.amount_cents)} for "${m.name}" is now held by Evntly.`,
       ...(discountCents > 0
         ? [
-            `The customer paid ${formatAud(expectedCents)} with Evntly's ${formatAud(discountCents)} launch offer. Evntly pays that ${formatAud(discountCents)}, not you: your price stays the same.`,
+            isToppedUp(discountKind, discountCents)
+              ? `The customer paid ${formatAud(expectedCents)} with Evntly's ${formatAud(discountCents)} launch offer. Evntly pays that ${formatAud(discountCents)}, not you: your price stays the same.`
+              : `The customer paid ${formatAud(expectedCents)} with a ${formatAud(discountCents)} Evntly discount. It comes out of Evntly's commission, not your price: your payout is unchanged.`,
           ]
         : []),
       m.kind === "deposit"
@@ -710,7 +880,9 @@ export async function confirmCheckoutSession(
     heading: "Thanks, your payment is confirmed",
     lines: [
       discountCents > 0
-        ? `We've received ${formatAud(expectedCents)} for "${m.name}": ${formatAud(m.amount_cents)} less Evntly's ${formatAud(discountCents)} launch offer.`
+        ? discountKind === "launch_offer"
+          ? `We've received ${formatAud(expectedCents)} for "${m.name}": ${formatAud(m.amount_cents)} less Evntly's ${formatAud(discountCents)} launch offer.`
+          : `We've received ${formatAud(expectedCents)} for "${m.name}": ${formatAud(m.amount_cents)} less ${formatAud(discountCents)} (${discountLabel(discountKind)}).`
         : `We've received ${formatAud(m.amount_cents)} for "${m.name}".`,
       m.kind === "deposit"
         ? "Evntly holds it until your vendor confirms the booking, then releases it to them."

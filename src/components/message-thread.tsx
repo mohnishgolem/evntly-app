@@ -57,11 +57,14 @@ export function MessageThread({
   conversationId,
   messages,
   counterpartName,
+  showSenderNames = false,
   closedReason,
 }: {
   conversationId: string;
   messages: Message[];
   counterpartName: string;
+  /** More than two people in the thread (co-planners): label each message with its sender. */
+  showSenderNames?: boolean;
   /** Set when a block stops new messages; replaces the composer. */
   closedReason?: string;
 }) {
@@ -172,7 +175,7 @@ export function MessageThread({
             return (
               <div key={m.id} className={cn("flex flex-col", isSelf ? "items-end" : "items-start")}>
                 <span className="mb-0.5 text-xs text-muted-foreground">
-                  {isSelf ? "You" : counterpartName}
+                  {isSelf ? "You" : showSenderNames ? (m.sender_name ?? counterpartName) : counterpartName}
                 </span>
                 {m.attachment_file_uri && (
                   <MessageAttachment

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { PlanEditor } from "@/components/payments/plan-editor";
+import { customerDiscountNote, vendorDiscountNote } from "@/lib/payments/discounts";
 import { MilestoneAdminActions } from "@/components/payments/admin-payment-actions";
 import { PaySheet, type PaySummary } from "@/components/payments/pay-sheet";
 import {
@@ -40,6 +41,7 @@ export type PaymentMilestone = {
   refunded_cents?: number;
   /** Evntly's launch offer taken off what the customer pays (Evntly pays it to the vendor). */
   discount_cents?: number;
+  discount_kind?: string | null;
   /** A Checkout session exists that may have been paid but isn't recorded yet. */
   payment_in_flight?: boolean;
   vendor_note: string | null;
@@ -359,8 +361,8 @@ function MilestoneCard({
             {(m.discount_cents ?? 0) > 0 && !unpaid && (
               <span>
                 {role === "vendor"
-                  ? `Customer paid ${formatAud(m.amount_cents - m.discount_cents!)}; Evntly pays you the ${formatAud(m.discount_cents!)} launch offer separately`
-                  : `You paid ${formatAud(m.amount_cents - m.discount_cents!)} with Evntly's ${formatAud(m.discount_cents!)} launch offer`}
+                  ? vendorDiscountNote(m.discount_kind, m.amount_cents, m.discount_cents!)
+                  : customerDiscountNote(m.discount_kind, m.amount_cents, m.discount_cents!)}
               </span>
             )}
             {m.due_date && (

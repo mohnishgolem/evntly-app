@@ -26,7 +26,15 @@ import {
 } from "@/lib/payments/server";
 import { formatAud } from "@/lib/payments/money";
 
-export type PaymentActionState = { error?: string; success?: boolean; url?: string; clientSecret?: string; discountCents?: number } | null;
+export type PaymentActionState = {
+  error?: string;
+  success?: boolean;
+  url?: string;
+  clientSecret?: string;
+  discountCents?: number;
+  discountLabel?: string;
+  codeError?: string;
+} | null;
 
 // Redirect targets for Stripe-hosted pages. Only our own origins: production,
 // this project's Vercel previews, and local dev.
@@ -265,13 +273,15 @@ export async function disputeMilestone(milestoneId: string, note: string): Promi
 
 // ── Customer: pay a milestone (Stripe Checkout) ──────────────────────────
 
-export async function payMilestone(milestoneId: string): Promise<PaymentActionState> {
+/** Opens (or reopens) the payment form. `code` is a discount code the customer typed. */
+export async function payMilestone(milestoneId: string, code?: string): Promise<PaymentActionState> {
   if (!z.string().uuid().safeParse(milestoneId).success) return { error: "Payment not found." };
+  if (code !== undefined && (typeof code !== "string" || code.length > 40)) return { codeError: "That code isn't valid. Check it and try again." };
   const { user } = await signedIn();
   if (!user) return { error: "Please log in again." };
   if (!(await checkRateLimit("paymentUser", user.id))) return { error: RATE_LIMIT_ERROR };
   try {
-    return await createMilestoneCheckout(milestoneId, user.id);
+    return await createMilestoneCheckout(milestoneId, user.id, code !== undefined ? { code } : {});
   } catch (err) {
     console.error("checkout failed", err);
     return { error: "We couldn't open the payment form. Please try again." };
