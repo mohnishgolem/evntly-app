@@ -12,6 +12,7 @@ declare
   v_booking text; v_booking2 text; v_plan uuid; v_plan2 uuid; v_m1 uuid; v_m2 uuid; v_m3 uuid; v_code uuid; v_code2 uuid; r int; b boolean; t text;
   until timestamptz := now() + interval '40 minutes';
 begin
+  perform set_config('request.jwt.claims', '', true);
   insert into auth.users (id, email, aud, role, instance_id, created_at) values
     (v_vendor, 'dc-vendor@example.invalid', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', now()),
     (v_cust, 'dc-cust@example.invalid', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', now()),
