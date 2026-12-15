@@ -55,6 +55,8 @@ begin
   -- Reads.
   select count(*) into n from public.bookings where id = b_id;
   results := results || jsonb_build_object('step', '3 member reads booking', 'pass', n = 1);
+  select string_agg(role || '/' || name, ',' order by role) into s from public.booking_people(b_id);
+  results := results || jsonb_build_object('step', '3b member sees who is planning', 'pass', s = 'customer/Cara C.,member/Mo M.', 'got', s);
   select count(*) into n from public.payment_plans where booking_id = b_id;
   results := results || jsonb_build_object('step', '4 member cannot read payment plan', 'pass', n = 0);
   select count(*) into n from public.job_cards where booking_id = b_id;
@@ -64,11 +66,13 @@ begin
   update public.bookings set status = 'cancelled' where id = b_id;
   get diagnostics n = row_count;
   results := results || jsonb_build_object('step', '6 member cannot cancel', 'pass', n = 0);
-  begin perform public.respond_to_payment_plan(plan_id, true, null); ok := false; exception when others then ok := true; end;
-  results := results || jsonb_build_object('step', '7 member cannot agree the payment plan', 'pass', ok);
+  s := null;
+  begin perform public.respond_to_payment_plan(plan_id, true, null); ok := false; exception when others then ok := true; s := sqlerrm; end;
+  results := results || jsonb_build_object('step', '7 member cannot agree the payment plan', 'pass', ok, 'got', s);
+  s := null;
   begin perform public.open_booking_dispute(b_id, 'no_show', 'The vendor did not turn up to the event at all.', null); ok := false;
-  exception when others then ok := true; end;
-  results := results || jsonb_build_object('step', '8 member cannot open a dispute', 'pass', ok);
+  exception when others then ok := true; s := sqlerrm; end;
+  results := results || jsonb_build_object('step', '8 member cannot open a dispute', 'pass', ok, 'got', s);
   begin perform public.create_booking_invite(b_id); ok := false; exception when others then ok := true; end;
   results := results || jsonb_build_object('step', '9 member cannot invite', 'pass', ok);
 
@@ -100,8 +104,8 @@ begin
     insert into public.reviews (provider_id, booking_id, reviewer_email, reviewer_user_id, rating, comment)
     values (sp_id, b_id, 'conn-member@example.invalid', m_id, 5, 'Great');
     ok := false;
-  exception when others then ok := true; end;
-  results := results || jsonb_build_object('step', '15 member cannot review', 'pass', ok);
+  exception when others then ok := true; s := sqlerrm; end;
+  results := results || jsonb_build_object('step', '15 member cannot review', 'pass', ok, 'got', s);
 
   -- Outsider.
   perform set_config('request.jwt.claims', json_build_object('sub', o_id, 'role', 'authenticated', 'email', 'conn-outsider@example.invalid')::text, true);

@@ -663,25 +663,32 @@ $$;
 revoke execute on function public.my_connections() from public, anon;
 grant execute on function public.my_connections() to authenticated;
 
--- Member names for the booking page (customer, vendor and members of it).
+-- Who is planning a booking, for its page: the customer who booked it
+-- (role 'customer') and its members. Visible to the customer, vendor and members.
 create or replace function public.booking_people(p_booking_id text)
-returns table (user_id uuid, name text, avatar_url text, is_me boolean, joined_at timestamptz)
+returns table (user_id uuid, name text, avatar_url text, is_me boolean, joined_at timestamptz, role text)
 language sql
 stable
 security definer
 set search_path to ''
 as $$
-  select bm.user_id,
+  with people as (
+    select b.client_user_id as user_id, b.created_at as joined_at, 'customer'::text as role
+    from public.bookings b where b.id = p_booking_id and b.client_user_id is not null
+    union all
+    select bm.user_id, bm.created_at, 'member' from public.booking_members bm where bm.booking_id = p_booking_id
+  )
+  select p.user_id,
          public.short_display_name(u.raw_user_meta_data ->> 'full_name', u.email, 'Evntly member'),
          coalesce(nullif(pu.avatar_url, ''), nullif(u.raw_user_meta_data ->> 'avatar_url', '')),
-         bm.user_id = (select auth.uid()),
-         bm.created_at
-  from public.booking_members bm
-  join auth.users u on u.id = bm.user_id
-  left join public.users pu on pu.id = bm.user_id::text
-  where bm.booking_id = p_booking_id
-    and public.booking_role(p_booking_id) is not null
-  order by bm.created_at;
+         p.user_id = (select auth.uid()),
+         p.joined_at,
+         p.role
+  from people p
+  join auth.users u on u.id = p.user_id
+  left join public.users pu on pu.id = p.user_id::text
+  where public.booking_role(p_booking_id) is not null
+  order by p.role = 'member', p.joined_at;
 $$;
 revoke execute on function public.booking_people(text) from public, anon;
 grant execute on function public.booking_people(text) to authenticated;
