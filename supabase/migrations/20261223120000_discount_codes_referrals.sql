@@ -66,6 +66,27 @@ alter table public.payment_milestones
 update public.payment_milestones set discount_kind = 'launch_offer'
   where discount_cents > 0 and discount_kind is null;
 
+-- The app deployed before this migration writes discount_cents without a
+-- kind (only the launch offer existed). Fill the kind in, and clear it with
+-- the discount, so those writes still pass the check below until the new
+-- code is live.
+create or replace function public.payment_milestones_discount_kind_default()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if coalesce(new.discount_cents, 0) = 0 then
+    new.discount_kind := null;
+    new.discount_code_id := null;
+  elsif new.discount_kind is null then
+    new.discount_kind := 'launch_offer';
+  end if;
+  return new;
+end; $$;
+revoke all on function public.payment_milestones_discount_kind_default() from public, anon, authenticated;
+drop trigger if exists payment_milestones_discount_kind_default on public.payment_milestones;
+create trigger payment_milestones_discount_kind_default
+  before insert or update of discount_cents, discount_kind, discount_code_id on public.payment_milestones
+  for each row execute function public.payment_milestones_discount_kind_default();
+
 alter table public.payment_milestones drop constraint if exists payment_milestones_discount_kind_check;
 alter table public.payment_milestones add constraint payment_milestones_discount_kind_check
   check (
@@ -141,7 +162,14 @@ revoke all on function public.discount_in_use(public.payment_milestones, boolean
 create or replace function public.credit_balance(p_user_id uuid, p_except_milestone uuid default null)
 returns integer language sql stable security definer set search_path = '' as $$
   select greatest(0,
-    coalesce((select sum(amount_cents) from public.customer_credits where user_id = p_user_id), 0)
+    coalesce((
+        select sum(cc.amount_cents) from public.customer_credits cc
+        where cc.user_id = p_user_id
+          and (cc.plan_id is null or not exists (
+            select 1 from public.payment_milestones pm
+            where pm.plan_id = cc.plan_id and pm.funding_status in ('refunded', 'partially_refunded')
+          ))
+      ), 0)
     - coalesce((
         select sum(pm.discount_cents) from public.payment_milestones pm
           join public.payment_plans pp on pp.id = pm.plan_id
@@ -297,6 +325,10 @@ begin
        or (c.first_booking_only and not v_first) then
       v_amount := 0;
     else
+      v_amount := least(v_amount, case
+        when c.kind = 'fixed' then coalesce(c.amount_cents, 0)
+        when c.kind = 'percent' then floor(m.amount_cents::numeric * coalesce(c.percent_bps, 0) / 10000)::integer
+        else 0 end);
       -- One use per customer (a refunded use still counts).
       select count(*) into v_used
         from public.payment_milestones pm join public.payment_plans pp on pp.id = pm.plan_id
@@ -310,7 +342,18 @@ begin
       end if;
     end if;
   elsif p_kind = 'referral' then
-    if not exists (select 1 from public.referrals r where r.referee_user_id = v_customer)
+    v_amount := least(v_amount, coalesce((select value::integer from public.app_settings where key = 'referral_friend_cents'), 2000));
+    if coalesce((select value from public.app_settings where key = 'referrals_enabled'), 'false') <> 'true'
+       or not exists (select 1 from public.referrals r where r.referee_user_id = v_customer)
+       -- Customer and vendor brought in by the same person: no welcome.
+       or exists (
+         select 1 from public.referrals rc
+           join public.referrals rv on rv.referrer_user_id = rc.referrer_user_id
+           left join public.bookings b on b.id = p.booking_id
+           left join public.service_providers sp on sp.id = b.provider_id
+         where rc.referee_user_id = v_customer
+           and rv.referee_user_id in (p.vendor_user_id, b.provider_owner_user_id, sp.owner_user_id)
+       )
        or coalesce(p.total_cents, 0) < coalesce((select value::integer from public.app_settings where key = 'referral_min_total_cents'), 30000)
        or not v_first
        or exists (
@@ -415,16 +458,38 @@ declare
   r public.referrals;
   v_amount integer;
   v_given integer := 0;
+  v_owner uuid;
+  v_listing_owner uuid;
 begin
   select * into p from public.payment_plans where id = p_plan_id;
   if not found or p.status <> 'completed' then return 0; end if;
+  select b.provider_owner_user_id, sp.owner_user_id into v_owner, v_listing_owner
+    from public.bookings b left join public.service_providers sp on sp.id = b.provider_id
+    where b.id = p.booking_id;
+  -- Booking your own listing earns nobody anything.
+  if p.customer_user_id = p.vendor_user_id
+     or p.customer_user_id in (v_owner, v_listing_owner) then
+    return 0;
+  end if;
+  -- Customer and vendor referred by the same person: no rewards.
+  if exists (
+    select 1 from public.referrals rc join public.referrals rv on rv.referrer_user_id = rc.referrer_user_id
+    where rc.referee_user_id = p.customer_user_id
+      and rv.referee_user_id in (p.vendor_user_id, v_owner, v_listing_owner)
+  ) then
+    return 0;
+  end if;
   if coalesce((select value from public.app_settings where key = 'referrals_enabled'), 'false') <> 'true' then return 0; end if;
   v_amount := coalesce((select value::integer from public.app_settings where key = 'referral_reward_cents'), 2000);
   if v_amount <= 0 then return 0; end if;
 
   -- The referred person booked as a customer.
   select * into r from public.referrals where referee_user_id = p.customer_user_id for update;
-  if found and r.customer_rewarded_at is null and r.referrer_user_id <> p.vendor_user_id
+  if found then perform pg_advisory_xact_lock(hashtext('evntly_referral_reward:' || r.referrer_user_id::text)); end if;
+  if found and r.customer_rewarded_at is null
+     and r.referrer_user_id is distinct from p.vendor_user_id
+     and r.referrer_user_id is distinct from v_owner
+     and r.referrer_user_id is distinct from v_listing_owner
      and (select count(*) from public.customer_credits where user_id = r.referrer_user_id and reason in ('referral_customer', 'referral_vendor')) < 20
      and exists (select 1 from public.payment_milestones pm where pm.plan_id = p.id and pm.payout_status = 'paid') then
     insert into public.customer_credits (user_id, amount_cents, reason, referral_id, plan_id)
@@ -438,6 +503,7 @@ begin
 
   -- The referred person was the vendor.
   select * into r from public.referrals where referee_user_id = p.vendor_user_id for update;
+  if found then perform pg_advisory_xact_lock(hashtext('evntly_referral_reward:' || r.referrer_user_id::text)); end if;
   if found and r.vendor_rewarded_at is null and r.referrer_user_id <> p.customer_user_id
      and (select count(*) from public.customer_credits where user_id = r.referrer_user_id and reason in ('referral_customer', 'referral_vendor')) < 20
      and exists (select 1 from public.payment_milestones pm where pm.plan_id = p.id and pm.payout_status = 'paid') then

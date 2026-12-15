@@ -1,7 +1,7 @@
 -- Discount codes, referrals and credit (20261223120000), against a real
 -- database. Runs everything in one transaction and rolls it back:
---   { echo begin; cat supabase/migrations/20261223120000_discount_codes_referrals.sql \
---       supabase/tests/discounts_referrals_regression.sql; echo rollback; } \
+--   { echo 'begin;'; cat supabase/migrations/20261223120000_discount_codes_referrals.sql \
+--       supabase/tests/discounts_referrals_regression.sql; echo 'rollback;'; } \
 --   | docker exec -i supabase_db_evntly-qa psql -U postgres -v ON_ERROR_STOP=1 -q
 -- (On a database without the launch-offer migrations, cat
 -- 20261220090000_launch_offer.sql and 20261221090000_launch_offer_pilot_terms.sql first.)
@@ -144,5 +144,76 @@ begin
   -- Launch offer still works and tags its kind.
   r := public.claim_launch_offer(v_m1, 5000, 5, until);
   raise notice 'launch claim on old-account plan: %', r;
+
+  -- ── Review fixes ──
+  declare
+    v_c3 uuid := gen_random_uuid(); v_v3 uuid := gen_random_uuid(); v_s uuid := gen_random_uuid();
+    v_b3 text; v_p3 uuid; v_m4 uuid; v_code3 uuid; x int;
+  begin
+    perform set_config('request.jwt.claims', '', true);
+    insert into auth.users (id, email, aud, role, instance_id, created_at) values
+      (v_c3, 'dc-c3@example.invalid', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', now()),
+      (v_v3, 'dc-v3@example.invalid', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', now()),
+      (v_s, 'dc-s@example.invalid', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', now());
+
+    -- One person referred both the customer and the vendor: no welcome, no reward.
+    insert into public.referrals (referrer_user_id, referee_user_id) values (v_ref, v_c3), (v_ref, v_v3);
+    insert into public.bookings (provider_id, provider_name, provider_owner_email, service_type, event_date, total_price, status, escrow_status, client_email, client_name)
+    values ((select id from public.service_providers where is_demo limit 1), 'DC V3', 'dc-v3@example.invalid', 'dj', current_date + 50, 300, 'pending', 'unpaid', 'dc-c3@example.invalid', 'DC C3')
+    returning id into v_b3;
+    insert into public.payment_plans (booking_id, vendor_user_id, customer_user_id, plan_type, total_cents, status, commission_bps)
+      values (v_b3, v_v3, v_c3, 'full', 30000, 'agreed', 700) returning id into v_p3;
+    insert into public.payment_milestones (plan_id, position, kind, name, amount_cents) values (v_p3, 0, 'full', 'All', 30000) returning id into v_m4;
+    r := public.claim_checkout_discount(v_m4, 'referral', 2000, null, until);
+    assert r = 0, 'ring: no welcome, got ' || r;
+    update public.payment_milestones set funding_status = 'funded', payout_status = 'paid' where id = v_m4;
+    update public.payment_plans set status = 'completed' where id = v_p3;
+    assert public.grant_referral_rewards(v_p3) = 0, 'ring: no rewards';
+
+    -- Booking a listing you own earns the referrer nothing (vendor id differs).
+    insert into public.referrals (referrer_user_id, referee_user_id) values (v_ref, v_s);
+    insert into public.bookings (provider_id, provider_name, provider_owner_email, provider_owner_user_id, service_type, event_date, total_price, status, escrow_status, client_email, client_name, client_user_id)
+    values ((select id from public.service_providers where is_demo limit 1), 'DC S', 'dc-s@example.invalid', v_s, 'dj', current_date + 55, 300, 'pending', 'unpaid', 'dc-s@example.invalid', 'DC S', v_s)
+    returning id into v_b3;
+    insert into public.payment_plans (booking_id, vendor_user_id, customer_user_id, plan_type, total_cents, status, commission_bps)
+      values (v_b3, v_vendor, v_s, 'full', 30000, 'completed', 700) returning id into v_p3;
+    insert into public.payment_milestones (plan_id, position, kind, name, amount_cents, funding_status, payout_status)
+      values (v_p3, 0, 'full', 'All', 30000, 'funded', 'paid');
+    assert public.grant_referral_rewards(v_p3) = 0, 'own listing: no reward';
+    raise notice 'ok self-booking and ring';
+
+    -- The database sets amounts itself: welcome at referral_friend_cents, code at its face value.
+    delete from public.referrals where referee_user_id = v_v3; -- now only the customer was referred
+    update public.payment_milestones set funding_status = 'unfunded', payout_status = 'not_started' where plan_id in (select id from public.payment_plans where customer_user_id = v_c3);
+    update public.payment_plans set status = 'agreed', total_cents = 200000 where customer_user_id = v_c3;
+    update public.payment_milestones set amount_cents = 200000 where plan_id in (select id from public.payment_plans where customer_user_id = v_c3) returning id into v_m4;
+    r := public.claim_checkout_discount(v_m4, 'referral', 999999, null, until);
+    assert r = 2000, 'welcome capped at referral_friend_cents, got ' || r;
+    update public.app_settings set value = 'false' where key = 'referrals_enabled';
+    r := public.claim_checkout_discount(v_m4, 'referral', 2000, null, until);
+    assert r = 0, 'no welcome while referrals are off';
+    update public.app_settings set value = 'true' where key = 'referrals_enabled';
+    insert into public.discount_codes (code, kind, amount_cents) values ('FIVEOFF', 'fixed', 500) returning id into v_code3;
+    r := public.claim_checkout_discount(v_m4, 'code', 999999, v_code3, until);
+    assert r = 500, 'code at face value, got ' || r;
+    raise notice 'ok amounts set by the database';
+
+    -- Old-app writes: a discount without a kind is the launch offer; zero clears it.
+    update public.payment_milestones set discount_cents = 0 where id = v_m4;
+    assert (select discount_kind is null and discount_code_id is null from public.payment_milestones where id = v_m4), 'zero clears kind';
+    update public.payment_milestones set discount_cents = 5000 where id = v_m4;
+    assert (select discount_kind from public.payment_milestones where id = v_m4) = 'launch_offer', 'kind defaults to launch_offer';
+    update public.payment_milestones set discount_cents = 0 where id = v_m4;
+    raise notice 'ok deployed-app writes';
+
+    -- A refund on the booking that earned a reward takes that credit back.
+    update public.payment_milestones set discount_cents = 0 where plan_id = v_plan2;
+    x := public.credit_balance(v_ref);
+    assert x = 2000, 'credit before refund, got ' || x;
+    update public.payment_milestones set funding_status = 'refunded' where id = v_m2;
+    assert public.credit_balance(v_ref) = 0, 'refunded booking: reward credit withdrawn';
+    raise notice 'ok refund withdraws reward';
+  end;
+
   raise notice 'ALL PASSED';
 end $t$;

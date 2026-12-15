@@ -515,10 +515,13 @@ export async function createMilestoneCheckout(
   const customerId = await ensureStripeCustomer(admin, stripe, userId, customer.user?.email ?? undefined);
 
   // One discount per payment, whichever saves most: reserve it for this
-  // checkout (or clear an old reservation). It holds its place until
-  // shortly after the session expires.
+  // checkout (or clear an old reservation). The launch offer holds one of its
+  // few places until shortly after the session expires. Credit and code uses
+  // are held for two hours more, so a payment made just before expiry whose
+  // confirmation arrives late can't have its credit or code use taken twice.
   const expiresAt = Math.floor(Date.now() / 1000) + 30 * 60;
   const until = new Date((expiresAt + 10 * 60) * 1000).toISOString();
+  const longUntil = new Date((expiresAt + 2 * 60 * 60) * 1000).toISOString();
   const { options, codeProblem, codeMinTotal, codeText } = await discountOptions(admin, { m, plan, userId, typedCode });
   let discountCents = 0;
   let discountKind: DiscountKind | null = null;
@@ -533,7 +536,7 @@ export async function createMilestoneCheckout(
             p_kind: option.kind,
             p_amount_cents: option.cents,
             p_code_id: option.codeId ?? null,
-            p_until: until,
+            p_until: longUntil,
           });
     if (claimed.error) throw new Error(`claim ${option.kind} discount: ${claimed.error.message}`);
     if (typeof claimed.data === "number" && claimed.data > 0) {

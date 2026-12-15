@@ -1399,6 +1399,15 @@ describe("launch offer ($50 off, Evntly tops up the vendor by bank)", () => {
     expect(body.get("metadata[launch_offer_cents]")).toBe("0");
   });
 
+  it("holds a code use for two hours past the session's expiry", async () => {
+    db({ ...payable(), "rpc:launch_offer_taken": { data: 5 }, discount_codes: { data: save20 }, "rpc:claim_checkout_discount": { data: 2000 } });
+    openCheckout();
+    await createMilestoneCheckout(milestone.id, "cust-1", { code: "SAVE20" });
+    const expiresAt = Number(sessionBody().get("expires_at")) * 1000;
+    const until = Date.parse(String((checkoutDiscountArgs() as { p_until: string }).p_until));
+    expect(until - expiresAt).toBe(2 * 60 * 60 * 1000);
+  });
+
   it("caps a code at Evntly's commission on the payment", async () => {
     db({
       ...payable(),
