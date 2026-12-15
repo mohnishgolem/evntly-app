@@ -147,7 +147,7 @@ export default async function ProfilePage() {
 
       <div className="mb-6 overflow-hidden rounded-2xl surface-raised">
         {referrals.enabled && <Row icon={Gift} label="Invite friends and vendors" href="/profile/invite" />}
-        <Row icon={Users} label="Connections" href="/profile/connections" last />
+        <Row icon={Users} label="Co-planners" href="/profile/co-planners" last />
       </div>
 
       <div className="mb-6 overflow-hidden rounded-2xl surface-raised">

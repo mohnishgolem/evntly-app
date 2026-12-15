@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-// Someone opened an invite link (Connections). Signed out, they're asked to
+// Someone opened an invite link (co-planners). Signed out, they're asked to
 // log in or sign up first and come back here; the booking itself is only
 // described to signed-in people, and only while the link is still usable.
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
@@ -78,7 +78,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   }
 
   return (
-    <InviteFrame title={`${preview.invited_by_name ?? "Someone"} invited you to their booking`}>
+    <InviteFrame title={`${preview.invited_by_name ?? "Someone"} invited you to plan their event`}>
       <div className="surface-raised rounded-card p-5">
         <p className="text-eyebrow text-primary-text">{categoryLabel(preview.service_type ?? "")}</p>
         <p className="mt-1 text-lg font-semibold">{preview.provider_name}</p>

@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 // One page for both parties to a booking: details, the payment plan and its
 // milestones, and the payment history. Bookings and payment tables are RLS
 // scoped to the two parties, so anyone else gets a 404 — except people the
-// customer invited (Connections), who can read the booking and get the
+// customer added as co-planners, who can read the booking and get the
 // read-only MemberBookingView below, with no payment or dispute controls.
 export default async function BookingPage({
   params,
@@ -47,7 +47,7 @@ export default async function BookingPage({
   const supabase = await createClient();
   const { data: booking } = await supabase.from("bookings").select(BOOKING_COLUMNS).eq("id", id).maybeSingle();
   if (!booking) {
-    // Someone the customer invited (Connections) can't read the booking row
+    // A co-planner the customer added can't read the booking row
     // (price, notes, payment ids). member_booking() gives them the details
     // only: no payment, dispute or job controls.
     const { data: memberRows } = await supabase.rpc("member_booking", { p_booking_id: id });
@@ -135,7 +135,7 @@ export default async function BookingPage({
     loadBookingDisputes(booking.id, session.user.id),
     showJobCard ? getJobCardForBooking(booking.id) : Promise.resolve({ jobCard: null, checklist: [] }),
   ]);
-  // Connections: who else is planning this booking (customer and vendor).
+  // Co-planners: who else is planning this booking (customer and vendor).
   const [{ data: peopleRows }, { data: inviteRows }] =
     role === "admin"
       ? [{ data: [] }, { data: [] }]
@@ -311,8 +311,8 @@ async function MemberBookingView({ booking, joined }: { booking: MemberBooking; 
   return (
     <div className="min-h-full bg-canvas">
       <div className="mx-auto max-w-2xl px-4 py-8">
-        <Link href="/profile/connections" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-          <ChevronLeft className="size-4" aria-hidden /> Connections
+        <Link href="/profile/co-planners" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ChevronLeft className="size-4" aria-hidden /> Co-planners
         </Link>
 
         {joined && (

@@ -42,7 +42,7 @@ export default async function BookingInvoicePage({
     .eq("id", id)
     .maybeSingle();
   if (!booking || !INVOICEABLE.has(booking.status)) notFound();
-  // People the customer invited (Connections) can read the booking, but the
+  // People the customer invited (co-planners) can read the booking, but the
   // invoice (price, customer details) stays with the two parties.
   if (booking.client_user_id !== session.user.id && booking.provider_owner_user_id !== session.user.id) {
     const { data: role } = await supabase.rpc("booking_role", { p_booking_id: booking.id });

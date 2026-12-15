@@ -82,7 +82,7 @@ export const RATE_LIMITS = {
   guestQuoteEmail: { max: 5, windowSeconds: 60 * 60 },
   // ABN Lookup from the finish page (per account).
   abnLookupUser: { max: 30, windowSeconds: 60 * 60 },
-  // Inviting people onto a booking (Connections): per customer, and invite
+  // Inviting people onto a booking (co-planners): per customer, and invite
   // emails per recipient address so it can't be used to flood an inbox.
   bookingInviteUser: { max: 20, windowSeconds: 60 * 60 },
   bookingInviteEmail: { max: 3, windowSeconds: 24 * 60 * 60 },

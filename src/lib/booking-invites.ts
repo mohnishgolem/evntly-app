@@ -1,4 +1,4 @@
-// Connections: inviting people you plan an event with onto a booking.
+// Co-planners: inviting people you plan an event with onto a booking.
 // The database (20261223090000_booking_connections) is the gate for every
 // rule here; these helpers only shape input and wording for the app.
 

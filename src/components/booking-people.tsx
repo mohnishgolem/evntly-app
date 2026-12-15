@@ -32,7 +32,7 @@ function shortDate(iso: string) {
 }
 
 /**
- * "Planning together" on a booking page. The customer invites and removes
+ * "Co-planners" on a booking page. The customer invites and removes
  * people; a member sees who else is in and can leave; the vendor just sees
  * who is in the thread. The database decides what each of them may do.
  */
@@ -61,7 +61,7 @@ export function BookingPeople({
     <section aria-labelledby="people-heading" className="mb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="people-heading" className="text-lg font-semibold">
-          Planning together
+          Co-planners
         </h2>
         {role === "customer" && canInvite && !full && <InviteDialog bookingId={bookingId} vendorName={vendorName} />}
       </div>
@@ -157,11 +157,11 @@ function InviteDialog({ bookingId, vendorName }: { bookingId: string; vendorName
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger render={<Button size="lg" />}>
-        <UserPlus aria-hidden /> Invite someone
+        <UserPlus aria-hidden /> Add a co-planner
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Invite someone to this booking</DialogTitle>
+          <DialogTitle>Add a co-planner</DialogTitle>
           <DialogDescription>
             They&apos;ll see the booking and your messages with {vendorName} from when they join (not earlier ones),
             and can write in that chat. Paying, changing and cancelling stay with you.

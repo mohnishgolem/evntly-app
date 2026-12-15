@@ -62,7 +62,7 @@ export default async function MessageThreadPage({
   // once that's true, no need to touch anything already sent.
   const booked = thread.booked;
   const counterpartName = thread.counterpart_name;
-  // Connections: people the customer invited onto a booking read and write
+  // Co-planners: people the customer invited onto a booking read and write
   // here too, so every message is labelled with its sender's name.
   const iAmMember = thread.i_am_member === true;
   const memberNames = thread.member_names ?? [];

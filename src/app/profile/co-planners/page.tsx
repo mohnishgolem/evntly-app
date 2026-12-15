@@ -10,15 +10,15 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { initialsFor, parseConnectionBookings } from "@/lib/booking-invites";
 
 export const metadata: Metadata = {
-  title: "Connections",
+  title: "Co-planners",
   robots: { index: false, follow: false },
 };
 
 // People you share at least one booking with: the people you invited onto
 // your bookings, and the people whose bookings you joined.
-export default async function ConnectionsPage() {
+export default async function CoPlannersPage() {
   const session = await getCurrentUser();
-  if (!session) redirect("/login?next=/profile/connections");
+  if (!session) redirect("/login?next=/profile/co-planners");
 
   const supabase = await createClient();
   const { data: rows } = await supabase.rpc("my_connections");
@@ -29,8 +29,8 @@ export default async function ConnectionsPage() {
       <Link href="/profile" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden /> Profile
       </Link>
-      <h1 className="mb-1 text-[28px] font-bold tracking-tight">Connections</h1>
-      <p className="mb-6 text-sm text-muted-foreground">People you&apos;re planning bookings with on Evntly.</p>
+      <h1 className="mb-1 text-[28px] font-bold tracking-tight">Co-planners</h1>
+      <p className="mb-6 text-sm text-muted-foreground">People you&apos;re planning events with on Evntly.</p>
 
       {connections.length === 0 ? (
         <div className="surface-raised flex flex-col items-center rounded-2xl px-6 py-10 text-center">

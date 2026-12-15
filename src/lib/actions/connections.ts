@@ -40,7 +40,7 @@ async function signedIn() {
 
 function revalidateBooking(bookingId: string) {
   revalidatePath(`/bookings/${bookingId}`);
-  revalidatePath("/profile/connections");
+  revalidatePath("/profile/co-planners");
   revalidatePath("/messages", "layout");
 }
 
@@ -74,7 +74,7 @@ export async function createBookingInvite(bookingId: string, rawEmail?: string):
     after(() =>
       sendEmail({
         to,
-        subject: `${inviter} invited you to their booking on Evntly`,
+        subject: `${inviter} invited you to plan their event on Evntly`,
         heading: `${inviter} wants you in on their booking with ${vendor}`,
         lines: [
           `You'll be able to see the booking for ${formatEventDate(booking?.event_date)} and message ${vendor} together.`,
@@ -119,7 +119,7 @@ export async function leaveBooking(bookingId: string): Promise<ConnectionActionS
   const { error } = await supabase.rpc("remove_booking_member", { p_booking_id: bookingId, p_user_id: user.id });
   if (error) return { error: clean(error.message) };
   revalidateBooking(bookingId);
-  redirect("/profile/connections");
+  redirect("/profile/co-planners");
 }
 
 export async function acceptBookingInvite(token: string): Promise<ConnectionActionState> {

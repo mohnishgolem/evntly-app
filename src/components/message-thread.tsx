@@ -63,7 +63,7 @@ export function MessageThread({
   conversationId: string;
   messages: Message[];
   counterpartName: string;
-  /** More than two people in the thread (Connections): label each message with its sender. */
+  /** More than two people in the thread (co-planners): label each message with its sender. */
   showSenderNames?: boolean;
   /** Set when a block stops new messages; replaces the composer. */
   closedReason?: string;

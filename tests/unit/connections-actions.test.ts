@@ -114,7 +114,7 @@ describe("acceptBookingInvite", () => {
 describe("removing people", () => {
   it("leaving removes the caller, by their own id", async () => {
     rpc.mockResolvedValue({ data: null, error: null });
-    await expect(leaveBooking("b1")).rejects.toThrow("REDIRECT /profile/connections");
+    await expect(leaveBooking("b1")).rejects.toThrow("REDIRECT /profile/co-planners");
     expect(rpc).toHaveBeenCalledWith("remove_booking_member", { p_booking_id: "b1", p_user_id: USER.id });
   });
 
