@@ -29,6 +29,8 @@ export function scrubPath(path: string | null | undefined) {
   if (!path) return null;
   return redactQuoteLinkTokens(path.split(/[?#]/)[0])
     .replace(/\/calendar-feed\/[^/]+/, "/calendar-feed/[token]")
+    // Booking invite links (Connections) are secrets too.
+    .replace(/\/invite\/[^/]+/, "/invite/[token]")
     // Any /q/<segment>, even a mistyped token: quote links are secrets.
     .replace(/(^|\/)q\/[^/]+/, "$1q/*")
     .slice(0, 300);

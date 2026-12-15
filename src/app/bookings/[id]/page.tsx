@@ -6,6 +6,7 @@ import { getAdminSession, getCurrentUser } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BOOKING_COLUMNS } from "@/lib/public-columns";
+import { BookingPeople } from "@/components/booking-people";
 import { categoryLabel } from "@/lib/config";
 import { formatEventDate } from "@/lib/email";
 import { getPaymentsStatus } from "@/lib/payments/server";
@@ -28,22 +29,32 @@ export const metadata: Metadata = {
 
 // One page for both parties to a booking: details, the payment plan and its
 // milestones, and the payment history. Bookings and payment tables are RLS
-// scoped to the two parties, so anyone else gets a 404.
+// scoped to the two parties, so anyone else gets a 404 — except people the
+// customer invited (Connections), who can read the booking and get the
+// read-only MemberBookingView below, with no payment or dispute controls.
 export default async function BookingPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ paid?: string }>;
+  searchParams: Promise<{ paid?: string; joined?: string }>;
 }) {
   const { id } = await params;
-  const { paid } = await searchParams;
+  const { paid, joined } = await searchParams;
   const session = await getCurrentUser();
   if (!session) redirect(`/login?next=/bookings/${encodeURIComponent(id)}`);
 
   const supabase = await createClient();
   const { data: booking } = await supabase.from("bookings").select(BOOKING_COLUMNS).eq("id", id).maybeSingle();
-  if (!booking) notFound();
+  if (!booking) {
+    // Someone the customer invited (Connections) can't read the booking row
+    // (price, notes, payment ids). member_booking() gives them the details
+    // only: no payment, dispute or job controls.
+    const { data: memberRows } = await supabase.rpc("member_booking", { p_booking_id: id });
+    const memberBooking = memberRows?.[0];
+    if (memberBooking) return <MemberBookingView booking={memberBooking} joined={joined === "1"} />;
+    notFound();
+  }
   const partyRole =
     booking.provider_owner_user_id === session.user.id ? "vendor" : booking.client_user_id === session.user.id ? "customer" : null;
   // Admins (with their second factor) get a read-only view for support.
@@ -124,6 +135,23 @@ export default async function BookingPage({
     loadBookingDisputes(booking.id, session.user.id),
     showJobCard ? getJobCardForBooking(booking.id) : Promise.resolve({ jobCard: null, checklist: [] }),
   ]);
+  // Connections: who else is planning this booking (customer and vendor).
+  const [{ data: peopleRows }, { data: inviteRows }] =
+    role === "admin"
+      ? [{ data: [] }, { data: [] }]
+      : await Promise.all([
+          supabase.rpc("booking_people", { p_booking_id: booking.id }),
+          role === "customer"
+            ? supabase
+                .from("booking_invites")
+                .select("id, email, expires_at")
+                .eq("booking_id", booking.id)
+                .is("accepted_at", null)
+                .is("revoked_at", null)
+                .gt("expires_at", new Date().toISOString())
+                .order("created_at")
+            : Promise.resolve({ data: [] }),
+        ]);
   // Same window the open_booking_dispute RPC enforces.
   const canDispute = booking.status !== "declined" && booking.event_date >= sydneyDate(-90);
   const backHref = role === "vendor" ? "/vendor-dashboard/bookings" : role === "admin" ? "/admin/payments" : "/dashboard/bookings";
@@ -195,6 +223,17 @@ export default async function BookingPage({
         {role === "vendor" && <VendorBookingActions bookingId={booking.id} status={booking.status} />}
       </header>
 
+      {(role === "customer" || role === "vendor") && (
+        <BookingPeople
+          role={role}
+          bookingId={booking.id}
+          vendorName={booking.provider_name ?? "your vendor"}
+          people={peopleRows ?? []}
+          invites={inviteRows ?? []}
+          canInvite={booking.status !== "cancelled" && booking.status !== "declined"}
+        />
+      )}
+
       {jobCard && (
         <section aria-labelledby="job-heading" className="mb-8">
           <h2 id="job-heading" className="flex items-center gap-1.5 text-lg font-semibold">
@@ -246,6 +285,72 @@ export default async function BookingPage({
         <DirectPaymentNotice role={role} />
       )}
     </div>
+    </div>
+  );
+}
+
+type MemberBooking = {
+  id: string;
+  provider_id: string;
+  provider_name: string | null;
+  service_type: string;
+  event_date: string;
+  event_time: string | null;
+  event_address: string | null;
+  status: string;
+  client_user_id: string | null;
+};
+
+// What someone the customer invited sees: the booking, who's planning it,
+// and the way into its messages. Nothing that pays, changes or cancels.
+async function MemberBookingView({ booking, joined }: { booking: MemberBooking; joined: boolean }) {
+  const supabase = await createClient();
+  const { data: people } = await supabase.rpc("booking_people", { p_booking_id: booking.id });
+  const vendorName = booking.provider_name ?? "the vendor";
+
+  return (
+    <div className="min-h-full bg-canvas">
+      <div className="mx-auto max-w-2xl px-4 py-8">
+        <Link href="/profile/connections" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ChevronLeft className="size-4" aria-hidden /> Connections
+        </Link>
+
+        {joined && (
+          <p role="status" className="mb-4 rounded-2xl border border-success/30 bg-success/10 px-4 py-3 text-sm">
+            You&apos;re in. You can follow this booking and message {vendorName} from here.
+          </p>
+        )}
+
+        <header className="surface-raised mb-6 rounded-card p-5 sm:p-6">
+          <p className="text-eyebrow text-primary-text">{categoryLabel(booking.service_type)}</p>
+          <h1 className="mt-1 text-title">{booking.provider_name}</h1>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <CalendarDays className="size-4" aria-hidden /> {formatEventDate(booking.event_date)}
+              {booking.event_time ? ` · ${booking.event_time}` : ""}
+            </span>
+            {booking.event_address && (
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="size-4" aria-hidden /> {booking.event_address}
+              </span>
+            )}
+            <span className="capitalize">Status: {booking.status}</span>
+          </div>
+          <BookingProgress status={booking.status} className="mt-5" />
+          {booking.client_user_id && (
+            <div className="mt-4 flex flex-wrap gap-2 text-sm">
+              <Link
+                href={`/messages/${encodeURIComponent(conversationIdFor(booking.provider_id, booking.client_user_id))}`}
+                className="btn-raised inline-flex h-11 items-center gap-1.5 rounded-full px-4 font-semibold"
+              >
+                <MessageCircle className="size-4" aria-hidden /> Messages
+              </Link>
+            </div>
+          )}
+        </header>
+
+        <BookingPeople role="member" bookingId={booking.id} vendorName={vendorName} people={people ?? []} />
+      </div>
     </div>
   );
 }

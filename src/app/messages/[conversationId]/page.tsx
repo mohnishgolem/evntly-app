@@ -62,6 +62,11 @@ export default async function MessageThreadPage({
   // once that's true, no need to touch anything already sent.
   const booked = thread.booked;
   const counterpartName = thread.counterpart_name;
+  // Connections: people the customer invited onto a booking read and write
+  // here too, so every message is labelled with its sender's name.
+  const iAmMember = thread.i_am_member === true;
+  const memberNames = thread.member_names ?? [];
+  const showSenderNames = iAmMember || memberNames.length > 0;
   // Attachments are private: sign short-lived URLs as the viewer (the
   // storage read policy only allows the conversation's participants).
   const attachmentPaths = messages
@@ -104,10 +109,23 @@ export default async function MessageThreadPage({
       </Link>
       <div className="mb-6 flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">{counterpartName}</h1>
-        {blockState === "none" && (
+        {blockState === "none" && !iAmMember && (
           <BlockUserButton name={counterpartName} conversationId={conversationId} />
         )}
       </div>
+      {iAmMember ? (
+        <p className="mb-4 text-sm text-muted-foreground">
+          You were invited to this booking. Everyone in this chat sees your name on your messages.
+        </p>
+      ) : (
+        memberNames.length > 0 && (
+          <p className="mb-4 text-sm text-muted-foreground">
+            {thread.i_am_vendor ? "Your customer added " : "Also in this chat: "}
+            {memberNames.join(", ")}
+            {thread.i_am_vendor ? " to this chat. They can read and send messages here." : "."}
+          </p>
+        )
+      )}
       {blockState === "i_blocked" && (
         <div className="mb-4 flex items-center justify-between gap-4 surface-raised rounded-card px-4 py-3 text-sm">
           <p>
@@ -127,6 +145,7 @@ export default async function MessageThreadPage({
         conversationId={conversationId}
         messages={visibleMessages}
         counterpartName={counterpartName}
+        showSenderNames={showSenderNames}
         closedReason={
           blockState === "i_blocked"
             ? "Unblock to send messages."

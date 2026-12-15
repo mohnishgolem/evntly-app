@@ -735,6 +735,61 @@ export type Database = {
           },
         ]
       }
+      booking_invites: {
+        // token_hash is not readable by users (column grants).
+        Row: {
+          accepted_at: string | null
+          booking_id: string
+          created_at: string
+          email: string | null
+          expires_at: string
+          id: string
+          revoked_at: string | null
+        }
+        Insert: {
+          accepted_at?: string | null
+          booking_id: string
+          created_at?: string
+          email?: string | null
+          expires_at?: string
+          id?: string
+          revoked_at?: string | null
+        }
+        Update: {
+          accepted_at?: string | null
+          booking_id?: string
+          created_at?: string
+          email?: string | null
+          expires_at?: string
+          id?: string
+          revoked_at?: string | null
+        }
+        Relationships: []
+      }
+      booking_members: {
+        Row: {
+          booking_id: string
+          created_at: string
+          invited_by: string | null
+          role: string
+          user_id: string
+        }
+        Insert: {
+          booking_id: string
+          created_at?: string
+          invited_by?: string | null
+          role?: string
+          user_id: string
+        }
+        Update: {
+          booking_id?: string
+          created_at?: string
+          invited_by?: string | null
+          role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       bookings: {
         Row: {
           client_email: string | null
@@ -3445,6 +3500,64 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      // Booking connections (20261223090000_booking_connections).
+      accept_booking_invite: { Args: { p_token: string }; Returns: string }
+      booking_people: {
+        Args: { p_booking_id: string }
+        Returns: {
+          avatar_url: string | null
+          is_me: boolean
+          joined_at: string
+          name: string
+          /** 'customer' | 'member' */
+          role: string
+          user_id: string
+        }[]
+      }
+      booking_role: { Args: { p_booking_id: string }; Returns: string | null }
+      member_booking: {
+        Args: { p_booking_id: string }
+        Returns: {
+          id: string
+          provider_id: string
+          provider_name: string | null
+          service_type: string
+          event_date: string
+          event_time: string | null
+          event_address: string | null
+          status: string
+          client_user_id: string | null
+        }[]
+      }
+      create_booking_invite: {
+        Args: { p_booking_id: string; p_email?: string | null }
+        Returns: { expires_at: string; invite_id: string; token: string }[]
+      }
+      my_connections: {
+        Args: never
+        Returns: {
+          avatar_url: string | null
+          bookings: Json
+          name: string
+          user_id: string
+        }[]
+      }
+      preview_booking_invite: {
+        Args: { p_token: string }
+        Returns: {
+          booking_id: string | null
+          event_date: string | null
+          invited_by_name: string | null
+          provider_name: string | null
+          service_type: string | null
+          status: string
+        }[]
+      }
+      remove_booking_member: {
+        Args: { p_booking_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      revoke_booking_invite: { Args: { p_invite_id: string }; Returns: undefined }
       admin_cancel_beta_send: {
         Args: { p_invitation_id: string }
         Returns: string
@@ -3858,7 +3971,9 @@ export type Database = {
           booked: boolean
           can_message: boolean
           counterpart_name: string
+          i_am_member: boolean
           i_am_vendor: boolean
+          member_names: string[]
           provider_id: string
           provider_name: string
         }[]
@@ -3880,6 +3995,9 @@ export type Database = {
           id: string
           provider_id: string
           read: boolean
+          sender_name: string
+          /** 'vendor' | 'customer' | 'member' */
+          sender_role: string
         }[]
       }
       counterpart_user_id: {
