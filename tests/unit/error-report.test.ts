@@ -8,6 +8,7 @@ describe("error report helpers", () => {
   it("strips query strings and calendar-feed tokens from paths", () => {
     expect(scrubPath("/reset-password?code=secret123")).toBe("/reset-password");
     expect(scrubPath("/calendar-feed/abcdef123.ics")).toBe("/calendar-feed/[token]");
+    expect(scrubPath("/invite/" + "a".repeat(64))).toBe("/invite/[token]");
     expect(scrubPath(null)).toBeNull();
   });
 

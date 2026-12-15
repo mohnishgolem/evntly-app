@@ -28,7 +28,18 @@ export function normaliseInviteEmail(raw: string | null | undefined): { email: s
   return { email };
 }
 
-export type InviteStatus = "ok" | "member" | "own_booking" | "vendor" | "revoked" | "used" | "expired" | "cancelled" | "full" | "invalid";
+export type InviteStatus =
+  | "ok"
+  | "member"
+  | "own_booking"
+  | "vendor"
+  | "revoked"
+  | "used"
+  | "expired"
+  | "cancelled"
+  | "wrong_email"
+  | "full"
+  | "invalid";
 
 /** What the invite page says when the link can't be used. */
 export function inviteProblem(status: string): { title: string; body: string } | null {
@@ -48,6 +59,11 @@ export function inviteProblem(status: string): { title: string; body: string } |
       return { title: "This invite has expired", body: `Invite links last ${INVITE_DAYS} days. Ask the person who sent it for a new one.` };
     case "cancelled":
       return { title: "This booking was cancelled", body: "There's nothing to join any more." };
+    case "wrong_email":
+      return {
+        title: "This invite is for a different email address",
+        body: "Log in with the address it was sent to. If you've just signed up with it, confirm your email first.",
+      };
     case "full":
       return { title: "This booking is full", body: `A booking can have up to ${MAX_BOOKING_MEMBERS} people besides the person who made it.` };
     default:

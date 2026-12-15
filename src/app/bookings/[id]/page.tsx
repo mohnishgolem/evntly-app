@@ -5,7 +5,7 @@ import { CalendarDays, ChevronLeft, MapPin, MessageCircle, Receipt } from "lucid
 import { getAdminSession, getCurrentUser } from "@/lib/data/user";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { BOOKING_COLUMNS, type ParticipantBooking } from "@/lib/public-columns";
+import { BOOKING_COLUMNS } from "@/lib/public-columns";
 import { BookingPeople } from "@/components/booking-people";
 import { categoryLabel } from "@/lib/config";
 import { formatEventDate } from "@/lib/email";
@@ -46,18 +46,17 @@ export default async function BookingPage({
 
   const supabase = await createClient();
   const { data: booking } = await supabase.from("bookings").select(BOOKING_COLUMNS).eq("id", id).maybeSingle();
-  if (!booking) notFound();
+  if (!booking) {
+    // Someone the customer invited (Connections) can't read the booking row
+    // (price, notes, payment ids). member_booking() gives them the details
+    // only: no payment, dispute or job controls.
+    const { data: memberRows } = await supabase.rpc("member_booking", { p_booking_id: id });
+    const memberBooking = memberRows?.[0];
+    if (memberBooking) return <MemberBookingView booking={memberBooking} joined={joined === "1"} />;
+    notFound();
+  }
   const partyRole =
     booking.provider_owner_user_id === session.user.id ? "vendor" : booking.client_user_id === session.user.id ? "customer" : null;
-  // Someone the customer invited (Connections): bookings RLS lets members
-  // read the booking, but they only get the details, the people and the
-  // messages, never the payment, dispute or job controls below.
-  if (!partyRole) {
-    const { data: memberRole } = await supabase.rpc("booking_role", { p_booking_id: booking.id });
-    if (memberRole === "member") {
-      return <MemberBookingView booking={booking} joined={joined === "1"} />;
-    }
-  }
   // Admins (with their second factor) get a read-only view for support.
   const adminView = !partyRole && (await getAdminSession()).mfa === "ok";
   if (!partyRole && !adminView) notFound();
@@ -289,10 +288,17 @@ export default async function BookingPage({
   );
 }
 
-type MemberBooking = Pick<
-  ParticipantBooking,
-  "id" | "provider_id" | "provider_name" | "service_type" | "event_date" | "event_time" | "event_address" | "status" | "client_user_id"
->;
+type MemberBooking = {
+  id: string;
+  provider_id: string;
+  provider_name: string | null;
+  service_type: string;
+  event_date: string;
+  event_time: string | null;
+  event_address: string | null;
+  status: string;
+  client_user_id: string | null;
+};
 
 // What someone the customer invited sees: the booking, who's planning it,
 // and the way into its messages. Nothing that pays, changes or cancels.

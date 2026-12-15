@@ -3377,6 +3377,20 @@ export type Database = {
         }[]
       }
       booking_role: { Args: { p_booking_id: string }; Returns: string | null }
+      member_booking: {
+        Args: { p_booking_id: string }
+        Returns: {
+          id: string
+          provider_id: string
+          provider_name: string | null
+          service_type: string
+          event_date: string
+          event_time: string | null
+          event_address: string | null
+          status: string
+          client_user_id: string | null
+        }[]
+      }
       create_booking_invite: {
         Args: { p_booking_id: string; p_email?: string | null }
         Returns: { expires_at: string; invite_id: string; token: string }[]

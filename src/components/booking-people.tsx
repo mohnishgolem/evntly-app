@@ -67,7 +67,7 @@ export function BookingPeople({
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
         {role === "vendor"
-          ? "Your customer added these people. They can read and send messages about this booking."
+          ? "Your customer added these people. They can read and send messages about this booking. You can remove anyone who shouldn't be here."
           : role === "member"
             ? `You can see this booking and message ${vendorName}. Payments and changes stay with the person who booked.`
             : `Add your partner, family or a friend. They can see this booking and message ${vendorName} with you, but can't pay, change or cancel anything.`}
@@ -86,7 +86,7 @@ export function BookingPeople({
                 {p.is_me && <span className="text-muted-foreground"> (you)</span>}
                 {p.role === "customer" && <span className="text-muted-foreground"> · made this booking</span>}
               </span>
-              {role === "customer" && <RemoveButton bookingId={bookingId} person={p} />}
+              {(role === "customer" || role === "vendor") && <RemoveButton bookingId={bookingId} person={p} />}
               {role === "member" && p.is_me && <LeaveButton bookingId={bookingId} />}
             </li>
           ))}
@@ -163,8 +163,8 @@ function InviteDialog({ bookingId, vendorName }: { bookingId: string; vendorName
         <DialogHeader>
           <DialogTitle>Invite someone to this booking</DialogTitle>
           <DialogDescription>
-            They&apos;ll see the booking and all your messages with {vendorName}, including earlier ones, and can
-            write in that chat. Paying, changing and cancelling stay with you.
+            They&apos;ll see the booking and your messages with {vendorName} from when they join (not earlier ones),
+            and can write in that chat. Paying, changing and cancelling stay with you.
           </DialogDescription>
         </DialogHeader>
         {result ? (

@@ -46,6 +46,12 @@ begin
   -- Customer creates an invite; the member accepts it.
   execute 'set local role authenticated';
   perform set_config('request.jwt.claims', json_build_object('sub', c_id, 'role', 'authenticated', 'email', 'conn-customer@example.invalid')::text, true);
+  -- Something the customer said to the vendor before inviting anyone.
+  insert into public.messages (conversation_id, sender_email, provider_id, content, customer_initiated)
+  values (conv, 'conn-customer@example.invalid', sp_id, 'Earlier: surprise party, call 0400 000 000', true);
+  execute 'reset role';
+  update public.messages set created_at = now() - interval '1 hour' where conversation_id = conv;
+  execute 'set local role authenticated';
   select i.token, i.invite_id into tok, inv from public.create_booking_invite(b_id) i;
   results := results || jsonb_build_object('step', '1 customer creates invite', 'pass', tok ~ '^[0-9a-f]{64}$');
 
@@ -54,7 +60,9 @@ begin
 
   -- Reads.
   select count(*) into n from public.bookings where id = b_id;
-  results := results || jsonb_build_object('step', '3 member reads booking', 'pass', n = 1);
+  results := results || jsonb_build_object('step', '3 member cannot read the bookings row (price, notes)', 'pass', n = 0);
+  select count(*) into n from public.member_booking(b_id);
+  results := results || jsonb_build_object('step', '3a member reads the booking through member_booking', 'pass', n = 1);
   select string_agg(role || '/' || name, ',' order by role) into s from public.booking_people(b_id);
   results := results || jsonb_build_object('step', '3b member sees who is planning', 'pass', s = 'customer/Cara C.,member/Mo M.', 'got', s);
   select count(*) into n from public.payment_plans where booking_id = b_id;
@@ -82,16 +90,20 @@ begin
   select count(*) into n from public.messages where conversation_id = conv and sender_user_id = m_id and recipient_user_id = v_id;
   results := results || jsonb_build_object('step', '10 member message goes to the vendor', 'pass', n = 1);
   select string_agg(sender_role || '/' || sender_name, ',') into s from public.conversation_messages(conv);
-  results := results || jsonb_build_object('step', '11 member reads thread with names', 'pass', s = 'member/Mo M.', 'got', s);
+  results := results || jsonb_build_object('step', '11 member reads thread from when they joined, not before', 'pass', s = 'member/Mo M.', 'got', s);
+  select count(*) into n from public.messages where conversation_id = conv;
+  results := results || jsonb_build_object('step', '11a earlier message rows hidden from member', 'pass', n = 1, 'got', n);
+  select count(*) into n from public.my_conversations() where conversation_id = conv and last_content like '%0400%';
+  results := results || jsonb_build_object('step', '11b member inbox does not show the earlier message', 'pass', n = 0);
 
   execute 'reset role';
   execute 'set local role authenticated';
   perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated', 'email', 'conn-vendor@example.invalid')::text, true);
-  select string_agg(sender_name, ',') into s from public.conversation_messages(conv);
-  results := results || jsonb_build_object('step', '12 vendor sees member name', 'pass', s = 'Mo M.', 'got', s);
+  select string_agg(sender_name, ',' order by created_at) into s from public.conversation_messages(conv);
+  results := results || jsonb_build_object('step', '12 vendor sees member name', 'pass', s = 'Cara C.,Mo M.', 'got', s);
   perform set_config('request.jwt.claims', json_build_object('sub', c_id, 'role', 'authenticated', 'email', 'conn-customer@example.invalid')::text, true);
   select count(*) into n from public.conversation_messages(conv);
-  results := results || jsonb_build_object('step', '13 customer sees member message', 'pass', n = 1);
+  results := results || jsonb_build_object('step', '13 customer sees member message', 'pass', n = 2);
   select count(*) into n from public.my_conversations() where conversation_id = conv;
   results := results || jsonb_build_object('step', '14 customer inbox shows the thread', 'pass', n = 1);
 
@@ -142,7 +154,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', c_id, 'role', 'authenticated', 'email', 'conn-customer@example.invalid')::text, true);
   perform public.remove_booking_member(b_id, m_id);
   perform set_config('request.jwt.claims', json_build_object('sub', m_id, 'role', 'authenticated', 'email', 'conn-member@example.invalid')::text, true);
-  select count(*) into n from public.bookings where id = b_id;
+  select count(*) into n from public.member_booking(b_id);
   results := results || jsonb_build_object('step', '22 removed member cannot read booking', 'pass', n = 0);
   select count(*) into n from public.conversation_context(conv);
   results := results || jsonb_build_object('step', '23 removed member loses thread', 'pass', n = 0);
@@ -151,6 +163,36 @@ begin
     ok := false;
   exception when others then ok := true; end;
   results := results || jsonb_build_object('step', '24 removed member cannot write', 'pass', ok);
+
+  -- An invite sent to an address needs that address, confirmed.
+  perform set_config('request.jwt.claims', json_build_object('sub', c_id, 'role', 'authenticated', 'email', 'conn-customer@example.invalid')::text, true);
+  select i.token, i.invite_id into tok, inv from public.create_booking_invite(b_id, 'conn-outsider@example.invalid') i;
+  perform set_config('request.jwt.claims', json_build_object('sub', o_id, 'role', 'authenticated', 'email', 'conn-outsider@example.invalid')::text, true);
+  select p.status into s from public.preview_booking_invite(tok) p;
+  results := results || jsonb_build_object('step', '25 unconfirmed address: preview shows no details', 'pass', s = 'wrong_email', 'got', s);
+  begin perform public.accept_booking_invite(tok); ok := false; exception when others then ok := true; end;
+  results := results || jsonb_build_object('step', '26 unconfirmed address cannot accept', 'pass', ok);
+  execute 'reset role';
+  update auth.users set email_confirmed_at = now() where id = o_id;
+  execute 'set local role authenticated';
+  results := results || jsonb_build_object('step', '27 confirmed address accepts', 'pass', public.accept_booking_invite(tok) = b_id);
+
+  -- A cancelled booking ends a member's access to the thread.
+  execute 'reset role';
+  update public.bookings set status = 'cancelled' where id = b_id;
+  execute 'set local role authenticated';
+  select count(*) into n from public.conversation_messages(conv);
+  results := results || jsonb_build_object('step', '28 cancelled booking: member reads nothing', 'pass', n = 0, 'got', n);
+  begin
+    insert into public.messages (conversation_id, sender_email, provider_id, content) values (conv, 'conn-outsider@example.invalid', sp_id, 'hello?');
+    ok := false;
+  exception when others then ok := true; end;
+  results := results || jsonb_build_object('step', '29 cancelled booking: member cannot write', 'pass', ok);
+
+  -- The vendor can remove a member.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_id, 'role', 'authenticated', 'email', 'conn-vendor@example.invalid')::text, true);
+  begin perform public.remove_booking_member(b_id, o_id); ok := true; exception when others then ok := false; s := sqlerrm; end;
+  results := results || jsonb_build_object('step', '30 vendor removes a member', 'pass', ok, 'got', s);
 
   execute 'reset role';
   select count(*) into failed from jsonb_array_elements(results) r where not (r ->> 'pass')::boolean;

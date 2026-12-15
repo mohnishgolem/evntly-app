@@ -8,12 +8,13 @@ import { readMigration, setupDb, sha } from "./supabase-stub";
 // supabase/tests/booking_connections_regression.body.sql (QA database).
 const prereqs = `
   alter table auth.users add column raw_user_meta_data jsonb default '{}'::jsonb;
+  alter table auth.users add column email_confirmed_at timestamptz default now();
   alter table public.users add column avatar_url text;
   alter table public.service_providers add column owner_email text;
 
   create table public.bookings (id text primary key default gen_random_uuid()::text, provider_id text not null, provider_name text,
     service_type text not null default 'dj', event_date date not null default current_date + 30, status text not null default 'confirmed',
-    client_user_id uuid, provider_owner_user_id uuid, total_price numeric, created_at timestamptz not null default now());
+    client_user_id uuid, provider_owner_user_id uuid, total_price numeric, event_time text, event_address text, created_at timestamptz not null default now());
   alter table public.bookings enable row level security;
   create policy bookings_select_participant on public.bookings for select
     using (client_user_id = (select auth.uid()) or provider_owner_user_id = (select auth.uid()) or public.is_admin());
@@ -227,8 +228,11 @@ describe("what a member can and can't do", () => {
     await accept(t, MEMBER, (await createInvite(t, CUSTOMER)).token);
   });
 
-  it("member can read the booking; a non-member can't", { timeout: 60_000 }, async () => {
-    expect(await count(t, MEMBER, "select id from public.bookings where id = $1", [bookingId])).toBe(1);
+  it("member can read the booking (without price) through member_booking; a non-member can't", { timeout: 60_000 }, async () => {
+    // No bookings policy for members: price, notes and payment ids stay with the two parties.
+    expect(await count(t, MEMBER, "select id from public.bookings where id = $1", [bookingId])).toBe(0);
+    expect(await count(t, MEMBER, "select * from public.member_booking($1)", [bookingId])).toBe(1);
+    expect(await count(t, OUTSIDER, "select * from public.member_booking($1)", [bookingId])).toBe(0);
     expect(await count(t, OUTSIDER, "select id from public.bookings where id = $1", [bookingId])).toBe(0);
     expect((await t.as(MEMBER, () => t.db.query("select public.booking_role($1) as r", [bookingId]))).rows[0].r).toBe("member");
     expect((await t.as(OUTSIDER, () => t.db.query("select public.booking_role($1) as r", [bookingId]))).rows[0].r).toBeNull();

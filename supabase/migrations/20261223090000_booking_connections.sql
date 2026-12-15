@@ -16,8 +16,10 @@
 --                      customer who created it. Links expire after 7 days.
 --   * RPCs             create / revoke / preview / accept an invite, remove a
 --                      member (customer) or leave (member), my_connections().
---   * Read access      new permissive SELECT policies on bookings and messages
---                      for members; the message RPCs (conversation_messages,
+--   * Read access      members read their booking through member_booking()
+--                      (no price, notes or payment ids) and the thread's
+--                      messages from when they joined, only while their
+--                      booking is active; the message RPCs (conversation_messages,
 --                      my_conversations, conversation_context) and the
 --                      attachment checks learn about members; members' messages
 --                      go to the vendor (fill_message_recipient).
@@ -114,7 +116,8 @@ as $$
   select coalesce(array_agg(distinct b.provider_id || ':' || b.client_user_id::text), '{}')
   from public.booking_members bm
   join public.bookings b on b.id = bm.booking_id
-  where bm.user_id = (select auth.uid()) and b.client_user_id is not null;
+  where bm.user_id = (select auth.uid()) and b.client_user_id is not null
+    and b.status not in ('cancelled', 'declined');
 $$;
 revoke execute on function public.my_member_conversation_ids() from public, anon;
 grant execute on function public.my_member_conversation_ids() to authenticated;
@@ -130,6 +133,45 @@ as $$
 $$;
 revoke execute on function public.is_conversation_member(text) from public, anon;
 grant execute on function public.is_conversation_member(text) to authenticated;
+
+-- When the caller joined a still-active booking in this conversation. A
+-- member sees the thread's messages from then on, never what the customer
+-- and vendor said before, and nothing once that booking is cancelled.
+create or replace function public.member_conversation_since(p_conversation_id text)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select min(bm.created_at)
+  from public.booking_members bm
+  join public.bookings b on b.id = bm.booking_id
+  where bm.user_id = (select auth.uid()) and b.client_user_id is not null
+    and b.provider_id || ':' || b.client_user_id::text = p_conversation_id
+    and b.status not in ('cancelled', 'declined');
+$$;
+revoke execute on function public.member_conversation_since(text) from public, anon;
+grant execute on function public.member_conversation_since(text) to authenticated;
+
+-- The booking as a member sees it: no price, notes, customer contact details
+-- or payment ids. Members get no SELECT policy on bookings itself.
+create or replace function public.member_booking(p_booking_id text)
+returns table (id text, provider_id text, provider_name text, service_type text, event_date date,
+               event_time text, event_address text, status text, client_user_id uuid)
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select b.id, b.provider_id, b.provider_name, b.service_type, b.event_date,
+         b.event_time::text, b.event_address, b.status, b.client_user_id
+  from public.bookings b
+  where b.id = p_booking_id
+    and exists (select 1 from public.booking_members bm where bm.booking_id = b.id and bm.user_id = (select auth.uid()));
+$$;
+revoke execute on function public.member_booking(text) from public, anon;
+grant execute on function public.member_booking(text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- RLS
@@ -147,14 +189,8 @@ create policy booking_invites_select_customer on public.booking_invites
   for select to authenticated
   using (public.booking_role(booking_id) = 'customer');
 
--- Read-only access to the booking for its members. Permissive: OR-ed with
--- bookings_select_participant. Insert/update policies are unchanged, so a
--- member still can't write a booking (and enforce_bookings_lockdown refuses
--- status changes from anyone but the customer or vendor).
+-- No bookings policy for members: they read it through member_booking().
 drop policy if exists bookings_select_member on public.bookings;
-create policy bookings_select_member on public.bookings
-  for select to authenticated
-  using (id = any ((select public.my_member_booking_ids())::text[]));
 
 -- Members can read the rows of their booking's thread (content stays
 -- column-revoked: text only comes through the masking RPCs). Inserts stay on
@@ -162,7 +198,10 @@ create policy bookings_select_member on public.bookings
 drop policy if exists messages_select_member on public.messages;
 create policy messages_select_member on public.messages
   for select to authenticated
-  using (conversation_id = any ((select public.my_member_conversation_ids())::text[]));
+  using (
+    conversation_id = any ((select public.my_member_conversation_ids())::text[])
+    and created_at >= public.member_conversation_since(conversation_id)
+  );
 
 -- Attachments: members can upload to and open files in their booking's thread
 -- (attachment_readable still holds back unscanned/contact files pre-booking).
@@ -196,7 +235,7 @@ create policy message_attachments_participant_read on storage.objects
 -- Who can see a message: its sender or recipient (as before), the customer
 -- of the conversation (so they see their members' messages to the vendor),
 -- and members of a booking in that conversation.
-create or replace function public.can_read_message(p_sender uuid, p_recipient uuid, p_conversation_id text)
+create or replace function public.can_read_message(p_sender uuid, p_recipient uuid, p_conversation_id text, p_created_at timestamptz)
 returns boolean
 language sql
 stable
@@ -207,11 +246,11 @@ as $$
     p_sender = (select auth.uid())
     or p_recipient = (select auth.uid())
     or split_part(p_conversation_id, ':', 2) = (select auth.uid())::text
-    or public.is_conversation_member(p_conversation_id)
+    or p_created_at >= public.member_conversation_since(p_conversation_id)
   );
 $$;
-revoke execute on function public.can_read_message(uuid, uuid, text) from public, anon;
-grant execute on function public.can_read_message(uuid, uuid, text) to authenticated;
+revoke execute on function public.can_read_message(uuid, uuid, text, timestamptz) from public, anon;
+grant execute on function public.can_read_message(uuid, uuid, text, timestamptz) to authenticated;
 
 create or replace function public.fill_message_recipient()
 returns trigger
@@ -302,7 +341,7 @@ as $$
   left join public.service_providers sp on sp.id = m.provider_id
   left join auth.users su on su.id = m.sender_user_id
   where m.conversation_id = p_conversation_id
-    and public.can_read_message(m.sender_user_id, m.recipient_user_id, m.conversation_id)
+    and public.can_read_message(m.sender_user_id, m.recipient_user_id, m.conversation_id, m.created_at)
   order by m.created_at;
 $$;
 revoke execute on function public.conversation_messages(text) from public, anon;
@@ -318,17 +357,21 @@ set search_path to ''
 as $$
   with me as (select auth.uid() as id),
   -- The customer's own threads and the threads of bookings they're a member of.
-  extra_convs as (
+  own_convs as (
     select b.provider_id || ':' || b.client_user_id::text as cid
     from public.bookings b, me
     where b.client_user_id = me.id
-    union
-    select unnest(public.my_member_conversation_ids())
+  ),
+  member_convs as (
+    select c.cid, public.member_conversation_since(c.cid) as since
+    from unnest(public.my_member_conversation_ids()) as c(cid)
   ),
   mine_ids as (
     select m.id from public.messages m, me where m.sender_user_id = me.id or m.recipient_user_id = me.id
     union
-    select m.id from public.messages m where m.conversation_id in (select cid from extra_convs)
+    select m.id from public.messages m where m.conversation_id in (select cid from own_convs)
+    union
+    select m.id from public.messages m join member_convs mc on mc.cid = m.conversation_id and m.created_at >= mc.since
   ),
   mine as (select m.* from public.messages m where m.id in (select id from mine_ids)),
   latest as (select distinct on (mine.conversation_id) mine.* from mine order by mine.conversation_id, mine.created_at desc),
@@ -401,7 +444,7 @@ begin
       from public.booking_members bm
       join public.bookings b on b.id = bm.booking_id
       join auth.users u on u.id = bm.user_id
-      where b.provider_id = pid and b.client_user_id = cu.id
+      where b.provider_id = pid and b.client_user_id = cu.id and b.status not in ('cancelled', 'declined')
     ), '{}');
 end;
 $$;
@@ -419,7 +462,7 @@ as $$
     select 1
     from public.messages m
     where m.attachment_file_uri = p_path
-      and public.can_read_message(m.sender_user_id, m.recipient_user_id, m.conversation_id)
+      and public.can_read_message(m.sender_user_id, m.recipient_user_id, m.conversation_id, m.created_at)
       and (
         m.sender_user_id = (select auth.uid())
         or m.attachment_scan in ('clear', 'error')
@@ -535,6 +578,9 @@ begin
     when i.accepted_at is not null then 'used'
     when i.expires_at <= now() then 'expired'
     when b.status in ('cancelled', 'declined') then 'cancelled'
+    when i.email is not null and i.email is distinct from (
+      select lower(u.email) from auth.users u where u.id = me and u.email_confirmed_at is not null
+    ) then 'wrong_email'
     when (select count(*) from public.booking_members bm where bm.booking_id = b.id) >= 5 then 'full'
     else 'ok' end;
   if st not in ('ok', 'member') then
@@ -583,9 +629,9 @@ begin
   if me = b.client_user_id then raise exception 'This is your own booking.'; end if;
   if me = b.provider_owner_user_id then raise exception 'You''re the vendor on this booking.'; end if;
   if i.email is not null then
-    select lower(u.email) into my_email from auth.users u where u.id = me;
+    select lower(u.email) into my_email from auth.users u where u.id = me and u.email_confirmed_at is not null;
     if my_email is distinct from i.email then
-      raise exception 'This invite was sent to a different email address. Log in with that address to accept it.';
+      raise exception 'This invite was sent to a different email address. Log in with that address (confirmed) to accept it.';
     end if;
   end if;
   if public.is_blocked_between_ids(me, b.client_user_id) or public.is_blocked_between_ids(me, b.provider_owner_user_id) then
@@ -603,7 +649,7 @@ $$;
 revoke execute on function public.accept_booking_invite(text) from public, anon;
 grant execute on function public.accept_booking_invite(text) to authenticated;
 
--- The customer removes a member; a member removes themselves (leaves).
+-- The customer or the vendor removes a member; a member removes themselves (leaves).
 create or replace function public.remove_booking_member(p_booking_id text, p_user_id uuid)
 returns void
 language plpgsql
@@ -614,8 +660,8 @@ as $$
 declare me uuid := auth.uid();
 begin
   if me is null then raise exception 'Please log in again.' using errcode = '42501'; end if;
-  if p_user_id is distinct from me and public.booking_role(p_booking_id) is distinct from 'customer' then
-    raise exception 'Only the person who made this booking can remove people from it.' using errcode = '42501';
+  if p_user_id is distinct from me and coalesce(public.booking_role(p_booking_id), '') not in ('customer', 'vendor') then
+    raise exception 'Only the person who made this booking, or its vendor, can remove people from it.' using errcode = '42501';
   end if;
   delete from public.booking_members where booking_id = p_booking_id and user_id = p_user_id;
   if not found then raise exception 'That person isn''t on this booking.'; end if;

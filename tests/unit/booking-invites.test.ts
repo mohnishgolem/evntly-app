@@ -29,6 +29,7 @@ describe("booking invite helpers", () => {
   it("explains every unusable invite, and nothing for a usable one", () => {
     expect(inviteProblem("ok")).toBeNull();
     expect(inviteProblem("member")).toBeNull();
+    expect(inviteProblem("wrong_email")?.title).toMatch(/different email/);
     for (const s of ["own_booking", "vendor", "revoked", "used", "expired", "cancelled", "full", "invalid", "something-else"]) {
       expect(inviteProblem(s)?.title).toBeTruthy();
     }
