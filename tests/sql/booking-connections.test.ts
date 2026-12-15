@@ -13,7 +13,7 @@ const prereqs = `
 
   create table public.bookings (id text primary key default gen_random_uuid()::text, provider_id text not null, provider_name text,
     service_type text not null default 'dj', event_date date not null default current_date + 30, status text not null default 'confirmed',
-    client_user_id uuid, provider_owner_user_id uuid, total_price numeric);
+    client_user_id uuid, provider_owner_user_id uuid, total_price numeric, created_at timestamptz not null default now());
   alter table public.bookings enable row level security;
   create policy bookings_select_participant on public.bookings for select
     using (client_user_id = (select auth.uid()) or provider_owner_user_id = (select auth.uid()) or public.is_admin());
@@ -81,6 +81,8 @@ const prereqs = `
   create schema storage;
   grant usage on schema storage to authenticated;
   create table storage.objects (bucket_id text, name text, owner_id text);
+  -- Live since 20261019160000; the migration replaces it.
+  create function public.attachment_readable(p_path text) returns boolean language sql stable as $$ select false $$;
   alter table storage.objects enable row level security;
   grant select, insert on storage.objects to authenticated;
   create function storage.foldername(name text) returns text[] language sql immutable as $$
