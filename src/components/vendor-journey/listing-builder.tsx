@@ -29,6 +29,7 @@ import {
   MAX_PACKAGES,
   draftProgress,
   firstOpenStep,
+  stepRequired,
   parseDraft,
   readyToSave,
   stepComplete,
@@ -162,7 +163,8 @@ function Builder({
     window.scrollTo({ top: 0 });
   }
 
-  const canContinue = !current.required || stepComplete(current.id, draft);
+  const required = stepRequired(current.id, draft);
+  const canContinue = !required || stepComplete(current.id, draft);
   const isReview = current.id === "review";
   const ready = readyToSave(draft);
   const passwordless = signInHref !== "/signup?role=vendor";
@@ -293,7 +295,13 @@ function Builder({
                 <Eye aria-hidden /> Preview
               </Button>
               <Button type="button" size="lg" className="flex-1 lg:max-w-xs" disabled={!canContinue} onClick={() => go(step + 1)}>
-                {current.required ? "Continue" : stepComplete(current.id, draft) ? "Continue" : "Skip for now"}
+                {canContinue
+                  ? required || stepComplete(current.id, draft)
+                    ? "Continue"
+                    : "Skip for now"
+                  : current.id === "packages"
+                    ? "Add a price to continue"
+                    : "Continue"}
               </Button>
             </>
           )}
@@ -579,6 +587,7 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
           pkg={p}
           category={draft.serviceType}
           canRemove={packages.length > 1}
+          required={i === 0 && draft.pricingModel !== "quote"}
           onChange={(patch) => set(i, patch)}
           onRemove={() => update({ packages: packages.filter((_, j) => j !== i) })}
         />
@@ -597,6 +606,7 @@ function PackageCard({
   pkg: p,
   category,
   canRemove,
+  required = false,
   onChange,
   onRemove,
 }: {
@@ -604,6 +614,7 @@ function PackageCard({
   pkg: DraftPackage;
   category: string;
   canRemove: boolean;
+  required?: boolean;
   onChange: (patch: Partial<DraftPackage>) => void;
   onRemove: () => void;
 }) {
@@ -658,6 +669,8 @@ function PackageCard({
           inputMode="decimal"
           min={1}
           placeholder="e.g. 900"
+          required={required}
+          aria-required={required}
           className="h-11 w-40 rounded-xl"
           value={p.price ?? ""}
           onChange={(e) => {
@@ -685,7 +698,8 @@ function PackageCard({
 
 function ReviewStep({ draft, signedIn, passwordless, goTo }: { draft: ListingDraft; signedIn: boolean; passwordless: boolean; goTo: (step: number) => void }) {
   const ready = readyToSave(draft);
-  const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.required && !stepComplete(s.id, draft));
+  const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => stepRequired(s.id, draft) && !stepComplete(s.id, draft))
+    .map((s) => (s.id === "packages" ? { ...s, title: "Add a price to your package" } : s));
 
   return (
     <div className="space-y-5">

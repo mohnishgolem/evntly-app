@@ -238,7 +238,10 @@ ok("Vendor approves the suggestion before it's used", (await p.locator("#vj-bio"
 await cont(p);
 const pkgPrice = p.locator("#vj-pkg-0");
 ok("Suggested packages come without a price", (await pkgPrice.inputValue()) === "");
+const priceGate = p.getByRole("button", { name: "Add a price to continue" });
+ok("Package price is required (no skipping)", (await priceGate.count()) === 1 && (await priceGate.isDisabled()) && (await p.getByRole("button", { name: "Skip for now" }).count()) === 0);
 await pkgPrice.fill("900");
+ok("A price unlocks Continue", await p.getByRole("button", { name: /^Continue$/ }).isEnabled());
 await shot(p, "12-q7-packages");
 await p.getByRole("button", { name: /Preview/ }).click();
 await p.getByRole("dialog").waitFor();

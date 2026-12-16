@@ -189,6 +189,7 @@ const complete = {
   eventTypes: ["Wedding"],
   pricingModel: "from",
   basePrice: 900,
+  packages: [{ name: "Half day", description: "", price: 900, includedHours: 4, inclusions: [], approved: true }],
 };
 const saveForm = { abn: "51824753556", gstRegistered: false, acceptedVendorAgreement: true, phone: "", photoHelp: false };
 const verified = (id: string, email: string): User => ({ id, email, email_confirmed_at: "2026-11-30T00:15:00Z", user_metadata: { role: "vendor" } });

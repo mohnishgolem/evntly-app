@@ -10,6 +10,7 @@ import {
   instagramHandle,
   parseDraft,
   readyToSave,
+  stepRequired,
   websiteUrl,
   worthSaving,
   type ListingDraft,
@@ -30,6 +31,7 @@ const complete: ListingDraft = {
   eventTypes: ["Wedding"],
   pricingModel: "from",
   basePrice: 900,
+  packages: [{ name: "Half day", description: "", price: 900, includedHours: 4, inclusions: [], approved: true }],
 };
 
 describe("listing draft", () => {
@@ -63,6 +65,18 @@ describe("listing draft", () => {
     expect(readyToSave({ ...complete, eventTypes: [] })).toBe(false);
     expect(readyToSave({ ...complete, pricingModel: "hourly", hourlyRate: null })).toBe(false);
     expect(readyToSave({ ...complete, pricingModel: "quote", basePrice: null })).toBe(true);
+  });
+
+  it("needs a priced package, unless the vendor works by quote only", () => {
+    const unpriced = { ...complete.packages[0], price: null, approved: false };
+    expect(readyToSave({ ...complete, packages: [] })).toBe(false);
+    expect(readyToSave({ ...complete, packages: [unpriced] })).toBe(false);
+    expect(readyToSave({ ...complete, pricingModel: "hourly", hourlyRate: 150, packages: [] })).toBe(false);
+    expect(firstOpenStep({ ...complete, packages: [] })).toBe(BUILDER_STEPS.findIndex((s) => s.id === "packages"));
+    expect(stepRequired("packages", complete)).toBe(true);
+    // Quote-only stays optional.
+    expect(stepRequired("packages", { ...complete, pricingModel: "quote" })).toBe(false);
+    expect(readyToSave({ ...complete, pricingModel: "quote", basePrice: null, packages: [] })).toBe(true);
   });
 
   it("returns vendors to their first unanswered question", () => {

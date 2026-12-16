@@ -150,7 +150,8 @@ export function parseDraft(value: unknown): ListingDraft {
 
 // ── Steps ────────────────────────────────────────────────────────────────
 // One question per screen. "required" steps must be answered to continue;
-// the rest can be skipped and finished later.
+// the rest can be skipped and finished later. Packages are required (with a
+// price) unless the vendor works by quote only: see stepRequired.
 
 export const BUILDER_STEPS = [
   { id: "category", title: "What kind of event business do you run?", required: true },
@@ -185,6 +186,12 @@ export function stepComplete(step: BuilderStepId, d: ListingDraft): boolean {
   }
 }
 
+/** Whether this draft must answer the step before it can be saved. */
+export function stepRequired(step: BuilderStepId, d: ListingDraft): boolean {
+  if (step === "packages") return d.pricingModel !== "quote";
+  return BUILDER_STEPS.find((s) => s.id === step)?.required ?? false;
+}
+
 /** Packages the vendor approved and priced: the only ones that get saved. */
 export function approvedPackages(d: ListingDraft): DraftPackage[] {
   return d.packages.filter((p) => p.approved && p.price != null && p.price >= 1);
@@ -192,13 +199,13 @@ export function approvedPackages(d: ListingDraft): DraftPackage[] {
 
 /** The first step still needing an answer (where a returning vendor lands). */
 export function firstOpenStep(d: ListingDraft): number {
-  const i = BUILDER_STEPS.findIndex((s) => s.required && !stepComplete(s.id, d));
+  const i = BUILDER_STEPS.findIndex((s) => stepRequired(s.id, d) && !stepComplete(s.id, d));
   return i === -1 ? BUILDER_STEPS.length - 1 : i;
 }
 
-/** Enough to create a listing (everything the old 5-step form required, bar ABN and agreement). */
+/** Enough to create a listing: every required answer, including a priced package unless quote-only (ABN and agreement come later). */
 export function readyToSave(d: ListingDraft): boolean {
-  return BUILDER_STEPS.filter((s) => s.required).every((s) => stepComplete(s.id, d));
+  return BUILDER_STEPS.filter((s) => stepRequired(s.id, d)).every((s) => stepComplete(s.id, d));
 }
 
 /** 0–100, for the progress bar. Optional steps count once answered. */
