@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { CheckCircle2, Circle, Send } from "lucide-react";
+import { CheckCircle2, ChevronRight, Circle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -10,12 +10,14 @@ import { requestListingSetup, saveListingDescription, submitListingForReview } f
 import type { CompletionStep } from "@/lib/listing-completion";
 import { cn } from "@/lib/utils";
 
-export function CompletionChecklist({ steps }: { steps: CompletionStep[] }) {
+export function CompletionChecklist({ steps, hrefs = {} }: { steps: CompletionStep[]; hrefs?: Partial<Record<string, string>> }) {
   const done = steps.filter((s) => s.done).length;
+  // "Submit" is the button at the bottom, not a thing to do first.
+  const left = steps.filter((s) => !s.done && s.key !== "submit").length;
   return (
     <div className="rounded-2xl border border-border p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="font-semibold">Listing checklist</p>
+        <p className="font-semibold">{left === 0 ? "Ready to submit" : `${left} to go`}</p>
         <p className="text-sm text-muted-foreground tabular-nums">
           {done} of {steps.length} done
         </p>
@@ -23,21 +25,37 @@ export function CompletionChecklist({ steps }: { steps: CompletionStep[] }) {
       <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
       </div>
-      <ol className="space-y-3">
-        {steps.map((s) => (
-          <li key={s.key} className="flex items-start gap-3">
-            {s.done ? (
-              <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />
-            ) : (
-              <Circle className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
-            )}
-            <span className="min-w-0">
-              <span className={cn("block text-sm font-medium", !s.done && "text-foreground")}>{s.label}</span>
-              <span className="block text-xs text-muted-foreground">{s.detail}</span>
-            </span>
-            <span className="sr-only">{s.done ? "(done)" : "(to do)"}</span>
-          </li>
-        ))}
+      {/* Done rows are just a tick and a label; the open ones say what's needed and jump to it. */}
+      <ol className="space-y-1">
+        {steps.map((s) => {
+          const href = !s.done ? hrefs[s.key] : undefined;
+          const body = (
+            <>
+              {s.done ? (
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />
+              ) : (
+                <Circle className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className={cn("block text-sm font-medium", s.done ? "text-muted-foreground" : "text-foreground")}>{s.label}</span>
+                {!s.done && <span className="block text-xs text-muted-foreground">{s.detail}</span>}
+              </span>
+              {href && <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />}
+              <span className="sr-only">{s.done ? "(done)" : "(to do)"}</span>
+            </>
+          );
+          return (
+            <li key={s.key}>
+              {href ? (
+                <a href={href} className="flex min-h-11 items-start gap-3 rounded-xl py-1.5">
+                  {body}
+                </a>
+              ) : (
+                <div className="flex min-h-11 items-start gap-3 py-1.5">{body}</div>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </div>
   );

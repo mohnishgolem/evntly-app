@@ -380,16 +380,54 @@ http
       if (single) return data[0] ? send(200, data[0]) : send(406, { code: "PGRST116", message: "no rows" });
       return send(200, data, { "content-range": `0-${Math.max(data.length - 1, 0)}/${data.length}` });
     }
+    // Vendor photo uploads (vendor journey QA): the file goes straight to
+    // storage, the server action lists it back to check type and size, then
+    // saves a portfolio row. Only what those calls need.
+    const MIME_BY_EXT = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", mp4: "video/mp4", mov: "video/quicktime" };
+    const upload = url.pathname.match(/^\/storage\/v1\/object\/(?!list\/|public\/|sign\/)([^/]+)\/(.+)$/);
+    if (upload && (req.method === "POST" || req.method === "PUT")) {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const path = decodeURIComponent(upload[2]);
+      const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+      (store.objects ??= []).push({ bucket: upload[1], path, size: Buffer.concat(chunks).length, type: MIME_BY_EXT[ext] ?? "application/octet-stream" });
+      return send(200, { Key: `${upload[1]}/${path}`, Id: crypto.randomUUID() });
+    }
+    const listing = url.pathname.match(/^\/storage\/v1\/object\/list\/([^/]+)$/);
+    if (listing && req.method === "POST") {
+      const q = (await readBody(req)) ?? {};
+      const prefix = String(q.prefix ?? "").replace(/\/$/, "");
+      const hits = (store.objects ?? []).filter((o) => o.bucket === listing[1] && o.path.slice(0, o.path.lastIndexOf("/")) === prefix && (!q.search || o.path.slice(o.path.lastIndexOf("/") + 1).includes(q.search)));
+      return send(200, hits.map((o) => ({ name: o.path.slice(o.path.lastIndexOf("/") + 1), id: o.path, metadata: { size: o.size, mimetype: o.type } })));
+    }
+    if (url.pathname === "/rest/v1/portfolio_items" && req.method === "POST") {
+      const body = await readBody(req);
+      for (const r of Array.isArray(body) ? body : [body]) (store.portfolio_items ??= []).push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), thumbnail_url: null, event_type_tag: null, sort_order: 0, ...r });
+      return send(201);
+    }
     if (url.pathname === "/rest/v1/portfolio_items") {
       // Vendor 01 gets a portfolio (bright and dark photos) for lightbox tests.
       const pid = (url.searchParams.get("provider_id") ?? "").replace(/^eq\./, "");
       const photos = pid.endsWith("01") ? ["wedding.jpg", "bouquet.jpg", "cake.jpg", "arch.jpg"] : [];
-      return send(200, photos.map((f, i) => ({ id: `p${i}`, created_at: now, updated_at: now, provider_id: pid, media_type: "image", media_url: `${BASE}/${f}`, thumbnail_url: null, caption: null, event_type_tag: null, sort_order: i })));
+      const fixtures = photos.map((f, i) => ({ id: `p${i}`, created_at: now, updated_at: now, provider_id: pid, media_type: "image", media_url: `${BASE}/${f}`, thumbnail_url: null, caption: null, event_type_tag: null, sort_order: i }));
+      return send(200, [...fixtures, ...(store.portfolio_items ?? []).filter((r) => r.provider_id === pid)]);
     }
     if (url.pathname.startsWith("/rest/v1/rpc/")) {
       const name = url.pathname.slice("/rest/v1/rpc/".length);
       // Vendor claim QA: each account's own listings, and the claim RPCs from
       // migration 20261201100000 (same statuses, no concurrency).
+      // Submit for review (20261206090000): the database decides completeness;
+      // here a draft with a photo and a package (or quote) goes to review.
+      if (name === "submit_listing_for_review") {
+        const a = (await readBody(req)) ?? {};
+        const u = bearerUser(req);
+        const l = (store.own_listings ?? []).find((x) => x.id === a.p_provider_id && u && x.owner_user_id === u.id);
+        if (!l) return send(400, { code: "P0001", message: "Listing not found." });
+        const photos = (store.portfolio_items ?? []).filter((r) => r.provider_id === l.id).length;
+        if (!photos) return send(400, { code: "P0001", message: "Add a photo first." });
+        l.status = "pending";
+        return send(200, "pending_review");
+      }
       if (name === "my_service_providers") {
         const u = bearerUser(req);
         const own = (store.own_listings ??= []).filter((l) => u && l.owner_user_id === u.id);

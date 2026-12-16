@@ -153,7 +153,7 @@ export function QuoteProfileForm({ providerId, initial, ideas }: { providerId: s
         {display === "from" && (
           <div className="space-y-1">
             <Label htmlFor="qp-from">Starting price (dollars)</Label>
-            <MoneyInput id="qp-from" name="priceFrom" wrapperClassName="w-36" className="h-10 rounded-xl" defaultValue={initial.priceFrom ?? ""} />
+            <MoneyInput id="qp-from" name="priceFrom" required wrapperClassName="w-36" className="h-10 rounded-xl" defaultValue={initial.priceFrom ?? ""} />
           </div>
         )}
       </fieldset>
@@ -161,9 +161,9 @@ export function QuoteProfileForm({ providerId, initial, ideas }: { providerId: s
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium">Typical price range {display === "range" ? "" : "(optional, private)"}</legend>
         <div className="flex items-center gap-2">
-          <MoneyInput aria-label="From (dollars)" name="rangeMin" wrapperClassName="w-28" className="h-10 rounded-xl" defaultValue={initial.rangeMin ?? ""} placeholder="from" />
+          <MoneyInput aria-label="From (dollars)" name="rangeMin" required={display === "range"} wrapperClassName="w-28" className="h-10 rounded-xl" defaultValue={initial.rangeMin ?? ""} placeholder="from" />
           <span className="text-muted-foreground">to</span>
-          <MoneyInput aria-label="To (dollars)" name="rangeMax" wrapperClassName="w-28" className="h-10 rounded-xl" defaultValue={initial.rangeMax ?? ""} placeholder="to" />
+          <MoneyInput aria-label="To (dollars)" name="rangeMax" required={display === "range"} wrapperClassName="w-28" className="h-10 rounded-xl" defaultValue={initial.rangeMax ?? ""} placeholder="to" />
         </div>
         {display === "range" ? (
           <label className="flex items-start gap-2 text-sm">

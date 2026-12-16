@@ -171,12 +171,12 @@ if (process.argv.includes("--timing")) {
 
 // ── 1. Landing ──────────────────────────────────────────────────────────
 let { ctx, p } = await device();
-ok("Landing loads", (await go(p, "/become-a-vendor?src=instagram_dm")) === 200);
+ok("Landing loads", (await go(p, "/become-a-vendor?src=instagram_dm&v=long")) === 200);
 const h1 = await p.locator("h1").innerText();
 ok("Leads with the opportunity, not requirements", /next client/i.test(h1), h1);
 const foldText = await p.evaluate(() => [...document.querySelectorAll("main *, body > div *")].filter((e) => !e.children.length && e.getBoundingClientRect().bottom < innerHeight && e.textContent.trim()).map((e) => e.textContent.trim()).join(" "));
 ok("No ABN or paperwork on the first screen", !/ABN|agreement/i.test(foldText));
-ok("Start CTA on the first screen", await p.locator("a", { hasText: "Start your free listing" }).first().isVisible());
+ok("Start CTA on the first screen", await p.locator("a", { hasText: "Create my free listing" }).first().isVisible());
 await shot(p, "01-landing-fold");
 await shot(p, "02-landing-full", true);
 await p.getByRole("button", { name: "2", exact: true }).click();
@@ -194,7 +194,7 @@ const landingViews = (await table("page_views")).filter((v) => v.kind === "vendo
 ok("Landing view recorded with its source", landingViews.some((v) => v.source === "instagram_dm"), JSON.stringify(landingViews.map((v) => v.source)));
 
 // ── 2. Builder, one question per screen ─────────────────────────────────
-await p.locator("a", { hasText: "Start your free listing" }).first().click();
+await p.locator("a", { hasText: "Create my free listing" }).first().click();
 await p.waitForURL(/\/become-a-vendor\/start(\?|$)/); // #110 keeps ?src= on the link
 await p.waitForTimeout(500);
 ok("No account needed to start", !(await p.url()).includes("signup"));
@@ -223,8 +223,9 @@ await p.getByRole("radio", { name: /Starting from/ }).click();
 await p.locator("#vj-price").fill("900");
 await shot(p, "10-q5-pricing");
 await cont(p);
+await p.getByRole("button", { name: /Help me write it/ }).click();
 await p.locator("#vj-notes").fill("relaxed candid style. edited gallery in three weeks");
-await p.getByRole("button", { name: /Suggest a description/ }).click();
+await p.getByRole("button", { name: /Write it for me/ }).click();
 await p.getByText(/Suggestion: check it/).waitFor({ timeout: 15000 });
 // The builder may already show a description prepared from the earlier answers;
 // wait for the one written from these notes.
@@ -236,8 +237,31 @@ await p.getByRole("button", { name: /Use this/ }).click();
 ok("Vendor approves the suggestion before it's used", (await p.locator("#vj-bio").inputValue()).startsWith("QA Lens Studio"));
 await cont(p);
 const pkgPrice = p.locator("#vj-pkg-0");
-ok("Suggested packages come without a price", (await pkgPrice.inputValue()) === "");
+ok("Starter package starts at the vendor's own starting price", (await pkgPrice.inputValue()) === "900");
+ok("Price fields show $ inside the box", (await p.locator("#vj-pkg-0").evaluate((el) => el.parentElement?.textContent?.includes("$"))) === true);
+await pkgPrice.fill("");
+const priceGate = p.getByRole("button", { name: "Add a price to continue" });
+ok("Package price is required (no skipping)", (await priceGate.count()) === 1 && (await priceGate.isDisabled()) && (await p.getByRole("button", { name: "Skip for now" }).count()) === 0);
 await pkgPrice.fill("900");
+ok("A price unlocks Continue", await p.getByRole("button", { name: /^Continue$/ }).isEnabled());
+// Switching to custom quotes keeps everything, and switching back restores it.
+const bioBefore = await p.evaluate(() => JSON.parse(localStorage.getItem("evntly_vendor_draft_v1") || "{}").draft?.bio ?? "");
+await p.getByRole("button", { name: "Prefer to quote each job instead?" }).click();
+ok("Can switch to custom quotes from the package step", (await p.getByRole("button", { name: /^(Continue|Skip for now)$/ }).isEnabled()) && (await p.getByText(/Customers can still ask you for a quote/).count()) === 1);
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("radio", { name: /Fixed price/ }).click();
+await cont(p);
+await cont(p);
+ok("Fixed-price vendors see \"Set your package price\"", (await p.locator("h1").innerText()).trim() === "Set your package price");
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("radio", { name: /Starting from/ }).click();
+ok("Switching back keeps the starting price", (await p.locator("#vj-price").inputValue()) === "900");
+await cont(p);
+await cont(p);
+const bioAfter = await p.evaluate(() => JSON.parse(localStorage.getItem("evntly_vendor_draft_v1") || "{}").draft?.bio ?? "");
+ok("Switching pricing loses no answers", bioAfter === bioBefore && (await p.locator("#vj-pkg-0").inputValue()) === "900");
 await shot(p, "12-q7-packages");
 await p.getByRole("button", { name: /Preview/ }).click();
 await p.getByRole("dialog").waitFor();
@@ -272,6 +296,7 @@ await other.ctx.close();
 
 // Email me a link: rotates the token, so the old link stops working.
 await go(p, "/become-a-vendor/start?review=1");
+await p.getByRole("button", { name: "Finish later" }).click();
 await p.locator("#vj-email").fill("qa-vendor@example.test");
 await p.getByText(/Email me this one link/).click();
 await p.getByRole("button", { name: /Email me a link/ }).click();
@@ -360,6 +385,22 @@ if (await signed.p.locator("#save-abn").count()) {
 await saveBtn.click();
 await signed.p.waitForURL("**/vendor-dashboard/**", { timeout: 15000 }).catch(() => {});
 ok("Saved listing goes to the finish page (photos, then submit for review)", signed.p.url().includes("/vendor-dashboard/finish"), signed.p.url());
+// Photos, then submit for review: the end of the journey.
+const photoInput = signed.p.locator('input[type="file"]').first();
+await photoInput.setInputFiles(new URL("../../public/images/hero-sydney.jpg", import.meta.url).pathname);
+await signed.p.getByText(/Added|added/).first().waitFor({ timeout: 15000 }).catch(() => {});
+await signed.p.waitForTimeout(1500);
+ok("Photo upload saves to the listing", (await table("funnel_events")).some((e) => e.event === "photo_added"));
+await shot(signed.p, "19-finish-photo", true);
+const submitBtn = signed.p.getByRole("button", { name: /Submit for review/ });
+await submitBtn.waitFor({ timeout: 10000 }).catch(() => {});
+ok("Submit for review is offered once a photo is in", (await submitBtn.count()) > 0 && (await submitBtn.first().isEnabled()));
+if (await submitBtn.count()) {
+  await submitBtn.first().click();
+  await signed.p.waitForTimeout(2500);
+}
+ok("Listing submitted for review", (await table("funnel_events")).some((e) => e.event === "listing_submitted"));
+await shot(signed.p, "20-submitted", true);
 const claimed = (await table("vendor_listing_drafts")).find((d) => d.data?.businessName === "QA Lens Studio");
 ok("Draft marked as claimed by the account", !!claimed?.claimed_at && !!claimed?.claimed_by);
 const inserted = (await table("service_providers"));
@@ -385,6 +426,17 @@ await go(regress.p, "/signup");
 ok("Customer sign-up is unchanged", regress.p.url().endsWith("/signup"));
 await go(regress.p, "/founding-vendors?src=meta_ads");
 ok("Founding CTA starts the builder", (await regress.p.locator('a[href^="/become-a-vendor/start?src=meta_ads"]').count()) > 0);
+// Short landing (A/B arm): one screen, one button straight into the builder.
+const short = await device();
+await go(short.p, "/become-a-vendor?v=short&src=instagram_dm");
+ok("Short landing: one main button on the first screen", await short.p.locator("a", { hasText: "Create my free listing" }).first().isVisible() && (await short.p.locator("#terms-heading").count()) === 0);
+ok("Short landing remembers its arm", (await short.ctx.cookies()).some((c) => c.name === "evntly_bav" && c.value === "short"));
+await short.p.locator("a", { hasText: "Create my free listing" }).first().click();
+await short.p.waitForURL(/\/become-a-vendor\/start\?src=instagram_dm/);
+await short.p.waitForTimeout(800);
+ok("Short landing clicks are tagged short_hero", (await table("funnel_events")).some((e) => e.event === "vendor_cta" && e.detail === "short_hero"));
+ok("Builder has no app tab bar (focused)", (await short.p.getByRole("link", { name: "Explore" }).count()) === 0);
+await short.ctx.close();
 ok("No page errors", errors.length === 0, errors.join(" | "));
 await b.close();
 console.log(results.join("\n"));

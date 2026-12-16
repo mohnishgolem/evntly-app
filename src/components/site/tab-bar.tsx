@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 // sides so the outer tabs clear the screen's rounded corners.
 // One-task screens: no app navigation. /auth/confirm is the one-tap page the
 // sign-in and confirm emails open (part of the claim journey).
-const FOCUSED = ["/become-a-vendor/claim", "/become-a-vendor/sign-in", "/become-a-vendor/save", "/become-a-vendor/saved", "/auth/confirm"];
+const FOCUSED = ["/become-a-vendor/start", "/become-a-vendor/claim", "/become-a-vendor/sign-in", "/become-a-vendor/save", "/become-a-vendor/saved", "/auth/confirm"];
 
 export function TabBar({
   nav = "customer",

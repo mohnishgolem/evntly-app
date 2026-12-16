@@ -93,7 +93,7 @@ export function QuoteReplyFields({
       <div className="grid grid-cols-2 items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor={id("amount")}>Total price (AUD)</Label>
-          <MoneyInput cents className="h-11 md:h-9" id={id("amount")} value={form.amount} onChange={set("amount")} />
+          <MoneyInput cents required className="h-11 md:h-9" id={id("amount")} value={form.amount} onChange={set("amount")} />
         </div>
         <div className="space-y-1">
           <Label htmlFor={id("hours")}>Hours of coverage</Label>

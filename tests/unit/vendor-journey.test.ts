@@ -10,6 +10,7 @@ import {
   instagramHandle,
   parseDraft,
   readyToSave,
+  stepRequired,
   websiteUrl,
   worthSaving,
   type ListingDraft,
@@ -30,6 +31,7 @@ const complete: ListingDraft = {
   eventTypes: ["Wedding"],
   pricingModel: "from",
   basePrice: 900,
+  packages: [{ name: "Half day", description: "", price: 900, includedHours: 4, inclusions: [], approved: true }],
 };
 
 describe("listing draft", () => {
@@ -63,6 +65,28 @@ describe("listing draft", () => {
     expect(readyToSave({ ...complete, eventTypes: [] })).toBe(false);
     expect(readyToSave({ ...complete, pricingModel: "hourly", hourlyRate: null })).toBe(false);
     expect(readyToSave({ ...complete, pricingModel: "quote", basePrice: null })).toBe(true);
+  });
+
+  it("needs a priced package, unless the vendor works by quote only", () => {
+    const unpriced = { ...complete.packages[0], price: null, approved: false };
+    expect(readyToSave({ ...complete, packages: [] })).toBe(false);
+    expect(readyToSave({ ...complete, packages: [unpriced] })).toBe(false);
+    expect(readyToSave({ ...complete, pricingModel: "hourly", hourlyRate: 150, packages: [] })).toBe(false);
+    expect(firstOpenStep({ ...complete, packages: [] })).toBe(BUILDER_STEPS.findIndex((s) => s.id === "packages"));
+    expect(stepRequired("packages", complete)).toBe(true);
+    // Quote-only stays optional.
+    expect(stepRequired("packages", { ...complete, pricingModel: "quote" })).toBe(false);
+    expect(readyToSave({ ...complete, pricingModel: "quote", basePrice: null, packages: [] })).toBe(true);
+  });
+
+  it("lets a team-prepared draft be saved without a package price (never invented)", () => {
+    const noPackage = { ...complete, packages: [] };
+    expect(readyToSave(noPackage)).toBe(false);
+    expect(readyToSave(noPackage, { assisted: true })).toBe(true);
+    expect(stepRequired("packages", noPackage, { assisted: true })).toBe(false);
+    expect(firstOpenStep(noPackage, { assisted: true })).toBe(BUILDER_STEPS.length - 1);
+    // The starting price is still needed: it's the listing's own price.
+    expect(readyToSave({ ...noPackage, basePrice: null }, { assisted: true })).toBe(false);
   });
 
   it("returns vendors to their first unanswered question", () => {
@@ -219,7 +243,7 @@ describe("tracking", () => {
   it("keeps the migration's allowed events in step with the code", () => {
     const sql = read("supabase/migrations/20261130090000_vendor_listing_drafts.sql");
     // The newest migration that redefines funnel_events_event_check lists every event.
-    const events = read("supabase/migrations/20261218090000_customer_post_attribution.sql");
+    const events = read("supabase/migrations/20261224090000_landing_variant_seen.sql");
     for (const e of FUNNEL_EVENTS) expect(events).toContain(`'${e}'`);
     for (const k of PAGE_VIEW_KINDS) expect(sql).toContain(`'${k}'`);
   });

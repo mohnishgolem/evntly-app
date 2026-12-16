@@ -150,7 +150,8 @@ export function parseDraft(value: unknown): ListingDraft {
 
 // ── Steps ────────────────────────────────────────────────────────────────
 // One question per screen. "required" steps must be answered to continue;
-// the rest can be skipped and finished later.
+// the rest can be skipped and finished later. Packages are required (with a
+// price) unless the vendor works by quote only: see stepRequired.
 
 export const BUILDER_STEPS = [
   { id: "category", title: "What kind of event business do you run?", required: true },
@@ -158,7 +159,7 @@ export const BUILDER_STEPS = [
   { id: "location", title: "Where are you based?", required: true },
   { id: "events", title: "Which events do you work?", required: true },
   { id: "pricing", title: "How do you usually price?", required: true },
-  { id: "about", title: "Tell customers about your business", required: false },
+  { id: "about", title: "Describe your business", required: false },
   { id: "packages", title: "Add a package customers can book", required: false },
   { id: "review", title: "Your listing preview", required: false },
 ] as const;
@@ -185,20 +186,31 @@ export function stepComplete(step: BuilderStepId, d: ListingDraft): boolean {
   }
 }
 
+/** Team-prepared (assisted) drafts may be saved without a package price:
+ * we never invent one, and the listing stays a private draft until the
+ * vendor adds a priced package (or quote details) to submit it. */
+export type DraftRules = { assisted?: boolean };
+
+/** Whether this draft must answer the step before it can be saved. */
+export function stepRequired(step: BuilderStepId, d: ListingDraft, rules: DraftRules = {}): boolean {
+  if (step === "packages") return d.pricingModel !== "quote" && !rules.assisted;
+  return BUILDER_STEPS.find((s) => s.id === step)?.required ?? false;
+}
+
 /** Packages the vendor approved and priced: the only ones that get saved. */
 export function approvedPackages(d: ListingDraft): DraftPackage[] {
   return d.packages.filter((p) => p.approved && p.price != null && p.price >= 1);
 }
 
 /** The first step still needing an answer (where a returning vendor lands). */
-export function firstOpenStep(d: ListingDraft): number {
-  const i = BUILDER_STEPS.findIndex((s) => s.required && !stepComplete(s.id, d));
+export function firstOpenStep(d: ListingDraft, rules: DraftRules = {}): number {
+  const i = BUILDER_STEPS.findIndex((s) => stepRequired(s.id, d, rules) && !stepComplete(s.id, d));
   return i === -1 ? BUILDER_STEPS.length - 1 : i;
 }
 
-/** Enough to create a listing (everything the old 5-step form required, bar ABN and agreement). */
-export function readyToSave(d: ListingDraft): boolean {
-  return BUILDER_STEPS.filter((s) => s.required).every((s) => stepComplete(s.id, d));
+/** Enough to create a listing: every required answer, including a priced package unless quote-only (ABN and agreement come later). */
+export function readyToSave(d: ListingDraft, rules: DraftRules = {}): boolean {
+  return BUILDER_STEPS.filter((s) => stepRequired(s.id, d, rules)).every((s) => stepComplete(s.id, d));
 }
 
 /** 0–100, for the progress bar. Optional steps count once answered. */

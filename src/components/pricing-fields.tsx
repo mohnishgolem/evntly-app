@@ -1,6 +1,6 @@
 "use client";
 
-import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { PRICING_MODEL_OPTIONS, isPricingModel, type PricingDraft, type PricingModel } from "@/lib/pricing-model";
@@ -13,10 +13,16 @@ export function PricingFields({
   idPrefix,
   value,
   onChange,
+  compact = false,
+  required = true,
 }: {
   idPrefix: string;
   value: PricingDraft;
   onChange: (next: PricingDraft) => void;
+  /** The listing builder: its question is the page heading, so no legend or extra notes. */
+  compact?: boolean;
+  /** Off only for team-prepared drafts, which may be saved without a price (we never invent one). */
+  required?: boolean;
 }) {
   const model: PricingModel = isPricingModel(value.pricingModel) ? value.pricingModel : "hourly";
   const amountField = model === "hourly" ? "hourlyRate" : "basePrice";
@@ -28,7 +34,7 @@ export function PricingFields({
   return (
     <div className="space-y-4">
       <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-medium">How do you price?</legend>
+        <legend className={compact ? "sr-only" : "mb-2 text-sm font-medium"}>How do you price?</legend>
         <div className="grid grid-cols-2 gap-2" role="radiogroup">
           {PRICING_MODEL_OPTIONS.map((o) => {
             const selected = o.value === model;
@@ -54,24 +60,31 @@ export function PricingFields({
 
       {model === "quote" ? (
         <p className="text-sm text-muted-foreground">
-          Your listing shows &ldquo;Contact for pricing&rdquo;. Customers send you their event details and you reply
-          with a quote.
+          {compact ? (
+            "Customers send their event details and you reply with a quote."
+          ) : (
+            <>
+              Your listing shows &ldquo;Contact for pricing&rdquo;. Customers send you their event details and you reply
+              with a quote.
+            </>
+          )}
         </p>
       ) : (
         <div className="space-y-1.5">
           <Label htmlFor={amountId}>
-            {amountLabel} <span className="text-destructive">*</span>
+            {amountLabel} {required && <span className="text-destructive">*</span>}
           </Label>
-          <Input
+          <MoneyInput
             id={amountId}
-            type="number"
-            inputMode="decimal"
-            min={0}
+            required={required}
+            aria-required={required}
+            placeholder="e.g. 900"
+            className="h-11"
             value={amount || ""}
             onChange={(e) => onChange({ ...value, [amountField]: Number(e.target.value) })}
           />
-          {!(Number(amount) > 0) && <p className="text-xs text-muted-foreground">Enter an amount to continue.</p>}
-          {model === "from" && (
+          {required && !(Number(amount) > 0) && <p className="text-xs text-muted-foreground">Enter an amount to continue.</p>}
+          {model === "from" && !compact && (
             <p className="text-xs text-muted-foreground">Shown as &ldquo;From $X&rdquo;. You quote the final price.</p>
           )}
         </div>

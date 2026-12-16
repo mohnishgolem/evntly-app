@@ -74,7 +74,7 @@ export default async function SaveListingPage() {
       </Shell>
     );
   }
-  if (!readyToSave(pending.draft)) redirect("/become-a-vendor/start");
+  if (!readyToSave(pending.draft, { assisted: pending.row.origin === "assisted" })) redirect("/become-a-vendor/start");
   const abnLater = claimSaveBeforeAbn();
 
   return (

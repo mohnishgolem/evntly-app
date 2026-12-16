@@ -14,6 +14,7 @@ import { getVendorAttention } from "@/lib/data/vendor-attention";
 import { MessagesButton, NotificationsBell } from "@/components/site/header-actions";
 import { getCustomerAttention } from "@/lib/data/customer-attention";
 import { VendorCta } from "@/components/vendor-journey/vendor-cta";
+import { HideOnVendorJourney } from "@/components/site/hide-on-vendor-journey";
 import { LIST_BUSINESS_LABEL, START_PLANNING_LABEL, START_PLANNING_PATH, listBusinessHref } from "@/lib/entry-points";
 
 // The bar itself (logo, marketplace links) has no data, so it is in the very
@@ -71,6 +72,7 @@ async function HeaderActions() {
           adds a business to the same account). Business accounts switch
           between planning and business from their Profile page and the menu. */}
       {role === "customer" && !switchTo && (
+        <HideOnVendorJourney>
         <Button
           variant="outline"
           className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
@@ -82,6 +84,7 @@ async function HeaderActions() {
             </VendorCta>
           }
         />
+        </HideOnVendorJourney>
       )}
       {/* Customers have Messages in the phone tab bar; vendors don't. */}
       {role === "vendor" && <MessagesButton unread={unread} />}
@@ -105,6 +108,7 @@ async function HeaderActions() {
           separate "Sign up" button competing with them. */}
       {!session && (
         <>
+          <HideOnVendorJourney>
           <Button
             variant="outline"
             className="h-9 gap-1.5 rounded-full px-3 text-[13px] font-semibold md:h-10 md:px-4 md:text-sm"
@@ -116,6 +120,7 @@ async function HeaderActions() {
               </VendorCta>
             }
           />
+          </HideOnVendorJourney>
           <div className="hidden items-center gap-1.5 md:flex">
             <Button variant="ghost" nativeButton={false} render={<Link href="/login">Log in</Link>} />
             <Button nativeButton={false} render={<Link href={START_PLANNING_PATH}>{START_PLANNING_LABEL}</Link>} />
