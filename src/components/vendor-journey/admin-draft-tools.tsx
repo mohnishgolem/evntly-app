@@ -283,7 +283,7 @@ export function AdminDraftForm() {
             ))}
           </div>
         </fieldset>
-        <PricingFields idPrefix="ad" value={draft} onChange={(p) => update(p)} />
+        <PricingFields idPrefix="ad" value={draft} onChange={(p) => update(p)} required={false} />
         {draft.pricingModel === "quote" && (
           <div className="space-y-3 rounded-xl bg-secondary p-3">
             <p className="text-sm">

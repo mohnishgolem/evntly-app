@@ -79,7 +79,7 @@ export function ListingBuilder(props: BuilderProps) {
     const server = props.server;
     // A draft our team prepared, or a newer copy from another device, wins.
     if (server && (server.origin === "assisted" || !local || server.updatedAt > local.updatedAt)) {
-      return { draft: server.draft, step: props.startOnReview ? BUILDER_STEPS.length - 1 : firstOpenStep(server.draft) };
+      return { draft: server.draft, step: props.startOnReview ? BUILDER_STEPS.length - 1 : firstOpenStep(server.draft, { assisted: server.origin === "assisted" }) };
     }
     if (local) return { draft: local.draft, step: local.step };
     return null;
@@ -107,6 +107,9 @@ function Builder({
   // The last description we wrote from their answers: rewritten if they go
   // back and change an answer, as long as they haven't edited it.
   const writtenRef = useRef<string | null>(null);
+  // The price we last copied into the starter package from their own
+  // starting price: followed if they change it, unless they edited it.
+  const priceFillRef = useRef<number | null>(null);
   // The latest answers, for steps that advance on a timer (category tiles).
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -159,12 +162,22 @@ function Builder({
       draftRef.current = { ...latest, bio, bioSource: "suggested" };
       setDraft((d) => ({ ...d, bio, bioSource: "suggested" }));
     }
-    if (target > step) saveToServer(latest);
+    // Their own starting or per-event price is the starter package's price,
+    // ready to change. Never an hourly rate: that isn't a package total.
+    if (BUILDER_STEPS[target].id === "packages") {
+      const withPrice = starterPriceFromBase(draftRef.current, priceFillRef.current);
+      if (withPrice) {
+        priceFillRef.current = withPrice.filled;
+        draftRef.current = { ...draftRef.current, packages: withPrice.packages };
+        setDraft((d) => ({ ...d, packages: withPrice.packages }));
+      }
+    }
+    if (target > step) saveToServer(draftRef.current);
     setStep(target);
     window.scrollTo({ top: 0 });
   }
 
-  const required = stepRequired(current.id, draft);
+  const required = stepRequired(current.id, draft, { assisted });
   // Every package on screen needs a price. Quote-only vendors may skip the
   // step, but only while none is priced (unpriced ones aren't saved).
   const shownPackages = draft.packages.length ? draft.packages : [null];
@@ -174,7 +187,7 @@ function Builder({
       ? packagesPriced || (!required && !draft.packages.some(isPriced))
       : !required || stepComplete(current.id, draft);
   const isReview = current.id === "review";
-  const ready = readyToSave(draft);
+  const ready = readyToSave(draft, { assisted });
   const passwordless = signInHref !== "/signup?role=vendor";
   const saveHref = signedIn ? "/become-a-vendor/save" : signInHref;
   const status = saving ? "Saving…" : (saveNote?.text ?? "Saves as you go");
@@ -233,7 +246,7 @@ function Builder({
 
           <section className="mt-7" aria-labelledby="step-heading">
             <h1 id="step-heading" ref={headingRef} tabIndex={-1} className="text-[28px] leading-tight font-bold tracking-tight outline-none sm:text-[34px]">
-              {isReview ? (ready ? "Here's your listing" : "Almost there") : current.title}
+              {isReview ? (ready ? "Here's your listing" : "Almost there") : stepTitle(current.id, draft)}
             </h1>
 
             <div className="mt-6">
@@ -244,6 +257,7 @@ function Builder({
                 onPicked={() => setTimeout(() => go(step + 1), 180)}
                 signedIn={signedIn}
                 passwordless={passwordless}
+                assisted={assisted}
                 goTo={go}
               />
             </div>
@@ -355,6 +369,7 @@ function StepBody({
   onPicked,
   signedIn,
   passwordless,
+  assisted,
   goTo,
 }: {
   id: (typeof BUILDER_STEPS)[number]["id"];
@@ -363,6 +378,7 @@ function StepBody({
   onPicked: () => void;
   signedIn: boolean;
   passwordless: boolean;
+  assisted: boolean;
   goTo: (step: number) => void;
 }) {
   switch (id) {
@@ -452,7 +468,7 @@ function StepBody({
       return <PackagesStep draft={draft} update={update} />;
 
     case "review":
-      return <ReviewStep draft={draft} signedIn={signedIn} passwordless={passwordless} goTo={goTo} />;
+      return <ReviewStep draft={draft} signedIn={signedIn} passwordless={passwordless} assisted={assisted} goTo={goTo} />;
   }
 }
 
@@ -577,6 +593,29 @@ const fromTemplate = (t: ReturnType<typeof packageTemplatesFor>[number]): DraftP
 
 const isPriced = (p: DraftPackage) => p.price != null && p.price >= 1;
 
+/** "Set your package price" when they charge one price per event. */
+function stepTitle(id: (typeof BUILDER_STEPS)[number]["id"], d: ListingDraft): string {
+  if (id === "packages" && d.pricingModel === "fixed") return "Set your package price";
+  return BUILDER_STEPS.find((s) => s.id === id)?.title ?? "";
+}
+
+/**
+ * The starter package priced from the vendor's own "from" or per-event price.
+ * Only when its price is empty, or still the one we filled in last time (so a
+ * changed starting price follows). Never for hourly or quote pricing.
+ */
+function starterPriceFromBase(d: ListingDraft, lastFilled: number | null): { packages: DraftPackage[]; filled: number } | null {
+  if (d.pricingModel !== "fixed" && d.pricingModel !== "from") return null;
+  const base = d.basePrice;
+  if (base == null || !(base >= 1)) return null;
+  const first = d.packages.at(0) ?? packageTemplatesFor(d.serviceType).slice(0, 1).map(fromTemplate).at(0);
+  if (!first) return null;
+  const untouched = first.price == null || (lastFilled != null && first.price === lastFilled);
+  if (!untouched || first.price === base) return null;
+  const priced = { ...first, price: base, approved: true };
+  return { packages: [priced, ...d.packages.slice(1)], filled: base };
+}
+
 function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Partial<ListingDraft>) => void }) {
   // One starter package for the category (the most common, first template),
   // unpriced until the vendor sets a price; a price adds it to the listing.
@@ -606,6 +645,16 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
         <Button type="button" variant="raised" onClick={() => update({ packages: [...packages, next ? fromTemplate(next) : blank] })}>
           <Plus aria-hidden /> Add another package
         </Button>
+      )}
+      {draft.pricingModel !== "quote" && (
+        // Everything they've entered stays; they can switch back on the pricing question.
+        <button
+          type="button"
+          className="block min-h-11 text-[15px] font-medium text-primary-text underline-offset-2 hover:underline"
+          onClick={() => update({ pricingModel: "quote" })}
+        >
+          Prefer to quote each job instead?
+        </button>
       )}
     </div>
   );
@@ -704,9 +753,21 @@ function PackageCard({
   );
 }
 
-function ReviewStep({ draft, signedIn, passwordless, goTo }: { draft: ListingDraft; signedIn: boolean; passwordless: boolean; goTo: (step: number) => void }) {
-  const ready = readyToSave(draft);
-  const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => stepRequired(s.id, draft) && !stepComplete(s.id, draft))
+function ReviewStep({
+  draft,
+  signedIn,
+  passwordless,
+  assisted,
+  goTo,
+}: {
+  draft: ListingDraft;
+  signedIn: boolean;
+  passwordless: boolean;
+  assisted: boolean;
+  goTo: (step: number) => void;
+}) {
+  const ready = readyToSave(draft, { assisted });
+  const missing = BUILDER_STEPS.map((s, i) => ({ ...s, i })).filter((s) => stepRequired(s.id, draft, { assisted }) && !stepComplete(s.id, draft))
     .map((s) => (s.id === "packages" ? { ...s, title: "Add a price to your package" } : s));
 
   return (

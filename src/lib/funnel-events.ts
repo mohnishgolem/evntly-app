@@ -57,11 +57,14 @@ export const FUNNEL_EVENTS = [
   // Needs migration 20261218090000_customer_post_attribution.
   "customer_account_created",
   "customer_email_confirmed",
+  // /become-a-vendor A/B exposure (20261224090000): detail = "short" | "long".
+  "landing_seen",
 ] as const;
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];
 
 /** Events the browser may send to /api/track. The rest are server-only. */
 export const CLIENT_FUNNEL_EVENTS: readonly FunnelEvent[] = [
+  "landing_seen",
   "claim_click",
   "signup_view",
   "signup_attempt",

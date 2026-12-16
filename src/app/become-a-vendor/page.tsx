@@ -11,6 +11,7 @@ import { ScenarioCalculator } from "@/components/vendor-journey/scenario-calcula
 import { VendorCta } from "@/components/vendor-journey/vendor-cta";
 import { ShortLanding } from "@/components/vendor-journey/short-landing";
 import { LANDING_ARM_COOKIE, landingTestOn } from "@/lib/vendor-landing-test";
+import { LandingSeen } from "@/components/vendor-journey/landing-seen";
 import { getFoundingPlaces, getLiveVendorCount, getProofListings, type ProofListing } from "@/lib/data/founding";
 import { getCurrentUser } from "@/lib/data/user";
 import { hasPhoneTabBar } from "@/lib/nav";
@@ -102,6 +103,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
     return (
       <div className="bg-canvas">
         <SourceCookie source={tags.source} referral={tags.referral} campaign={tags.campaign} />
+        {landingTestOn() && <LandingSeen arm={arm} />}
         {expired && (
           <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl surface-raised px-4 py-3 text-center text-[15px]">
             That link has expired or was replaced. Start again below, or email hello@evntlyapp.com and we&apos;ll help.
@@ -115,6 +117,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
   return (
     <div className="bg-canvas">
       <SourceCookie source={tags.source} referral={tags.referral} campaign={tags.campaign} />
+        {landingTestOn() && <LandingSeen arm={arm} />}
 
       {expired && (
         <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl surface-raised px-4 py-3 text-center text-[15px]">

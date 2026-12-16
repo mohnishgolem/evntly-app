@@ -244,7 +244,7 @@ export async function saveClaimedDraft(input: unknown, linkToken?: string): Prom
   const pending = await pendingDraftFor({ id: user.id, email: user.email, emailVerified: true }, linkToken);
   if (!pending) return { error: "We couldn't find your draft. It may have expired; start again from Become a vendor." };
   const { row, draft } = pending;
-  if (!readyToSave(draft)) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
+  if (!readyToSave(draft, { assisted: row.origin === "assisted" })) return { error: "A few questions are still unanswered. Go back to your draft to finish them." };
 
   // On another browser the source cookie is usually gone: the draft
   // remembers where its owner came from.

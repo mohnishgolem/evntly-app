@@ -237,11 +237,31 @@ await p.getByRole("button", { name: /Use this/ }).click();
 ok("Vendor approves the suggestion before it's used", (await p.locator("#vj-bio").inputValue()).startsWith("QA Lens Studio"));
 await cont(p);
 const pkgPrice = p.locator("#vj-pkg-0");
-ok("Suggested packages come without a price", (await pkgPrice.inputValue()) === "");
+ok("Starter package starts at the vendor's own starting price", (await pkgPrice.inputValue()) === "900");
+ok("Price fields show $ inside the box", (await p.locator("#vj-pkg-0").evaluate((el) => el.parentElement?.textContent?.includes("$"))) === true);
+await pkgPrice.fill("");
 const priceGate = p.getByRole("button", { name: "Add a price to continue" });
 ok("Package price is required (no skipping)", (await priceGate.count()) === 1 && (await priceGate.isDisabled()) && (await p.getByRole("button", { name: "Skip for now" }).count()) === 0);
 await pkgPrice.fill("900");
 ok("A price unlocks Continue", await p.getByRole("button", { name: /^Continue$/ }).isEnabled());
+// Switching to custom quotes keeps everything, and switching back restores it.
+const bioBefore = await p.evaluate(() => JSON.parse(localStorage.getItem("evntly_vendor_draft_v1") || "{}").draft?.bio ?? "");
+await p.getByRole("button", { name: "Prefer to quote each job instead?" }).click();
+ok("Can switch to custom quotes from the package step", (await p.getByRole("button", { name: /^(Continue|Skip for now)$/ }).isEnabled()) && (await p.getByText(/Customers can still ask you for a quote/).count()) === 1);
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("radio", { name: /Fixed price/ }).click();
+await cont(p);
+await cont(p);
+ok("Fixed-price vendors see \"Set your package price\"", (await p.locator("h1").innerText()).trim() === "Set your package price");
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("button", { name: /^Back$/ }).click();
+await p.getByRole("radio", { name: /Starting from/ }).click();
+ok("Switching back keeps the starting price", (await p.locator("#vj-price").inputValue()) === "900");
+await cont(p);
+await cont(p);
+const bioAfter = await p.evaluate(() => JSON.parse(localStorage.getItem("evntly_vendor_draft_v1") || "{}").draft?.bio ?? "");
+ok("Switching pricing loses no answers", bioAfter === bioBefore && (await p.locator("#vj-pkg-0").inputValue()) === "900");
 await shot(p, "12-q7-packages");
 await p.getByRole("button", { name: /Preview/ }).click();
 await p.getByRole("dialog").waitFor();
@@ -365,6 +385,22 @@ if (await signed.p.locator("#save-abn").count()) {
 await saveBtn.click();
 await signed.p.waitForURL("**/vendor-dashboard/**", { timeout: 15000 }).catch(() => {});
 ok("Saved listing goes to the finish page (photos, then submit for review)", signed.p.url().includes("/vendor-dashboard/finish"), signed.p.url());
+// Photos, then submit for review: the end of the journey.
+const photoInput = signed.p.locator('input[type="file"]').first();
+await photoInput.setInputFiles(new URL("../../public/images/hero-sydney.jpg", import.meta.url).pathname);
+await signed.p.getByText(/Added|added/).first().waitFor({ timeout: 15000 }).catch(() => {});
+await signed.p.waitForTimeout(1500);
+ok("Photo upload saves to the listing", (await table("funnel_events")).some((e) => e.event === "photo_added"));
+await shot(signed.p, "19-finish-photo", true);
+const submitBtn = signed.p.getByRole("button", { name: /Submit for review/ });
+await submitBtn.waitFor({ timeout: 10000 }).catch(() => {});
+ok("Submit for review is offered once a photo is in", (await submitBtn.count()) > 0 && (await submitBtn.first().isEnabled()));
+if (await submitBtn.count()) {
+  await submitBtn.first().click();
+  await signed.p.waitForTimeout(2500);
+}
+ok("Listing submitted for review", (await table("funnel_events")).some((e) => e.event === "listing_submitted"));
+await shot(signed.p, "20-submitted", true);
 const claimed = (await table("vendor_listing_drafts")).find((d) => d.data?.businessName === "QA Lens Studio");
 ok("Draft marked as claimed by the account", !!claimed?.claimed_at && !!claimed?.claimed_by);
 const inserted = (await table("service_providers"));

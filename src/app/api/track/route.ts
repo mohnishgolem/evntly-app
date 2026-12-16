@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
     if (!isFunnelEvent(body.event) || !CLIENT_FUNNEL_EVENTS.includes(body.event) || !/^[A-Za-z0-9-]{8,64}$/.test(visitorId)) return done;
     if (!(await checkRateLimit("pageViewIp", clientIpFrom(request.headers)))) return done;
     // Vendor journey steps carry a short code (which builder step, which CTA).
-    const detail = body.event === "builder_step" || body.event === "vendor_cta" ? funnelDetail(body.detail) : null;
+    const detail = body.event === "builder_step" || body.event === "vendor_cta" || body.event === "landing_seen" ? funnelDetail(body.detail) : null;
     // The page's own link tags win over the cookie (as for page views): in
     // Facebook's in-app browser the cookie saved on the ad's landing page may
     // be missing by the time the visitor taps Claim.

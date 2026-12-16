@@ -186,9 +186,14 @@ export function stepComplete(step: BuilderStepId, d: ListingDraft): boolean {
   }
 }
 
+/** Team-prepared (assisted) drafts may be saved without a package price:
+ * we never invent one, and the listing stays a private draft until the
+ * vendor adds a priced package (or quote details) to submit it. */
+export type DraftRules = { assisted?: boolean };
+
 /** Whether this draft must answer the step before it can be saved. */
-export function stepRequired(step: BuilderStepId, d: ListingDraft): boolean {
-  if (step === "packages") return d.pricingModel !== "quote";
+export function stepRequired(step: BuilderStepId, d: ListingDraft, rules: DraftRules = {}): boolean {
+  if (step === "packages") return d.pricingModel !== "quote" && !rules.assisted;
   return BUILDER_STEPS.find((s) => s.id === step)?.required ?? false;
 }
 
@@ -198,14 +203,14 @@ export function approvedPackages(d: ListingDraft): DraftPackage[] {
 }
 
 /** The first step still needing an answer (where a returning vendor lands). */
-export function firstOpenStep(d: ListingDraft): number {
-  const i = BUILDER_STEPS.findIndex((s) => stepRequired(s.id, d) && !stepComplete(s.id, d));
+export function firstOpenStep(d: ListingDraft, rules: DraftRules = {}): number {
+  const i = BUILDER_STEPS.findIndex((s) => stepRequired(s.id, d, rules) && !stepComplete(s.id, d));
   return i === -1 ? BUILDER_STEPS.length - 1 : i;
 }
 
 /** Enough to create a listing: every required answer, including a priced package unless quote-only (ABN and agreement come later). */
-export function readyToSave(d: ListingDraft): boolean {
-  return BUILDER_STEPS.filter((s) => stepRequired(s.id, d)).every((s) => stepComplete(s.id, d));
+export function readyToSave(d: ListingDraft, rules: DraftRules = {}): boolean {
+  return BUILDER_STEPS.filter((s) => stepRequired(s.id, d, rules)).every((s) => stepComplete(s.id, d));
 }
 
 /** 0–100, for the progress bar. Optional steps count once answered. */

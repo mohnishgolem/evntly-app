@@ -14,12 +14,15 @@ export function PricingFields({
   value,
   onChange,
   compact = false,
+  required = true,
 }: {
   idPrefix: string;
   value: PricingDraft;
   onChange: (next: PricingDraft) => void;
   /** The listing builder: its question is the page heading, so no legend or extra notes. */
   compact?: boolean;
+  /** Off only for team-prepared drafts, which may be saved without a price (we never invent one). */
+  required?: boolean;
 }) {
   const model: PricingModel = isPricingModel(value.pricingModel) ? value.pricingModel : "hourly";
   const amountField = model === "hourly" ? "hourlyRate" : "basePrice";
@@ -69,18 +72,18 @@ export function PricingFields({
       ) : (
         <div className="space-y-1.5">
           <Label htmlFor={amountId}>
-            {amountLabel} <span className="text-destructive">*</span>
+            {amountLabel} {required && <span className="text-destructive">*</span>}
           </Label>
           <MoneyInput
             id={amountId}
-            required
-            aria-required
+            required={required}
+            aria-required={required}
             placeholder="e.g. 900"
             className="h-11"
             value={amount || ""}
             onChange={(e) => onChange({ ...value, [amountField]: Number(e.target.value) })}
           />
-          {!(Number(amount) > 0) && <p className="text-xs text-muted-foreground">Enter an amount to continue.</p>}
+          {required && !(Number(amount) > 0) && <p className="text-xs text-muted-foreground">Enter an amount to continue.</p>}
           {model === "from" && !compact && (
             <p className="text-xs text-muted-foreground">Shown as &ldquo;From $X&rdquo;. You quote the final price.</p>
           )}

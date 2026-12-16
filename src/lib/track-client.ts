@@ -89,8 +89,8 @@ export function trackFunnelEvent(event: "claim_click" | "signup_view" | "signup_
   sendTrack({ event, visitorId, ...(params ? { params } : {}) });
 }
 
-export type VendorJourneyEvent = "vendor_cta" | "calculator_used" | "builder_started" | "builder_step" | "builder_preview" | "save_clicked" | "claim_started";
-const VENDOR_ONCE = new Set<VendorJourneyEvent>(["calculator_used", "builder_started", "builder_preview", "claim_started"]);
+export type VendorJourneyEvent = "landing_seen" | "vendor_cta" | "calculator_used" | "builder_started" | "builder_step" | "builder_preview" | "save_clicked" | "claim_started";
+const VENDOR_ONCE = new Set<VendorJourneyEvent>(["landing_seen", "calculator_used", "builder_started", "builder_preview", "claim_started"]);
 
 /**
  * Vendor journey steps (/become-a-vendor). `detail` is a short code such as
