@@ -172,7 +172,7 @@ export default async function FinishListingPage() {
       <div className="space-y-6">
         <CompletionChecklist
           steps={isDraft ? steps : steps.filter((s) => s.key !== "submit")}
-          hrefs={{ photos: "#photos", description: "#description", packages: quoteOption && quote ? "#quote" : "#packages" }}
+          hrefs={{ photos: "#photos", ...(isDraft ? { description: "#description" } : {}), packages: quoteOption && quote ? "#quote" : "#packages" }}
         />
 
         {isDraft && descriptionStep && !descriptionStep.done && (

@@ -102,6 +102,9 @@ function Builder({
   const progress = draftProgress(draft);
   const assisted = server?.origin === "assisted";
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // The last description we wrote from their answers: rewritten if they go
+  // back and change an answer, as long as they haven't edited it.
+  const writtenRef = useRef<string | null>(null);
   // The latest answers, for steps that advance on a timer (category tiles).
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -147,8 +150,10 @@ function Builder({
     if (BUILDER_STEPS[target].id === "review") trackVendorJourney("builder_preview");
     // The description starts written from their own answers (nothing else),
     // ready to edit, unless they've written or cleared it themselves.
-    if (BUILDER_STEPS[target].id === "about" && !latest.bio.trim() && latest.bioSource !== "vendor") {
+    const untouched = !latest.bio.trim() ? latest.bioSource !== "vendor" : latest.bioSource === "suggested" && latest.bio === writtenRef.current;
+    if (BUILDER_STEPS[target].id === "about" && untouched) {
       const bio = plainDescription({ ...latest, notes: "" });
+      writtenRef.current = bio;
       draftRef.current = { ...latest, bio, bioSource: "suggested" };
       setDraft((d) => ({ ...d, bio, bioSource: "suggested" }));
     }
@@ -245,9 +250,10 @@ function Builder({
       </div>
 
       {/* One thumb-reach bar with the screen's one main action. No tab bar
-          on this page (focused journey), so it sits on the bottom edge,
-          above the cookie notice when that is showing. */}
-      <div className="frost fixed inset-x-0 bottom-[var(--consent-h,0px)] z-30 border-t border-border/60 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [--frost-bg:color-mix(in_oklab,var(--background)_92%,transparent)]">
+          on this page (focused journey), so it sits on the bottom edge. The
+          ad-consent card floats at the tab-bar height; while it shows
+          (--consent-h > 0) the bar moves above it. */}
+      <div className="frost fixed inset-x-0 bottom-[calc(var(--consent-h,0px)+min(calc(var(--consent-h,0px)*1000),var(--tabbar-height)))] z-30 border-t border-border/60 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [--frost-bg:color-mix(in_oklab,var(--background)_92%,transparent)]">
         <div className="mx-auto flex max-w-6xl gap-3">
           {isReview ? (
             ready ? (
@@ -641,7 +647,8 @@ function PackageCard({
           </button>
         </div>
       )}
-      <div className="mt-3 space-y-1">
+      <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-2">
+        <div className="space-y-1">
         <Label htmlFor={`vj-pkg-${index}`} className="text-xs">
           Your price (AUD)
         </Label>
@@ -659,6 +666,18 @@ function PackageCard({
             onChange({ price: v, approved: v != null && v >= 1 });
           }}
         />
+        </div>
+        {priced &&
+          (p.approved ? (
+            <p className="flex min-h-11 items-center gap-1.5 text-sm font-medium text-success-text" aria-live="polite">
+              <Check className="size-4" aria-hidden /> Added to your listing
+            </p>
+          ) : (
+            // A draft from before Dec 2026 where the vendor unticked it.
+            <Button type="button" variant="raised" onClick={() => onChange({ approved: true })}>
+              Add to my listing
+            </Button>
+          ))}
       </div>
     </div>
   );

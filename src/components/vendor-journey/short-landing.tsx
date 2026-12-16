@@ -90,7 +90,7 @@ export function ShortLanding({
         <div className="divide-y divide-border rounded-card border border-border bg-background">
           {faq.map((f) => (
             <details key={f.q} className="group p-5">
-              <summary className="flex min-h-6 cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-semibold">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-semibold">
                 {f.q}
                 <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-45">
                   +

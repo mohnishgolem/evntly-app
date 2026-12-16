@@ -16,7 +16,10 @@ export const LANDING_ARM_COOKIE = "evntly_bav";
 export const LANDING_ARM_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 export type LandingArm = "short" | "long";
 
-const BOT = /bot|crawl|spider|slurp|facebookexternalhit|embedly|preview|lighthouse|headless/i;
+// Named crawlers and preview fetchers, plus a standalone "bot" word (so a
+// phone brand like CUBOT doesn't count). In-app browsers (FBAN, Instagram)
+// don't match.
+const BOT = /\bbot\b|googlebot|bingbot|applebot|duckduckbot|yandex|baiduspider|slurp|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|facebookexternalhit|embedly|ahrefs|semrush|crawler|spider|lighthouse|headless/i;
 
 export function isLandingArm(v: unknown): v is LandingArm {
   return v === "short" || v === "long";

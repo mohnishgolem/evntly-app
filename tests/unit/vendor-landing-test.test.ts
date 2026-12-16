@@ -26,6 +26,12 @@ describe("vendor landing A/B test", () => {
     }
   });
 
+  it("doesn't mistake phones or in-app browsers for bots", () => {
+    for (const ua of ["Mozilla/5.0 (Linux; Android 13; CUBOT KingKong) Mobile", "Mozilla/5.0 (iPhone) Instagram 357.0", "Mozilla/5.0 (iPhone) [FBAN/FBIOS;FBAV/489.0]"]) {
+      expect(chooseLandingArm({ ...base, userAgent: ua, random: 0.1 })).toEqual({ arm: "short", set: true });
+    }
+  });
+
   it("is off with VENDOR_LANDING_TEST=off: everyone gets the long page", () => {
     expect(landingTestOn("off")).toBe(false);
     expect(landingTestOn(undefined)).toBe(true);
