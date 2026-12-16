@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Check, CloudCheck, Eye, Loader2, Mail, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -164,7 +165,14 @@ function Builder({
   }
 
   const required = stepRequired(current.id, draft);
-  const canContinue = !required || stepComplete(current.id, draft);
+  // Every package on screen needs a price. Quote-only vendors may skip the
+  // step, but only while none is priced (unpriced ones aren't saved).
+  const shownPackages = draft.packages.length ? draft.packages : [null];
+  const packagesPriced = shownPackages.every((p) => p != null && isPriced(p));
+  const canContinue =
+    current.id === "packages"
+      ? packagesPriced || (!required && !draft.packages.some(isPriced))
+      : !required || stepComplete(current.id, draft);
   const isReview = current.id === "review";
   const ready = readyToSave(draft);
   const passwordless = signInHref !== "/signup?role=vendor";
@@ -296,7 +304,7 @@ function Builder({
               </Button>
               <Button type="button" size="lg" className="flex-1 lg:max-w-xs" disabled={!canContinue} onClick={() => go(step + 1)}>
                 {canContinue
-                  ? required || stepComplete(current.id, draft)
+                  ? required || stepComplete(current.id, draft) || packagesPriced
                     ? "Continue"
                     : "Skip for now"
                   : current.id === "packages"
@@ -567,6 +575,8 @@ const fromTemplate = (t: ReturnType<typeof packageTemplatesFor>[number]): DraftP
   approved: false,
 });
 
+const isPriced = (p: DraftPackage) => p.price != null && p.price >= 1;
+
 function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Partial<ListingDraft>) => void }) {
   // One starter package for the category (the most common, first template),
   // unpriced until the vendor sets a price; a price adds it to the listing.
@@ -587,7 +597,7 @@ function PackagesStep({ draft, update }: { draft: ListingDraft; update: (p: Part
           pkg={p}
           category={draft.serviceType}
           canRemove={packages.length > 1}
-          required={i === 0 && draft.pricingModel !== "quote"}
+          required={draft.pricingModel !== "quote" || packages.some(isPriced)}
           onChange={(patch) => set(i, patch)}
           onRemove={() => update({ packages: packages.filter((_, j) => j !== i) })}
         />
@@ -661,17 +671,15 @@ function PackageCard({
       <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-2">
         <div className="space-y-1">
         <Label htmlFor={`vj-pkg-${index}`} className="text-xs">
-          Your price (AUD)
+          Your price (AUD) {required && <span className="text-destructive">*</span>}
         </Label>
-        <Input
+        <MoneyInput
           id={`vj-pkg-${index}`}
-          type="number"
-          inputMode="decimal"
-          min={1}
           placeholder="e.g. 900"
           required={required}
           aria-required={required}
-          className="h-11 w-40 rounded-xl"
+          wrapperClassName="w-40"
+          className="h-11 rounded-xl"
           value={p.price ?? ""}
           onChange={(e) => {
             const v = e.target.value === "" ? null : Number(e.target.value);

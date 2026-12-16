@@ -1,6 +1,6 @@
 "use client";
 
-import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { PRICING_MODEL_OPTIONS, isPricingModel, type PricingDraft, type PricingModel } from "@/lib/pricing-model";
@@ -71,11 +71,12 @@ export function PricingFields({
           <Label htmlFor={amountId}>
             {amountLabel} <span className="text-destructive">*</span>
           </Label>
-          <Input
+          <MoneyInput
             id={amountId}
-            type="number"
-            inputMode="decimal"
-            min={0}
+            required
+            aria-required
+            placeholder="e.g. 900"
+            className="h-11"
             value={amount || ""}
             onChange={(e) => onChange({ ...value, [amountField]: Number(e.target.value) })}
           />
