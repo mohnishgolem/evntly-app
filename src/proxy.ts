@@ -6,6 +6,7 @@ import { isUnknownCategoryPage } from "@/lib/category-page-paths";
 import { BOOK_INTENT_COOKIE, BOOK_INTENT_MAX_AGE_SECONDS, bookIntentPath, bookIntentRedirect } from "@/lib/booking-intent";
 import { SHARE_SOURCE_COOKIE, SHARE_SOURCE_MAX_AGE_SECONDS, shareSourceFromUrl } from "@/lib/share-profile";
 import { MODE_COOKIE, MODE_MAX_AGE_SECONDS, modeForPath } from "@/lib/account-mode";
+import { LANDING_ARM_COOKIE, LANDING_ARM_MAX_AGE_SECONDS, chooseLandingArm, landingTestOn } from "@/lib/vendor-landing-test";
 import { CUSTOMER_SOURCE_COOKIE, CUSTOMER_SOURCE_MAX_AGE_SECONDS, customerCookieValueToSet, customerTagFromUrl, trackingOptOut } from "@/lib/customer-source";
 
 // Next.js 16 renamed Middleware to Proxy (same runtime semantics).
@@ -39,8 +40,21 @@ export async function proxy(request: NextRequest) {
   const mode = request.method === "GET" && hasSessionCookie(request) ? modeForPath(request.nextUrl.pathname) : null;
   const setMode = mode && request.cookies.get(MODE_COOKIE)?.value !== mode ? mode : null;
   if (setMode) request.cookies.set(MODE_COOKIE, setMode);
+  // Vendor landing A/B test (lib/vendor-landing-test.ts): pick the arm before
+  // the page renders, on the request too, so this very render uses it.
+  const landing =
+    request.method === "GET" && request.nextUrl.pathname === "/become-a-vendor"
+      ? chooseLandingArm({
+          cookie: request.cookies.get(LANDING_ARM_COOKIE)?.value,
+          param: request.nextUrl.searchParams.get("v"),
+          userAgent: request.headers.get("user-agent"),
+          testOn: landingTestOn(),
+          random: Math.random(),
+        })
+      : null;
+  if (landing?.set) request.cookies.set(LANDING_ARM_COOKIE, landing.arm);
   const requestHeaders = new Headers(request.headers);
-  if (setMode) requestHeaders.set("cookie", request.cookies.toString());
+  if (setMode || landing?.set) requestHeaders.set("cookie", request.cookies.toString());
   requestHeaders.set("Content-Security-Policy", csp);
 
   const { response, signedIn, supabase } = await updateSession(request, requestHeaders);
@@ -117,6 +131,15 @@ export async function proxy(request: NextRequest) {
   }
 
   response.headers.set("Content-Security-Policy", csp);
+  if (landing?.set) {
+    response.cookies.set(LANDING_ARM_COOKIE, landing.arm, {
+      path: "/",
+      maxAge: LANDING_ARM_MAX_AGE_SECONDS,
+      sameSite: "lax",
+      httpOnly: true,
+      secure: request.nextUrl.protocol === "https:",
+    });
+  }
   if (setMode) {
     response.cookies.set(MODE_COOKIE, setMode, {
       path: "/",

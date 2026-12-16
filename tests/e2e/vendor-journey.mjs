@@ -171,12 +171,12 @@ if (process.argv.includes("--timing")) {
 
 // ── 1. Landing ──────────────────────────────────────────────────────────
 let { ctx, p } = await device();
-ok("Landing loads", (await go(p, "/become-a-vendor?src=instagram_dm")) === 200);
+ok("Landing loads", (await go(p, "/become-a-vendor?src=instagram_dm&v=long")) === 200);
 const h1 = await p.locator("h1").innerText();
 ok("Leads with the opportunity, not requirements", /next client/i.test(h1), h1);
 const foldText = await p.evaluate(() => [...document.querySelectorAll("main *, body > div *")].filter((e) => !e.children.length && e.getBoundingClientRect().bottom < innerHeight && e.textContent.trim()).map((e) => e.textContent.trim()).join(" "));
 ok("No ABN or paperwork on the first screen", !/ABN|agreement/i.test(foldText));
-ok("Start CTA on the first screen", await p.locator("a", { hasText: "Start your free listing" }).first().isVisible());
+ok("Start CTA on the first screen", await p.locator("a", { hasText: "Create my free listing" }).first().isVisible());
 await shot(p, "01-landing-fold");
 await shot(p, "02-landing-full", true);
 await p.getByRole("button", { name: "2", exact: true }).click();
@@ -194,7 +194,7 @@ const landingViews = (await table("page_views")).filter((v) => v.kind === "vendo
 ok("Landing view recorded with its source", landingViews.some((v) => v.source === "instagram_dm"), JSON.stringify(landingViews.map((v) => v.source)));
 
 // ── 2. Builder, one question per screen ─────────────────────────────────
-await p.locator("a", { hasText: "Start your free listing" }).first().click();
+await p.locator("a", { hasText: "Create my free listing" }).first().click();
 await p.waitForURL(/\/become-a-vendor\/start(\?|$)/); // #110 keeps ?src= on the link
 await p.waitForTimeout(500);
 ok("No account needed to start", !(await p.url()).includes("signup"));
@@ -223,8 +223,9 @@ await p.getByRole("radio", { name: /Starting from/ }).click();
 await p.locator("#vj-price").fill("900");
 await shot(p, "10-q5-pricing");
 await cont(p);
+await p.getByRole("button", { name: /Help me write it/ }).click();
 await p.locator("#vj-notes").fill("relaxed candid style. edited gallery in three weeks");
-await p.getByRole("button", { name: /Suggest a description/ }).click();
+await p.getByRole("button", { name: /Write it for me/ }).click();
 await p.getByText(/Suggestion: check it/).waitFor({ timeout: 15000 });
 // The builder may already show a description prepared from the earlier answers;
 // wait for the one written from these notes.
@@ -272,6 +273,7 @@ await other.ctx.close();
 
 // Email me a link: rotates the token, so the old link stops working.
 await go(p, "/become-a-vendor/start?review=1");
+await p.getByRole("button", { name: "Finish later" }).click();
 await p.locator("#vj-email").fill("qa-vendor@example.test");
 await p.getByText(/Email me this one link/).click();
 await p.getByRole("button", { name: /Email me a link/ }).click();
@@ -385,6 +387,17 @@ await go(regress.p, "/signup");
 ok("Customer sign-up is unchanged", regress.p.url().endsWith("/signup"));
 await go(regress.p, "/founding-vendors?src=meta_ads");
 ok("Founding CTA starts the builder", (await regress.p.locator('a[href^="/become-a-vendor/start?src=meta_ads"]').count()) > 0);
+// Short landing (A/B arm): one screen, one button straight into the builder.
+const short = await device();
+await go(short.p, "/become-a-vendor?v=short&src=instagram_dm");
+ok("Short landing: one main button on the first screen", await short.p.locator("a", { hasText: "Create my free listing" }).first().isVisible() && (await short.p.locator("#terms-heading").count()) === 0);
+ok("Short landing remembers its arm", (await short.ctx.cookies()).some((c) => c.name === "evntly_bav" && c.value === "short"));
+await short.p.locator("a", { hasText: "Create my free listing" }).first().click();
+await short.p.waitForURL(/\/become-a-vendor\/start\?src=instagram_dm/);
+await short.p.waitForTimeout(800);
+ok("Short landing clicks are tagged short_hero", (await table("funnel_events")).some((e) => e.event === "vendor_cta" && e.detail === "short_hero"));
+ok("Builder has no app tab bar (focused)", (await short.p.getByRole("link", { name: "Explore" }).count()) === 0);
+await short.ctx.close();
 ok("No page errors", errors.length === 0, errors.join(" | "));
 await b.close();
 console.log(results.join("\n"));

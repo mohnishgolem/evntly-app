@@ -103,7 +103,6 @@ export default async function FinishListingPage() {
   // show what's left. Assumes the server clock; only affects this banner.
   // eslint-disable-next-line react-hooks/purity
   const justSaved = isDraft && Date.now() - new Date(listing.created_at as string).getTime() < 15 * 60 * 1000;
-  const left = steps.filter((st) => !st.done && st.key !== "submit").length;
   const descriptionStep = steps.find((x) => x.key === "description");
 
   return (
@@ -114,23 +113,17 @@ export default async function FinishListingPage() {
           <div>
             <p className="font-semibold">{listing.name} is saved</p>
             <p className="mt-0.5 text-sm text-foreground/80">
-              It&apos;s private until you submit it and we approve it. {left > 0 ? `${left} thing${left === 1 ? "" : "s"} left on the checklist below.` : "Everything's done: submit it below."}
+              Private until you submit it.
             </p>
             {claim?.ownership_method === "channel_code" && !claim.ownership_verified_at && (
               <p className="mt-1.5 text-sm text-foreground/80">
-                One more thing from us: we&apos;ll send a short code to your business&apos;s Instagram or Facebook chat, usually within a few hours. You don&apos;t
-                need to wait for it: finish your listing and submit it now.
+                We&apos;ll send a short code to your business&apos;s Instagram or Facebook chat. No need to wait for it.
               </p>
             )}
           </div>
         </div>
       )}
-      <h1 className="mb-1 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
-      <p className="mb-6 text-sm text-muted-foreground">
-        {isDraft
-          ? `${listing.name} is saved. Add ${isServiceLed(category) ? "a photo of you at work" : "a photo of your work"}${isServiceLed(category) ? ", a description of how you run the day" : ", a short description of your work"} and ${quoteOption ? "your quote details (or a package)" : "a package"}, then submit it for review. You can leave and come back any time.`
-          : `${listing.name}: photos and packages are what customers look at first.`}
-      </p>
+      <h1 className="mb-6 text-2xl font-bold">{isDraft ? "Finish your listing" : "Your listing"}</h1>
 
       {(claim?.ownership_method === "channel_code" || claim?.ownership_method === "email_review") && (
         <OwnershipCodeCard
@@ -177,7 +170,10 @@ export default async function FinishListingPage() {
       )}
 
       <div className="space-y-6">
-        <CompletionChecklist steps={isDraft ? steps : steps.filter((s) => s.key !== "submit")} />
+        <CompletionChecklist
+          steps={isDraft ? steps : steps.filter((s) => s.key !== "submit")}
+          hrefs={{ photos: "#photos", description: "#description", packages: quoteOption && quote ? "#quote" : "#packages" }}
+        />
 
         {isDraft && descriptionStep && !descriptionStep.done && (
           <section id="description" aria-labelledby="description-heading" className="space-y-3">
@@ -213,13 +209,9 @@ export default async function FinishListingPage() {
               {counts.photos >= minPhotos ? `${counts.photos} added` : "1 needed to submit"}
             </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {counts.photos < minPhotos
-              ? `One good photo is enough to submit. We recommend ${recommendedPhotos} or more: you can pick several at once, and add more any time, even after you're live.`
-              : counts.photos < recommendedPhotos
-                ? `You can submit now. Listings with ${recommendedPhotos} or more photos get more enquiries, so add more whenever you can.`
-                : "Great portfolio. You can add or remove photos any time."}
-          </p>
+          {counts.photos >= minPhotos && counts.photos < recommendedPhotos && (
+            <p className="text-sm text-muted-foreground">{recommendedPhotos}+ photos get more enquiries.</p>
+          )}
           <PortfolioUploader providerId={listing.id} userId={session.user.id} items={items ?? []} />
         </section>
 
@@ -228,9 +220,6 @@ export default async function FinishListingPage() {
             <h2 id="quote-heading" className="text-lg font-semibold">
               How you quote
             </h2>
-            <p className="text-sm text-muted-foreground">
-              You price by quote, so you don&apos;t need a fixed package. Tell customers what you offer and what you need to know, and you&apos;re done.
-            </p>
             <QuoteProfileForm
               providerId={listing.id}
               initial={quote}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { sessionNavRole } from "@/lib/data/account-mode";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, CalendarHeart, Clock, FileCheck2, HandCoins, Lock, MessageSquareText, QrCode, Search, ShieldCheck, Sparkles, type LucideIcon } from "lucide-react";
@@ -8,6 +9,8 @@ import { SourceCookie } from "@/components/founding/source-cookie";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { ScenarioCalculator } from "@/components/vendor-journey/scenario-calculator";
 import { VendorCta } from "@/components/vendor-journey/vendor-cta";
+import { ShortLanding } from "@/components/vendor-journey/short-landing";
+import { LANDING_ARM_COOKIE, landingTestOn } from "@/lib/vendor-landing-test";
 import { getFoundingPlaces, getLiveVendorCount, getProofListings, type ProofListing } from "@/lib/data/founding";
 import { getCurrentUser } from "@/lib/data/user";
 import { hasPhoneTabBar } from "@/lib/nav";
@@ -80,6 +83,34 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
   // builder and the saved draft credit the post even if the in-app browser
   // drops the cookie between pages.
   const start = withFoundingTags(START, tags);
+  // A/B test: the proxy has already picked this visitor's arm.
+  const arm = landingTestOn() && (await cookies()).get(LANDING_ARM_COOKIE)?.value === "short" ? "short" : "long";
+  const liveLine =
+    liveVendors !== null && liveVendors >= MIN_LIVE_COUNT ? (
+      <p className="mt-4 text-sm text-muted-foreground">
+        <span className="font-semibold text-foreground tabular-nums">{liveVendors}</span> {LAUNCH_CITY} vendors already listed
+        {places && places.remaining > 0 ? (
+          <>
+            {" "}
+            · <span className="font-semibold text-foreground tabular-nums">{places.remaining}</span> Founding places left
+          </>
+        ) : null}
+      </p>
+    ) : null;
+
+  if (arm === "short") {
+    return (
+      <div className="bg-canvas">
+        <SourceCookie source={tags.source} referral={tags.referral} campaign={tags.campaign} />
+        {expired && (
+          <p role="status" className="mx-auto mt-4 max-w-2xl rounded-2xl surface-raised px-4 py-3 text-center text-[15px]">
+            That link has expired or was replaced. Start again below, or email hello@evntlyapp.com and we&apos;ll help.
+          </p>
+        )}
+        <ShortLanding start={start} example={EXAMPLE} liveLine={liveLine} faq={FAQ} />
+      </div>
+    );
+  }
 
   return (
     <div className="bg-canvas">
@@ -117,17 +148,7 @@ export default async function BecomeAVendorPage({ searchParams }: { searchParams
               <Lock className="size-4" aria-hidden /> Private until you approve it
             </li>
           </ul>
-          {liveVendors !== null && liveVendors >= MIN_LIVE_COUNT && (
-            <p className="mt-4 text-sm text-muted-foreground">
-              <span className="font-semibold text-foreground tabular-nums">{liveVendors}</span> {LAUNCH_CITY} vendors already listed
-              {places && places.remaining > 0 ? (
-                <>
-                  {" "}
-                  · <span className="font-semibold text-foreground tabular-nums">{places.remaining}</span> Founding places left
-                </>
-              ) : null}
-            </p>
-          )}
+          {liveLine}
         </div>
         <figure>
           <ListingPreview draft={EXAMPLE} compact />

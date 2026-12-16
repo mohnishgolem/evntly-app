@@ -158,7 +158,7 @@ export const BUILDER_STEPS = [
   { id: "location", title: "Where are you based?", required: true },
   { id: "events", title: "Which events do you work?", required: true },
   { id: "pricing", title: "How do you usually price?", required: true },
-  { id: "about", title: "Tell customers about your business", required: false },
+  { id: "about", title: "Describe your business", required: false },
   { id: "packages", title: "Add a package customers can book", required: false },
   { id: "review", title: "Your listing preview", required: false },
 ] as const;
