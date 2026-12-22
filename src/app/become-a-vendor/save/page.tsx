@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ListingPreview } from "@/components/vendor-journey/listing-preview";
 import { SaveListingForm } from "@/components/vendor-journey/save-listing-form";
+import { SaveNotice } from "@/components/vendor-journey/save-notice";
 import { createClient } from "@/lib/supabase/server";
 import { draftFromCookie, pendingDraftFor } from "@/lib/vendor-journey/server";
 import { ClaimSteps } from "@/components/vendor-journey/claim-steps";
@@ -76,12 +77,14 @@ export default async function SaveListingPage() {
   }
   if (!readyToSave(pending.draft, { assisted: pending.row.origin === "assisted" })) redirect("/become-a-vendor/start");
   const abnLater = claimSaveBeforeAbn();
+  const assisted = pending.row.origin === "assisted";
+  const agreementOnFile = await vendorAgreementOnFile(supabase);
 
   return (
     <div className="min-h-full bg-canvas">
       <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-12">
         <div className="min-w-0">
-          <SavedListingFound name={pending.draft.businessName} />
+          <SaveNotice name={pending.draft.businessName} assisted={assisted} agreementOnFile={agreementOnFile} />
           {abnLater ? (
             <>
               {claimThreeScreens() && <ClaimSteps current={3} />}
@@ -99,27 +102,12 @@ export default async function SaveListingPage() {
               </p>
             </>
           )}
-          <SaveListingForm assisted={pending.row.origin === "assisted"} deferAbn={abnLater} agreementOnFile={await vendorAgreementOnFile(supabase)} />
+          <SaveListingForm assisted={assisted} deferAbn={abnLater} agreementOnFile={agreementOnFile} />
         </div>
         <div>
           <ListingPreview draft={pending.draft} compact />
         </div>
       </div>
-    </div>
-  );
-}
-
-// After confirming their email (often in a different browser from the one
-// they built it in), the vendor sees their own listing is safe and can open
-// it to check or change anything before saving. Nothing is saved for them.
-function SavedListingFound({ name }: { name: string }) {
-  return (
-    <div role="status" className="mb-6 flex flex-col gap-3 rounded-2xl surface-raised p-4 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-[15px] leading-relaxed">
-        <span className="font-semibold">Your email is confirmed.</span> {name.trim() ? `${name.trim()} is` : "Your listing is"} saved to your
-        account. It&apos;s still private.
-      </p>
-      <Button variant="raised" className="shrink-0" nativeButton={false} render={<Link href="/become-a-vendor/start?review=1">Open your saved listing</Link>} />
     </div>
   );
 }
