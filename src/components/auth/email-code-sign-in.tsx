@@ -209,7 +209,10 @@ function CodeStep({
           className="h-14 rounded-xl text-center text-2xl tracking-[0.4em] tabular-nums"
         />
         <p id="email-code-help" role={codeError ? "alert" : undefined} className={codeError ? "text-sm text-destructive-text" : "text-xs text-muted-foreground"}>
-          {codeError ?? "Opened the email on another phone or computer? Tap the button in it instead: your listing comes with you."}
+          {codeError ??
+            (claim
+              ? "Type the code here to finish. The button in the email opens a new page, where you'd tick the agreement again and tap Save."
+              : "Opened the email on another phone or computer? Tap the button in it instead: your listing comes with you.")}
         </p>
         {state?.error && (
           <p role="alert" className="text-sm text-destructive-text">
