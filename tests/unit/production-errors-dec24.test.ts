@@ -30,7 +30,10 @@ describe("paths ending in a backslash (production 500s, 24 Dec 2026)", () => {
   it("never redirects to another site", async () => {
     for (const path of ["//evil.example%5C", "/%5Cevil.example%5C", "/%5C%5Cevil.example%5C"]) {
       const res = await get(`https://evntlyapp.com${path}`);
-      expect(new URL(res.headers.get("location")!).host).toBe("evntlyapp.com");
+      const to = new URL(res.headers.get("location")!);
+      expect(to.host).toBe("evntlyapp.com");
+      // Next.js may send only the path, so that must be safe by itself too.
+      expect(new URL(to.pathname, "https://evntlyapp.com").host).toBe("evntlyapp.com");
     }
   });
 

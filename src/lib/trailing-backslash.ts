@@ -8,5 +8,8 @@
  */
 export function withoutTrailingBackslash(pathname: string) {
   const clean = pathname.replace(/(?:%5C\/*)+$/i, "");
-  return clean === pathname ? null : clean || "/";
+  if (clean === pathname) return null;
+  // One leading slash only: Next.js shortens same-site redirects to a path,
+  // and "//evil.example" as a path would leave the site.
+  return "/" + clean.replace(/^\/+/, "");
 }
