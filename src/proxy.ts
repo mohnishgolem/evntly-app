@@ -3,6 +3,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 import { buildCsp, generateNonce } from "@/lib/csp";
 import { isNonCanonicalHost } from "@/lib/canonical-host";
 import { isUnknownCategoryPage } from "@/lib/category-page-paths";
+import { withoutTrailingBackslash } from "@/lib/trailing-backslash";
 import { BOOK_INTENT_COOKIE, BOOK_INTENT_MAX_AGE_SECONDS, bookIntentPath, bookIntentRedirect } from "@/lib/booking-intent";
 import { SHARE_SOURCE_COOKIE, SHARE_SOURCE_MAX_AGE_SECONDS, shareSourceFromUrl } from "@/lib/share-profile";
 import { MODE_COOKIE, MODE_MAX_AGE_SECONDS, modeForPath } from "@/lib/account-mode";
@@ -33,6 +34,15 @@ import { CUSTOMER_SOURCE_COOKIE, CUSTOMER_SOURCE_MAX_AGE_SECONDS, customerCookie
 // The lookup uses the visitor's own session, so it matches what the page
 // would show (admins can still open any listing).
 export async function proxy(request: NextRequest) {
+  // A mangled link such as /plan%5C goes to the page it meant, not a 500.
+  const cleanPath = request.method === "GET" || request.method === "HEAD" ? withoutTrailingBackslash(request.nextUrl.pathname) : null;
+  if (cleanPath) {
+    // A plain URL: nextUrl would put a trailing slash back.
+    const url = new URL(request.url);
+    url.pathname = cleanPath;
+    return NextResponse.redirect(url, 308);
+  }
+
   const csp = buildCsp(generateNonce());
   // Business/planning mode follows the area being opened (presentation only,
   // see lib/account-mode.ts). Set on the request too, so this very render
